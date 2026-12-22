@@ -8,6 +8,10 @@
 - New page [SAY.md](SAY.md): what you can say and what happens then.
 - Esc at a usage limit ends the wait, and so does closing the session or its window: nothing goes on until you say so. Before, the task went on five
   minutes after the reset all the same. A session that nobody touched, and one that a crash or a restart of the PC ended, still goes on by itself.
+- The check at the end of a turn sees more of what a change breaks: files that were deleted or renamed, other packages that use a changed one, tests that
+  import a file but lie elsewhere (`test/`), callers in Go, tests of Python projects, folders with a space in the name, and the first turn in a project. An
+  error that another session makes in the same repository is not blamed on this one. What no check could look at is said once in one line, so silence
+  means checked.
 - jcodemunch reads import paths of TypeScript as the compiler does: `baseUrl`, and the tsconfig nearest to a file. `find_importers`, `get_blast_radius` and
   `get_call_hierarchy` could answer "nobody" for code in use. In a repository of 29,000 files they missed 10,992 of 122,044 imports, now 32. No index has
   to be built again; an open session gets it after a restart.

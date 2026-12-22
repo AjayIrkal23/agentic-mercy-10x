@@ -40,6 +40,7 @@ _NOT_YET = re.compile(r"running in background|Command running|still running|move
 WRITES = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 TEST_FILE = re.compile(r"(?:^|[/\\])(?:test_[^/\\]+\.py|[^/\\]+(?:_test\.(?:py|go)|\.(?:test|spec)\.\w+))$")
 _REWRITES = re.compile(r"\bsed\s+-i|\bperl\s+-\w*i|\bopen\([^)\n]*['\"][wa]b?['\"]|\bwrite_text\(|\bwriteFile|\s--(?:fix|write)\b|\bcodemod\b")
+_MOVES = re.compile(r"(?:^|[;&|(\n])\s*(?:sudo\s+)?(?:git\s+(?:-C\s+\S+\s+)?(?:rm|mv)|rm|mv|unlink|Remove-Item|Move-Item)\s([^;&|\n]*)")
 _ASSERTION = re.compile(r"\bexpect\s*\(|\bassert\w*\b|\.should\b|\bt\.(?:Error|Fatal)f?\(|\brequire\.\w+\(")
 _SKIP = re.compile(r"\b(?:it|test|describe)\.(?:skip|todo)\b|\bx(?:it|describe)\(|@pytest\.mark\.(?:skip|xfail)|\bt\.Skip\(|\bpytest\.skip\(")
 
@@ -98,12 +99,19 @@ def _strength(tool_input: dict) -> int:
                for sign, text in ((1, str(e.get("new_string") or "")), (-1, str(e["old_string"]))))
 
 
+def _moved(command: str, path: str) -> bool:
+    """A folder that the command deletes or moves holds this file: `rm -r src/old`, `mv src/old src/new`."""
+    folders = [w.strip("'\"").replace("\\", "/").removeprefix("./").rstrip("/*") for args in _MOVES.findall(command) for w in args.split()]
+    return any(f"/{f.lstrip('/')}/" in path.replace("\\", "/") for f in folders if len(f) > 1 and not f.startswith("-"))
+
+
 def collect(rows: Iterable[dict]) -> Evidence:
     found, commands, results, scans, strength = Evidence(), {}, {}, [], Counter()
     for row in rows:
         when, result, message = str(row.get("timestamp") or ""), row.get("toolUseResult"), row.get("message")
         diff = result.get("bashEditDiff") if isinstance(result, dict) else None
-        files = [str(f.get("filePath")) for f in diff.get("files") or []] if isinstance(diff, dict) else []
+        diff = diff if isinstance(diff, dict) else {}  # `files` holds five at most, the other lists hold all
+        files = [str(f.get("filePath")) for f in diff.get("files") or []] + [str(p) for key in ("changedFiles", "createdFiles", "deletedFiles") for p in diff.get(key) or []]
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
@@ -124,7 +132,7 @@ def collect(rows: Iterable[dict]) -> Evidence:
     for call, (when, output, failed, files) in results.items():
         command = commands.get(call, "")
         for path in files:
-            if re.split(r"[/\\]", path)[-1] in command or _REWRITES.search(command):
+            if re.split(r"[/\\]", path)[-1] in command or _REWRITES.search(command) or _moved(command, path):
                 found.written[path] = max(when, found.written.get(path, ""))
         found.checks += [Check(kind, when, verdict(kind, output, failed)) for kind in kinds_of(command) if kind in _FAILED]
     found.checks += scans

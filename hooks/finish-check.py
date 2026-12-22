@@ -6,7 +6,7 @@
           (`lib/turn_checks`), unless they passed after the last change already
 
 No model is asked. Silent on a turn that changed nothing, after "stop", and while agents still work. One block per cause and three per prompt of the
-owner; what is still true after that is one line. A check that cannot run never blocks: one line says which and why, once. `report` shows its line to
+owner; what is still true after that is one line. What no check could look at never blocks: one line says it, once for each reason. `report` shows its line to
 him. Claude Code hands the line of a background hook only to Claude, with the next message, so that one says that he has not seen it.
 
 It does not judge the words of the final message. In a replay of 30 days no report contradicted the checks of its turn, and every alarm was false.
@@ -55,7 +55,7 @@ def project_checks(session: str, transcript: str, start: str, state: dict, save)
     state["checked"] = last
     save()
     began = time.time()
-    kind, failure, skipped, ran = turn_checks.run(sorted(changed), since, evidence.passed_after(last))
+    kind, failure, skipped, ran, notes = turn_checks.run(sorted(changed), since, evidence.passed_after(last), evidence.written)
     if any(why.endswith(turn_env.WAITS) for why in skipped):
         state["owed"] = since
     else:
@@ -68,7 +68,7 @@ def project_checks(session: str, transcript: str, start: str, state: dict, save)
         spawn_ledger.check(session, not kind, failure)
     if kind == "test" and evidence.weakened:
         failure += f"\nExisting tests that lost assertions in this turn: {', '.join(evidence.weakened[:3])}."
-    return ([(kind, failure)] if kind else []), skipped
+    return ([(kind, failure)] if kind else []), [*skipped, *notes]
 
 
 def answer(causes: list[tuple[str, str]], skipped: list[str], state: dict, elsewhere: int) -> tuple[str, str]:
@@ -86,10 +86,14 @@ def answer(causes: list[tuple[str, str]], skipped: list[str], state: dict, elsew
     if notes and not state.get("told"):
         state["told"] = True
         said.append("Not finished: " + " ".join(notes))
-    new = [s for s in skipped if s not in state["skipped"]]
+    new = []
+    for text in skipped:  # "reason (details)": once for a session and reason, and what does not fit into the line stays for the next one
+        reason = text.partition(" (")[0]
+        if reason not in state["skipped"] and len("; ".join([*new, text])) < 700:
+            state["skipped"].append(reason)
+            new.append(text)
     if new:
-        state["skipped"] += new
-        said.append("Not checked: " + "; ".join(new)[:400] + ".")
+        said.append("Not checked: " + "; ".join(new) + ".")
     return "", " ".join(said)
 
 

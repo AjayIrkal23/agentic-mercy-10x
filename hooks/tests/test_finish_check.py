@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -219,8 +220,12 @@ def repo(tmp_path, session):
     return root
 
 
+Checked = namedtuple("Checked", "kind failure skipped ran")
+
+
 def check(root, *files, done=()):
-    return turn_checks.run([str(root / f) for f in files or ("src/total.ts",)], iso(START), set(done))
+    """Without the notes about what no check looks at: test_turn_links.py."""
+    return Checked(*turn_checks.run([str(root / f) for f in files or ("src/total.ts",)], iso(START), set(done))[:4])
 
 
 def ran(root):
@@ -245,6 +250,18 @@ def test_a_commit_inside_the_turn_does_not_hide_its_lines(repo):
     commit(repo, iso(datetime.now(timezone.utc)))
     eslint_says(repo, 2)
     assert check(repo).kind == "lint"
+
+
+@posix
+@pytest.mark.parametrize("name, setting", [("Waste Dashboard/x.ts", ""), ("Größe/x.ts", ""), ('the "new" one/x.ts', ""), ("src/x.ts", "diff.noprefix=true"), ("src/x.ts", "color.ui=always")])
+def test_the_changed_lines_are_found_whatever_the_file_is_called_and_he_set_for_git(repo, name, setting):
+    """git puts a tab behind a name with a space. A whole front end lay in such a folder, and nothing on a changed line in it was ever reported."""
+    file = put(repo / name, "1\n2\n3\n4\n")
+    commit(repo, "2020-01-02T00:00:00Z")
+    if setting:
+        subprocess.run(["git", "-C", str(repo), "config", *setting.split("=")], check=True)
+    put(file, "++ one\n2\n3\nfour\n")  # an added line that looks like the head of the next file
+    assert turn_env.changed_lines(repo, [file], iso(START)) == {file: {1, 4}}
 
 
 @posix
@@ -371,6 +388,8 @@ def test_the_test_of_a_file_may_lie_one_folder_up(repo):
     put(repo / "src/orders/lib/price.ts", "one\n")
     put(repo / "src/orders/__tests__/price.test.ts", "expect(1)\n")
     put(repo / "src/__tests__/price.test.ts", "expect(2)\n")
+    for n in range(12):  # a package with fewer tests runs all of them
+        put(repo / f"src/far{n}.test.ts", "expect(3)\n")
     check(repo, "src/orders/lib/price.ts")
     line = next(line for line in (repo / "ran").read_text(encoding="utf-8").splitlines() if line.startswith("vitest"))
     assert "src/orders/__tests__/price.test.ts" in line and "src/__tests__" not in line

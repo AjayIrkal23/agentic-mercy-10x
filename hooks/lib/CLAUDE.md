@@ -15,7 +15,7 @@ What several hooks need. Standard library only, no work at import time.
 | `critical_words.py`, `agent_hint.py` | an order that is hard to undo; the optional agent line, off by default |
 | `model_*.py`, `effort_words.py`, `task_score.py`, `workflow_script.py` | model and effort: the rule (`model_mode.py`), the stored modes and their way into the session id that comes after `/clear` (`model_carry.py`), what his words say, critical briefs, workflow scripts |
 | `spawn_ledger.py`, `plan_tier.py`, `usage_guard.py` | whose work failed; the plan of this login; is a rate window nearly used up |
-| `turn_evidence.py`, `turn_checks.py`, `turn_env.py`, `task_items.py` | finish check: what the turn changed and ran; the project's own checks; the room, tools and containment for them; the open items of a task |
+| `turn_evidence.py`, `turn_checks.py`, `turn_types.py`, `turn_links.py`, `turn_env.py`, `task_items.py` | finish check: what the turn changed and ran; the project's own checks; the type check, with the callers of a changed package; who uses a changed file, which tests belong to it, who else is changing files; the room, tools and containment; the open items of a task |
 | `gate_state.py`, `breadcrumb.py`, `hook_telemetry.py` | small files per session; the line about the last session; the log |
 | `hookify_rules.py`, `secret_text.py`, `scrub.py` | rules of a repository, untrusted input with hard limits; what a live key looks like, the one list of shapes; keys out of a log, by the same list |
 | `coverage.py`, `shards.py`, `mcp_ids.py` | what the indexes hold and how far they reach; which files count and how a large repository is cut; the repository of a path |

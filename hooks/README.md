@@ -72,10 +72,13 @@ name, a host, a folder, a variable or an id is no name and waits for his word, a
 ## The finish check
 
 At Stop two things happen. `finish-check.py report` asks for the open items of the task list that was written in this turn. `finish-check.py run` works in the
-background and wakes Claude only when something fails: the project's own linter, type check, the tests beside the changed files, and semgrep on files about login,
-tokens or input. It runs one check at a time on the whole machine, under a memory cap and a time limit, and only when that cap and 2 GB more are free. A type check
-also waits for the lock that a project's own heavy jobs hold; files whose check found no room are looked at again at the next Stop. `run_contained.py` ends every
-process the check started. The same cause blocks once, and three blocks are the most for one prompt; after that it is one line.
+background and wakes Claude only when something fails: the project's own linter, type check, tests, and semgrep on files about login, tokens or input. The type
+check includes the packages that use a changed or deleted file, the tests are those beside the file and those that import it, twelve at most (`lib/turn_links.py`).
+An error counts for this turn when it was first seen since the turn began and nobody else is changing that file. It runs one check at a time on the whole machine,
+under a memory cap and a time limit, and only when that cap and 2 GB more are free. A type check also waits for the lock that a project's own heavy jobs hold;
+files whose check found no room are looked at again at the next Stop. `run_contained.py` ends every process the check started. The same cause blocks once, and three
+blocks are the most for one prompt; after that it is one line. What no check could look at (a language, a tool that is not installed, a test that needs a database)
+is one line too, once for a session and reason, so that silence means checked.
 
 It starts programs of the project, as `npm test` would, with three limits: only inside the folder the session was started in, only when the folder and the program
 belong to the user, and without the keys and tokens of the environment. A database that the project's `.env` puts on another machine is replaced by an address where

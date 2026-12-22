@@ -13,7 +13,7 @@ Tests of the hooks. Run: `python3 -m pytest hooks/tests -q`. Installer, scripts,
 
 | File | What it holds |
 |---|---|
-| `test_finish_check.py` | when the finish check blocks and when it is silent; the project's tools are stand-ins that print what the real ones print |
+| `test_finish_check.py`, `test_turn_links.py` | when the finish check blocks and when it is silent; that it looks at what a change touches elsewhere and says what it could not look at. The project's tools are stand-ins that print what the real ones print |
 | `test_run_contained.py` | with real processes: nothing of a check survives its end, a crash, the time limit, the memory cap or a killed hook |
 | `test_gate_redos.py`, `test_gate_equivalence.py`, `test_gate_win_forms.py` | the danger gate: linear on floods, same verdicts as before, Windows spellings |
 | `test_dangerous_gate_reach.py`, `test_owner_word.py`, `test_typed_text.py` | data on other machines; the words that open the gates, and for how long; that nothing he only pasted or selected opens one |
