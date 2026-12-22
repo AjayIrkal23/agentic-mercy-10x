@@ -229,6 +229,23 @@ def test_homebrew_is_used_but_never_installed(machine, monkeypatch):
     assert macos.brew_tools(m, dry_run=False, run=runs) == [("tmux", "INSTALLED")]
 
 
+def test_an_install_on_a_mac_never_waits_for_a_compiler(machine, monkeypatch):
+    """For an Intel Mac Homebrew has no ready tmux: it built one for half an hour, twice in a row, without a word."""
+    import macos
+    import places
+    monkeypatch.setattr(places, "which", lambda n: "/b/brew" if n == "brew" else None)
+    said, waits = [], []
+
+    def run(argv, timeout, **_):
+        assert said and "--force-bottle" in argv
+        waits.append(timeout)
+        return subprocess.CompletedProcess(argv, 1, "", "no bottle available")
+
+    m = {"os_tools": [{"bin": "tmux", "brew": "tmux", "why": "session restore"}]}
+    [(name, status)] = macos.brew_tools(m, dry_run=False, run=run, say=said.append)
+    assert name == "tmux" and status.startswith("WARN") and "session restore is off" in status and waits[0] <= 600
+
+
 def test_the_windows_path_is_ours_once_and_gone_after_uninstall(machine, monkeypatch):
     import windows
     theirs = r"D:\their\tools"

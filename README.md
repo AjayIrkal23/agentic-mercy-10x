@@ -6,7 +6,7 @@
 
 ### A complete setup for Claude Code: agents, skills, checks and tools, installed with one command
 
-![Version](https://img.shields.io/badge/version-6.0.3-2E7D32?style=flat-square)
+![Version](https://img.shields.io/badge/version-6.0.4-2E7D32?style=flat-square)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-2.1.348%2B-D97757?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-E95420?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-000000?style=flat-square)

@@ -107,7 +107,7 @@ def run_pass(target: Path, emit: Emit, *, ci: bool = False, daily: bool = False)
 
     def os_tools() -> list[tuple[str, str]]:
         if system == "darwin":
-            return macos.brew_tools(manifest, dry_run=dry)
+            return macos.brew_tools(manifest, dry_run=dry, say=lambda ln: emit("system", "brew", ln))
         rows, sudo[0] = ostools.install_os_tools(manifest, dry_run=dry, say=lambda ln: emit("system", "apt", ln.strip()))
         return rows
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## v6.0.4 2026-12-23 An install on an Intel Mac that ends
+
+- On a Mac with an Intel processor the installer stood still for half an hour, because Homebrew has no ready-made tmux for it any more and compiled one. Now it
+  takes only what is ready, says what it does, and goes on without the restore of sessions where there is nothing.
+
 ## v6.0.3 2026-12-23 Limits that follow the processor too
 
 - How many agents may work at once follows the processor as well as the memory: one per 3.7 GB and per two processor threads, whichever is fewer. The ceiling

@@ -22,6 +22,7 @@ import places  # noqa: E402
 import receipt  # noqa: E402
 
 LABEL = "com.agentic-mercy.ollama"
+BREW_WAITS = 480  # seconds for one program; a part that it depends on may still be compiled, and that must not hold up an install
 
 
 def agent_file(home: Path | None = None) -> Path:
@@ -62,18 +63,21 @@ def stop_agent(f: Path, run: Callable = plat.run) -> None:
     f.unlink(missing_ok=True)
 
 
-def brew_tools(manifest: dict, *, dry_run: bool, run: Callable = plat.run) -> list[tuple[str, str]]:
-    """Programs without a download of their own (tmux, ffmpeg): through Homebrew, or a line for the user."""
+def brew_tools(manifest: dict, *, dry_run: bool, run: Callable = plat.run, say: Callable = lambda line: None) -> list[tuple[str, str]]:
+    """Programs without a download of their own (tmux): through Homebrew, or a line for the user. Only what Homebrew has ready:
+    for an Intel Mac it has no tmux any more, and compiled it with all its parts for half an hour, on every install."""
     rows = []
     for tool in manifest.get("os_tools", []):
         if not tool.get("brew") or places.which(tool["bin"]):
             continue
-        cmd = ["brew", "install", tool["brew"]]
+        cmd = ["brew", "install", "--force-bottle", tool["brew"]]
         if not places.which("brew"):
-            rows.append((tool["bin"], f"MISSING({tool['why']} is off; with Homebrew: {' '.join(cmd)})"))
+            rows.append((tool["bin"], f"MISSING({tool['why']} is off; with Homebrew: brew install {tool['brew']})"))
         elif dry_run:
             rows.append((tool["bin"], "WOULD-RUN " + " ".join(cmd)))
         else:
-            cp = run(cmd, timeout=1800, stdin_devnull=True)
-            rows.append((tool["bin"], "INSTALLED" if cp.returncode == 0 else f"WARN(brew rc={cp.returncode})"))
+            say(f"{tool['bin']} comes with Homebrew, this can take some minutes")
+            cp = run(cmd, timeout=BREW_WAITS, stdin_devnull=True)
+            rows.append((tool["bin"], "INSTALLED" if cp.returncode == 0 else
+                         f"WARN(Homebrew has nothing ready for this Mac, rc={cp.returncode}: {tool['why']} is off)"))
     return rows
