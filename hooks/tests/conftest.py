@@ -31,6 +31,11 @@ _own_dir("CLAUDE_HOOK_DOTSTATE_DIR", "claude-hook-dotstate-")
 os.environ["OLLAMA_HOST"] = ""
 
 
+def pytest_make_parametrize_id(config, val, argname):
+    """pytest puts the name of the running test into an environment variable, and Windows takes none over 32,767 characters."""
+    return f"{ascii(val[:30])} {len(val)}" if isinstance(val, str) and len(val) > 2000 else None
+
+
 def pytest_sessionfinish(session, exitstatus):
     """A7-17: do not leave three temp dirs per run behind."""
     for d in _MY_DIRS:
