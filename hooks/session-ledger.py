@@ -3,19 +3,22 @@
 
   start   writes state/live-sessions/<sid>.json: {"sid","pid","cwd","transcript","tmux","scope","kind","boot_id","source","started",
           "seen","ended":null,"restores":[times]}
-  end     removes the entry (SessionEnd has 1.5 s for all links); when that fails, marks it `ended`. When he closed the session himself,
-          a saved usage-limit stop goes too: he does not expect it back. The entry stays when another process holds the same session, and
-          when the memory guard stopped it (`<sid>.stopped` beside the entry, until the next start), because then it has to come back.
+  end     removes the entry (SessionEnd has 1.5 s for all links); when that fails, marks it `ended`. A saved usage-limit stop goes too: he
+          closed the session or its window and does not expect it back. It stays when the PC shuts down, which closes every window. The
+          entry stays when another process holds the same session, and when the memory guard stopped it (`<sid>.stopped` beside the entry,
+          until the next start), because then it has to come back.
 
 SessionEnd does not run on SIGKILL, so an entry whose pid is dead and whose `ended` is null is a session that nobody closed.
 scripts/restore_sessions.py imports this file and brings those back; the memory guard (hooks/tools/memwatch.py) reads the entries. A
-different boot_id means the pid belongs to an earlier boot. Windows: a no-op, because the restore needs tmux. Any error prints {} and exits 0.
+different boot_id means the pid belongs to an earlier boot. Windows: no entries, because the restore needs tmux. Any error prints {} and exits 0.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -175,17 +178,32 @@ def mode_start(payload: dict) -> None:
     write_entry(new)
 
 
+def _going_down() -> bool:
+    """The PC is shutting down. The desktop closes its windows first, when only logind knows; later logind is gone and systemd says it."""
+    if not shutil.which("systemctl"):
+        return False
+    login = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PreparingForShutdown")
+    try:
+        said = [subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=0.5).stdout.strip()
+                for cmd in (["systemctl", "is-system-running"], ["busctl", "get-property", *login])]
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return said[0] in ("stopping", "unknown", "") or said[1] == "b true"
+
+
 def mode_end(payload: dict) -> None:
     sid = payload.get("session_id")
     p = entry_path(sid)
-    if plat.IS_WINDOWS or p is None:
+    if p is None:
         return
     entry, mine = read_entry(sid) or {}, _claude_pid()
     if mine and entry.get("pid") != mine and is_live(entry):
         return  # another process has the same session open
     if payload.get("reason") in HIS_OWN_EXIT:
-        (plat.state_dir() / f"{p.stem}{limit_resume.SUFFIX}").unlink(missing_ok=True)
         mark_file(sid).unlink(missing_ok=True)
+    limit = plat.state_dir() / f"{p.stem}{limit_resume.SUFFIX}"
+    if limit.exists() and (payload.get("reason") in HIS_OWN_EXIT or not (stop_mark(sid) or _going_down())):
+        limit.unlink(missing_ok=True)
     if stop_mark(sid):
         return  # without this entry nobody would bring it back
     try:

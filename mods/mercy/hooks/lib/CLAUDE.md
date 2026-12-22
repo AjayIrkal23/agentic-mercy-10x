@@ -9,7 +9,7 @@ Pure functions without `$`, tested without an engine. Only `runtime.ts` holds st
 | `effort.ts` | levels of effort, and which one a workflow script names for an agent |
 | `brain.ts`, `storekeys.ts` | what is kept per repository, and when old entries of `$.store` go |
 | `ledger.ts` | what happened in this session |
-| `resume.ts` | when a stopped turn may go on (Python twin for closed sessions: `hooks/lib/limit_resume.py`) |
+| `resume.ts` | when a stopped turn may go on, and what Claude Code says about its own wait (Python twin for sessions that crashed: `hooks/lib/limit_resume.py`) |
 | `commands.ts`, `toolkinds.ts` | what a shell command does |
 | `shell.ts`, `scan.ts`, `winshell.ts` | words, segments, Windows launchers |
 | `evidence.ts` | whose exit status a command returns: `npm test \| tail` proves nothing, and exit code 1 of a `pgrep` at the end is no failure |

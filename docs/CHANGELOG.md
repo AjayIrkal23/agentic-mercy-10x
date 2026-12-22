@@ -6,6 +6,8 @@
   days, sessions that came back after a crash or did not, known holes in the packages of this project. Before, only Claude got these lines, and it kept
   them to itself.
 - New page [SAY.md](SAY.md): what you can say and what happens then.
+- Esc at a usage limit ends the wait, and so does closing the session or its window: nothing goes on until you say so. Before, the task went on five
+  minutes after the reset all the same. A session that nobody touched, and one that a crash or a restart of the PC ended, still goes on by itself.
 
 ## v6.0.0 2026-12-22 Less in the way, and an installer that keeps every machine current
 

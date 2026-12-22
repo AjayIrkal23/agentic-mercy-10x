@@ -14,7 +14,7 @@ export function snapshot(now: number): Snapshot {
     contextTokens: rt.contextTokens,
     contextPct: rt.contextPct,
     costUsd: rt.costUsd,
-    resumeLabel: rt.resumeAt ? clockLabel(rt.resumeAt, now, hostOffsetMinutes()) : undefined,
+    resumeLabel: rt.resumeAt && !rt.resumeNative ? clockLabel(rt.resumeAt, now, hostOffsetMinutes()) : undefined,
     deck: rt.deck,
     offset: hostOffsetMinutes(),
     errors: rt.health.errors,

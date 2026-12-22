@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -138,7 +139,11 @@ def test_a_session_that_the_guard_stopped_stays_known_until_it_is_back(tmp_path,
     monkeypatch.setenv("CLAUDE_PID", str(DEAD_PID))
     _start(tmp_path)
     sl.mark_file(S1).write_text("idle", encoding="utf-8")
+    limit = state / f"{S1}.stop-failure.json"
+    limit.write_text("{}", encoding="utf-8")
     _end()
+    assert limit.exists()
+    limit.unlink()
     monkeypatch.setattr(sl, "_now", lambda: 10 ** 10)  # however long it was idle
     assert _entry(state, S1)["ended"] is None and _sids()["eligible"] == [S1]
     _start(tmp_path, source="resume")
@@ -161,12 +166,21 @@ def test_a_session_without_a_status_line_counts_by_its_transcript(tmp_path):
     assert _sids()["stale"] == ["served"]
 
 
-@posix_ledger
-@pytest.mark.parametrize("reason, kept", [("prompt_input_exit", False), ("clear", False), ("other", True)])
-def test_a_saved_limit_stop_survives_unless_he_closed_the_session_himself(tmp_path, state, reason, kept):
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("reason, systemd, logind, kept", [
+    ("prompt_input_exit", "stopping", "b true", False), ("clear", "running", "b false", False),
+    ("other", "degraded", "b false", False),  # he closed the window
+    ("other", "stopping", "b true", True), ("other", "", "", True),  # the PC shuts down, which closes every window too
+    ("other", "running", "b true", True)])  # the desktop does that first, while systemd still runs
+def test_a_saved_limit_stop_goes_with_the_session_he_closes_but_not_when_the_pc_shuts_down(tmp_path, state, monkeypatch, reason, systemd, logind, kept, windows):
+    monkeypatch.setattr(sl.plat, "IS_WINDOWS", windows or plat.IS_WINDOWS)
     _start(tmp_path)
+    state.mkdir(exist_ok=True)
     stop = state / f"{S1}.stop-failure.json"
     stop.write_text("{}", encoding="utf-8")
+    said = {"systemctl": systemd, "busctl": logind}
+    monkeypatch.setattr(sl.shutil, "which", lambda name: name)
+    monkeypatch.setattr(sl.subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, said.get(cmd[0], "") + "\n", ""))
     _end(reason=reason)
     assert stop.exists() is kept
 

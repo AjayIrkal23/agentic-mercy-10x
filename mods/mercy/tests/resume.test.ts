@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { clockLabel, nextWallClock, parseResetText, resumePlan, RESUME_PROMPT } from '../hooks/lib/resume'
+import { clockLabel, nextWallClock, ownWait, parseResetText, resumePlan, RESUME_PROMPT } from '../hooks/lib/resume'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -62,9 +62,17 @@ describe('when to go on', () => {
   })
 })
 
-/** A quiet engine: clock, a store the test can read, one usage limit, and a sink for prompts. */
-function engine(on: On, resetMs: number, o: { settings?: Record<string, unknown>; stored?: Record<string, unknown>; env?: Record<string, string> } = {}) {
+/** A quiet engine: clock, a store the test can read, one usage limit, the stop that hooks/stop-failure-log.py saved, and a sink for prompts. */
+function engine(on: On, resetMs: number, o: { settings?: Record<string, unknown>; stored?: Record<string, unknown>; env?: Record<string, string>; closed?: boolean } = {}) {
   const { settings = {}, stored = {} } = o
+  const files = new Set(o.closed ? [] : ['s1.stop-failure.json'])
+  const name = (path: string): string => path.split(/[\\/]/).pop() ?? ''
+  on('fs.exists', (_$, e) => ({ value: files.has(name(e.path)) }))
+  on('fs.remove', (_$, e) => {
+    files.delete(name(e.path))
+    return { value: undefined }
+  })
+  on('session.append', (_$, e, next) => next(e))
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { OS: 'Windows_NT', ...o.env }) // no memory guard there: no poll to step through while days pass
   const store = new Map<string, unknown>(Object.entries(stored))
@@ -99,10 +107,12 @@ function engine(on: On, resetMs: number, o: { settings?: Record<string, unknown>
     sent.push(e.text)
     return { text: e.text }
   })
-  return { clock, store, toasts, sent }
+  return { clock, store, toasts, sent, files }
 }
 
 const start = { cwd: '/r', surface: 'terminal', isInteractive: true } as const
+/** A row that Claude Code writes into the conversation for him, not for the model. */
+const notice = (text: string) => ({ message: { type: 'system', name: 'informational', content: [{ type: 'text', text }] }, door: 'notice', origin: { kind: 'engine' }, uuid: 'u1' }) as never
 
 describe('going on after a stop', () => {
   test('a weekly limit days away: one prompt after the reset, not before, and he is told', async ($, on) => {
@@ -141,13 +151,45 @@ describe('going on after a stop', () => {
     await clock.advance(HOUR + 2 * 60_000)
     expect(sent).toEqual([RESUME_PROMPT])
   })
-  test('a session opened again after the stop goes on a minute later', async ($, on) => {
+  test('a session that crashed after the stop goes on a minute after he opens it again', async ($, on) => {
     const { clock, sent } = engine(on, HOUR, { stored: { 'resume:s1': { at: NOW - HOUR, reason: 'rate_limit' } } })
     await $.session.start(start)
     await clock.advance(50_000)
     expect(sent).toEqual([])
     await clock.advance(15_000)
     expect(sent).toEqual([RESUME_PROMPT])
+  })
+  test('one that he closed does not: opening it again is not the wish to go on', async ($, on) => {
+    const { clock, sent, store } = engine(on, HOUR, { closed: true, stored: { 'resume:s1': { at: NOW - HOUR, reason: 'rate_limit' } } })
+    await $.session.start(start)
+    await clock.advance(HOUR)
+    expect([sent, store.has('resume:s1')]).toEqual([[], false])
+  })
+  test('his Esc at the limit ends the wait here and for the restore, and while Claude Code waits only its own time is shown', async ($, on) => {
+    const { clock, sent, store, files } = engine(on, HOUR)
+    const status = async (): Promise<string> =>
+      String((await $.command.run({ command: 'mercy', args: 'status', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })).text)
+    await $.session.start(start)
+    await $.session.append(notice('Usage limit reached · set to continue automatically at 9:28pm'))
+    await $.classic.StopFailure({ error: 'rate_limit' })
+    expect(await status()).toContain('Claude Code itself waits')
+    await $.session.append(notice('Automatic continue cancelled · /rate-limit-options to wait again'))
+    expect([await status().then(t => t.includes('auto-resume: idle')), store.has('resume:s1'), files.size]).toEqual([true, false, 0])
+    await clock.advance(DAY)
+    expect(sent).toEqual([])
+  })
+  test('when Claude Code gives up by itself, the mod goes on', async ($, on) => {
+    const { clock, sent } = engine(on, HOUR)
+    await $.session.start(start)
+    await $.classic.StopFailure({ error: 'rate_limit' })
+    await $.session.append(notice('Automatic continue stopped after repeated usage-limit hits · /rate-limit-options to try again'))
+    await clock.advance(HOUR + 6 * 60_000)
+    expect(sent).toEqual([RESUME_PROMPT])
+  })
+  test('that its process ended says nothing about his wish: at a shutdown the stop has to survive', () => {
+    expect(ownWait('Automatic continue cancelled · Claude Code exited during the wait, so the task will not resume on its own')).toBeUndefined()
+    for (const t of ['Automatic continue cancelled. Your session will wait for you instead', 'Automatic continue was turned off · this task will not resume on its own',
+      'Automatic continue cancelled · this session moved to Claude Desktop']) expect(ownWait(t), t).toBe('over')
   })
   test('any main turn ends the wait; a subagent run does not', async ($, on) => {
     const { clock, sent, store } = engine(on, 3 * DAY)

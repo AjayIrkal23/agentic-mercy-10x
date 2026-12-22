@@ -1,13 +1,13 @@
 // Continues the task after a turn was cut off by a usage limit or an API overload, wherever
-// Claude Code does not do it itself (lib/resume.ts says where). Every stop is saved, so a
-// session that is closed and opened again goes on too. A session that nobody opens again is
-// brought back by scripts/restore_sessions.py.
+// Claude Code does not do it itself (lib/resume.ts says where). A usage limit is saved, so a
+// session that crashed goes on too, when he opens it again or scripts/restore_sessions.py does.
+// His Esc at the limit and closing the session end the wait for all of them.
 
 import type { EngineInterface, On } from 'claude-code'
 
 import { duration } from '../lib/format'
-import { clockLabel, RESUME_PROMPT, resumePlan } from '../lib/resume'
-import { hostOffsetMinutes, noteError, resumeKey, rt } from '../lib/runtime'
+import { clockLabel, ownWait, RESUME_PROMPT, resumePlan } from '../lib/resume'
+import { dropResume, hostOffsetMinutes, noteError, resumeKey, rt, stopFile } from '../lib/runtime'
 import { sweepable, sweepStore } from '../lib/storekeys'
 
 const MAX_IN_A_ROW = 12
@@ -30,7 +30,8 @@ async function sweep($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   const entries: Array<[string, unknown]> = []
   for (const key of await $.store.keys()) if (sweepable(key)) entries.push([key, await $.store.get(key)])
-  const s = sweepStore(entries, { now, resumeKey: resumeKey(rt.sessionId), rearm: rt.options.autoResume === 'on' && rt.stays })
+  const rearm = rt.options.autoResume === 'on' && rt.stays && (await $.fs.exists(stopFile()))
+  const s = sweepStore(entries, { now, resumeKey: resumeKey(rt.sessionId), rearm })
   for (const key of s.drop) await $.store.delete(key)
   if (s.rearmAt === undefined) return
   rt.resumeSaved = true
@@ -43,6 +44,21 @@ export function registerResume(on: On): void {
       await sweep($)
     } catch (err) {
       noteError('store sweep', err)
+    }
+    return next(e)
+  })
+
+  // what Claude Code tells him about its own wait, and the answer of its menu
+  on('session.append', { door: ['notice', 'command'] }, async ($, e, next) => {
+    try {
+      const wait = ownWait(e.message.content.map(b => (b.type === 'text' ? b.text : '')).join(' '))
+      if (wait === 'over') {
+        dropResume()
+        await $.store.delete(resumeKey(rt.sessionId))
+        await $.fs.remove(stopFile()).catch(() => undefined)
+      } else if (wait) rt.resumeNative = wait === 'waits'
+    } catch (err) {
+      noteError('own wait', err)
     }
     return next(e)
   })

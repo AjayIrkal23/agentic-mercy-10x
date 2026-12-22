@@ -148,9 +148,10 @@ busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freede
 
 - after a start of the machine (150 s later, so that whatever else resumes sessions goes first): those that died without an end and were active in the two hours before;
 - while the machine runs: those that a memory kill or stage 3 cost, as soon as memory has been fine for a minute;
-- those that a usage limit stopped and that were closed since, once the limit has reset. An open session goes on by itself.
+- those that a usage limit stopped and that a crash or a shutdown of the PC ended since, once the limit has reset. An open session goes on by itself.
 
-The guard looks once a minute whether one is due. A session that you ended yourself (`/exit`, Ctrl+D, `/clear`, `/logout`) stays closed, and a `-p` run is never brought back.
+The guard looks once a minute whether one is due. A session that you ended yourself (`/exit`, Ctrl+D, `/clear`, `/logout`, its window closed) stays closed, one where you
+pressed Esc at the limit does not go on, and a `-p` run is never brought back.
 
 - A session counts as restored when its own SessionStart hook has reported a running process, not when tmux has opened a window. Otherwise the event row says `"ok": false` with the
   reason, the next session is told, and the window stays open and shows what happened. The guard has it tried once more after ten minutes.

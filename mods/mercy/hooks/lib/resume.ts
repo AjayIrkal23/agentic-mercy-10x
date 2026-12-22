@@ -1,9 +1,8 @@
 // Pure auto-resume timing. Claude Code itself continues an open terminal session after a usage
 // limit that resets within a day (`autoContinueAtUsageLimit`). It does not in a Remote Control
-// session, for a reset further away, after three times in a row, in a session that was closed
-// in between, or after an API overload. The mod cannot see which of these holds, so it plans
-// every stop and, where Claude Code might act, comes a few minutes later: the first turn that
-// starts cancels the plan.
+// session, for a reset further away, after three times in a row, in a session that crashed
+// in between, or after an API overload. So the mod plans every stop and, where Claude Code might
+// act, comes a few minutes later: the first turn that starts cancels the plan, and so does he.
 
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
@@ -94,6 +93,17 @@ export type Plan = { at: number; native: boolean }
 
 /** What a stop looked like: `error` and `details` from StopFailure, the live windows, his settings. */
 export type Stop = { error: string; details?: string; limits: readonly RateLimit[]; offsetMinutes: number; nativeOn: boolean; attempts?: number }
+
+/**
+ * What a row of Claude Code says about its own wait for the reset. `waits`: it has one and shows the time. `over`: he ended it, with Esc or in the
+ * menu of /rate-limit-options, or took the session elsewhere. `ours`: it gave up by itself, so only the mod is left. That its process ended or
+ * started again says nothing about his wish; hooks/session-ledger.py knows whether he closed the session.
+ */
+export function ownWait(text: string): 'waits' | 'over' | 'ours' | undefined {
+  if (/\bset to continue automatically\b/.test(text)) return 'waits'
+  if (/\bAutomatic continue (?:cancelled(?!\W+Claude Code)|was turned off)/.test(text)) return 'over'
+  return /\bAutomatic continue (?:stopped|did not run)\b/.test(text) ? 'ours' : undefined
+}
 
 /**
  * When to go on after a turn stopped on an API error; undefined for errors a retry cannot fix.

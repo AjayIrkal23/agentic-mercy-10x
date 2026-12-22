@@ -9,7 +9,7 @@ import { brainSection, forgotten, storeKey } from '../lib/brain'
 import { sparkCells } from '../lib/deck'
 import type { Row } from '../lib/deckviews'
 import { ciRows, contextLabel, gitRows, memRows, todoRows, usageRows } from '../lib/deckviews'
-import { dropResume, noteError, resumeKey, rt, ui } from '../lib/runtime'
+import { dropResume, noteError, resumeKey, rt, stopFile, ui } from '../lib/runtime'
 import { snapshot } from '../lib/snap'
 import { PANE_ID } from '../lib/specs'
 import type { BandAction, Snapshot } from '../lib/views'
@@ -24,6 +24,7 @@ const DECK = { plugin: 'mercy', key: 'deck' } as const
 async function cancelResume($: EngineInterface): Promise<boolean> {
   if (!dropResume()) return false
   await $.store.delete(resumeKey(rt.sessionId))
+  await $.fs.remove(stopFile()).catch(() => undefined) // there is none after an overload
   return true
 }
 
@@ -62,7 +63,7 @@ function statusReport(now: number): string {
     `mercy features: ${Object.entries(f).map(([k, v]) => `${k} ${v}`).join(' · ') || 'not initialised'}`,
     `session: turn ${rt.ledger.turn}, ${Object.keys(rt.ledger.files).length} files edited, ${rt.ledger.commands.length} commands, ${rt.ledger.agents.length} subagents, context ${contextLabel(s)}`,
     `repo: ${rt.repoRoot ?? '(none)'}${rt.branch ? ` @ ${rt.branch}` : ''} · brain: ${rt.brain ? `${Object.keys(rt.brain.commands).length} commands, ${rt.brain.notes.length} notes` : 'off'}`,
-    s.resumeLabel ? `auto-resume scheduled for ${s.resumeLabel}` : 'auto-resume: idle',
+    s.resumeLabel ? `auto-resume scheduled for ${s.resumeLabel}` : rt.resumeAt ? 'auto-resume: Claude Code itself waits for the reset; Esc ends that' : 'auto-resume: idle',
     `model caps: ${rt.modelCaps.applied} applied${rt.modelCaps.last ? ` (last: ${rt.modelCaps.last})` : ''}`,
     `health: ${rt.health.errors} hook errors${rt.health.lastError ? ` (last: ${rt.health.lastError})` : ''}`,
   ].join('\n')

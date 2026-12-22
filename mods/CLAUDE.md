@@ -12,10 +12,10 @@ switch.
 |---|---|---|
 | Model of each subagent | `features/model-caps.ts`, `lib/modelcaps.ts` | also workflow agents and effort, which hooks cannot reach; same rules as `hooks/lib/model_mode.py` |
 | Repo brain | `lib/brain.ts`, `features/prompts.ts`, `features/mtools.ts` | commands that passed here, fixes and notes, as one fixed section of the system prompt; tools `remember` and `session_state` |
-| Going on after a stop | `features/resume.ts`, `lib/resume.ts` | usage limit or overload. Where Claude Code continues itself, the mod waits five minutes longer and steps back |
+| Going on after a stop | `features/resume.ts`, `lib/resume.ts` | usage limit or overload. Where Claude Code continues itself, the mod waits five minutes longer and steps back. His Esc ends the wait, and so does closing the session (`hooks/session-ledger.py`): `state/<sid>.stop-failure.json` goes, and without it neither the mod nor `scripts/restore_sessions.py` goes on |
 | Pane, band, cards | `features/pulse.tsx`, `deck.tsx`, `cmds.tsx`, `standup.ts`, `restyle.tsx` | git, CI, usage, tasks, memory, standup. Nothing of it reaches the model except the one line of a typed command |
 | Alerts | `features/alerts.tsx`, `lib/winalerts.ts` | sound and notification at the end of a long turn, on an error, and when Claude waits |
-| Memory guard | `features/memwatch.tsx`, the monitor in `plugin.json` | shows `state/mem-pressure.json`; only changes to or from `crit` reach the model |
+| Memory guard | `features/memwatch.tsx` | shows `state/mem-pressure.json`. The model hears of it from `hooks/memory-note.py`, before heavy work. No monitor: each line of one starts a turn in every idle session |
 | Loop note | `features/toolflow.ts` | after the third identical failure, one line to the agent that ran it |
 | Files and the shell | `features/prompts.ts`, `lib/filetools.ts` | in the modes `bypassPermissions` and `auto`, takes out Claude Code's advice to read and edit files in the shell, and says the owner's rule in the shell tool's text instead. Without the mod `hooks/shell-write-gate.py` holds the rule alone |
 

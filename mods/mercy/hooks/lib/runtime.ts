@@ -9,6 +9,7 @@ import type { Flags } from './deck'
 import { flags } from './deck'
 import { gitEnv } from './gitenv'
 import { emptyLedger } from './ledger'
+import { statePathFrom } from './paths'
 
 type OnOff = 'on' | 'off'
 
@@ -96,6 +97,8 @@ export type Runtime = {
   lastFlush: number
   resumeTimer: Timer | undefined
   resumeAt: number | undefined
+  /** Claude Code itself waits for the reset and shows when: the plan here is only the second line, and its time stays off the screen. */
+  resumeNative: boolean
   /** A stop on an API error is saved in $.store and the session has not gone on since. */
   resumeSaved: boolean
   resumeAttempts: number
@@ -134,6 +137,7 @@ export function freshRuntime(options: Options): Runtime {
     lastFlush: 0,
     resumeTimer: undefined,
     resumeAt: undefined,
+    resumeNative: false,
     resumeSaved: false,
     resumeAttempts: 0,
     deck: { todos: [], turns: [], limits: [], prefs: {} },
@@ -194,8 +198,14 @@ export function dropResume(): boolean {
   rt.resumeTimer?.cancel()
   rt.resumeTimer = undefined
   rt.resumeAt = undefined
+  rt.resumeNative = false
   rt.resumeSaved = false
   return had
+}
+
+/** What hooks/stop-failure-log.py saved about a usage limit. Without it nobody goes on: hooks/session-ledger.py removes it when he closes the session. */
+export function stopFile(): string {
+  return statePathFrom(rt.hooksDir, `${rt.sessionId}.stop-failure.json`)
 }
 
 /** Minutes east of UTC on this host (the mod environment has no Intl guarantee). */
