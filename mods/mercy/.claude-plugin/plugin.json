@@ -16,7 +16,7 @@
     "autoResume": {
       "type": "string",
       "title": "Continue after a stop",
-      "description": "Continue a task cut off by an API overload, by a usage limit that resets more than a day later, or in a session that was closed and opened again. Claude Code itself covers an open session whose limit resets within a day.",
+      "description": "Continue a task cut off by an API overload, by a usage limit that resets more than a day later, or in a session that a crash or a restart of the computer ended. Claude Code itself covers an open session whose limit resets within a day. Esc at the limit, or closing the session, ends the wait.",
       "default": "on",
       "options": ["on", "off"]
     },

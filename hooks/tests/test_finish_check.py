@@ -374,6 +374,14 @@ def test_a_program_of_the_project_sees_no_keys_of_this_login(repo, seen, monkeyp
 
 
 @posix
+def test_no_start_file_of_this_login_runs_in_the_shells_of_a_test(repo, seen, tmp_path, monkeypatch):
+    """A tool had put itself into `BASH_ENV`: every `bash -c` of a test went through it, and right work was reported as failing."""
+    for name in ("BASH_ENV", "ENV"):
+        monkeypatch.setenv(name, str(tmp_path / "start.sh"))
+    assert not {"BASH_ENV", "ENV"} & set(seen())
+
+
+@posix
 def test_the_checks_start_programs_only_in_his_folder_and_only_his_own(repo, tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "other"))
     assert check(repo) == ("", "", ["files outside the folder this session was started in"], False) and ran(repo) == []

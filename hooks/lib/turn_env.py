@@ -144,8 +144,11 @@ def _contained(kind: str, cap: float) -> list[str]:
 
 
 def _environment(extra: dict) -> dict:
-    """What a program of the project gets to see: nothing that is named or looks like a key, a token or a password of this login."""
+    """What a program of the project gets to see: nothing that is named or looks like a key, a token or a password of this login, and no start file for the
+    shells it opens (`BASH_ENV`, `ENV`): one of them led every `bash -c` of a test through another tool, and right work was reported as failing."""
     kept = {k: v for k, v in os.environ.items() if k in ("PWD", "OLDPWD") or not _PRIVATE.search(k) and not secret_text.kind(v)}
+    for start_file in ("BASH_ENV", "ENV"):
+        kept.pop(start_file, None)
     return {**kept, "CI": "1", "NO_COLOR": "1", **extra}
 
 
