@@ -1,4 +1,4 @@
-"""model_words.py: the words for lib/model_orders: the lists of those it knows, his spelling, model names, and one form for what he writes in several.
+"""model_words.py: the words for lib/model_clauses and lib/model_orders: the lists of those they know, his spelling, model names, and one form for what he writes in several.
 
 clean(text)   his typed words as tokens, in one form; a model is `@opus`, several in one breath are `@opus+@sonnet` ("and") or `@opus|@sonnet` ("or"), ends of
               clauses and sentences are ` , ` ` . ` ` ? `

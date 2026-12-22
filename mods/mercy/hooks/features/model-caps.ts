@@ -12,22 +12,18 @@
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Effort } from '../lib/effort'
-import { agentEffort, callOf, isEffort, namesEffort, raise, set, startedByName } from '../lib/effort'
-import type { Mode, Policy, Run } from '../lib/modelcaps'
+import { agentEffort, callOf, isEffort, raise, set, startedByName } from '../lib/effort'
+import type { Policy, Run } from '../lib/modelcaps'
 import { choose, criticalWords, failedBefore, family, fileEffort, hisLevel, isListed, leastEffort, roleOf } from '../lib/modelcaps'
 import { join, statePathFrom } from '../lib/paths'
+import type { Agent } from '../lib/placed'
+import { named } from '../lib/placed'
 import { noteError, rt } from '../lib/runtime'
+import type { Standing } from '../lib/standing'
+import { standingOf } from '../lib/standing'
 
 type Change = { model?: string; effort?: Effort }
 type Plan = { at: number; policy: Policy | undefined; tier: string; usage: boolean }
-/** What his words set (hooks/lib/model_state.py). `own`: the level the session itself had when he spoke about effort. `pin`: the one of this project. `of`:
- * levels for parts of the work. `models`, `levels`: named in this task and left to the lead. */
-type Standing = { at: number; mode: Mode | undefined; effort: Effort | 'usual' | undefined; own: string | undefined; pin: Effort | undefined
-  of: Record<string, string> | undefined; models: string[]; levels: string[] }
-/** An agent: its type, the model family it was started on or moved to, when (ms), what the rules said about its work, the level in its own file, whether
- * the Agent tool started it, a workflow agent's call in the script, and whether the lead wrote its call for this very task (no saved workflow). */
-type Agent = { kind: string; on?: string; moved?: boolean; fork?: boolean; since: number; role: string; critical?: string; effort?: string; raised?: boolean; file?: string
-  called?: boolean; script?: string; mine?: boolean }
 
 const PLAN_MS = 60_000
 const MODE_MS = 2_000
@@ -46,7 +42,6 @@ const scripts = new Map<string, string>()
 /** The same for a script that the lead has just written: without the saved workflows. */
 const inline = new Map<string, string>()
 
-const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : [])
 const safe = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, '_')
 
 async function readJson($: EngineInterface, path: string): Promise<Record<string, unknown>> {
@@ -76,15 +71,7 @@ async function sessionFile($: EngineInterface, folder: string): Promise<Record<s
 
 async function hisWords($: EngineInterface, fresh: boolean): Promise<Standing> {
   const at = await $.clock.now()
-  if (fresh || !standing || at - standing.at >= MODE_MS) {
-    const file = await sessionFile($, 'model-modes/sessions')
-    const said = (file['effort'] ?? {}) as { level?: unknown; own?: unknown }
-    const pin = file['pin_effort']
-    const left = (file['named'] ?? {}) as { models?: unknown; levels?: unknown }
-    standing = { at, mode: (file['active'] as Mode | null | undefined) ?? undefined, pin: isEffort(pin) ? pin : undefined,
-      of: (file['levels'] as { of?: Record<string, string> } | null | undefined)?.of, models: words(left.models), levels: words(left.levels),
-      effort: isEffort(said.level) || said.level === 'usual' ? said.level : undefined, own: typeof said.own === 'string' ? said.own : undefined }
-  }
+  if (fresh || !standing || at - standing.at >= MODE_MS) standing = standingOf(await sessionFile($, 'model-modes/sessions'), at)
   return standing
 }
 
@@ -171,23 +158,13 @@ async function correct($: EngineInterface, id: string, model: string, effort: un
   const his = hisLevel(of, said ?? (main.effort === 'max' ? 'max' : undefined), a.role, a.kind, a.critical !== undefined)
   if (policy) {
     const project = said ? undefined : pin
-    const call = named(a, model, effort)
+    const call = named(a, model, effort, main)
     const inherited = !call && (a.script !== undefined || effort === a.file) // nobody chose it for this agent, so it may also be too high
     const level = agentEffort(leastEffort(policy, tier), inherited || a.raised ? a.effort : undefined, call ? effort : undefined, project, his, a.mine ? levels : [])
     out.effort = his || (inherited && (a.effort ?? project)) ? set(effort, level) : raise(effort, level)
   } else if (isEffort(his)) out.effort = set(effort, his)
   if (!out.effort) delete out.effort
   return out
-}
-
-/**
- * Whether somebody named this level for this agent: on the call, where hooks/opus-guard.py has put one, or in the script of a workflow. The
- * request of a workflow agent does not say where its level is from: the script, the agent's own file or the session. Without the text of the
- * script (a run that was resumed) a level that is not the one of the file or of the session is taken for the script's.
- */
-function named(a: Agent, model: string, effort: unknown): boolean {
-  if (a.called) return true
-  return a.script ? namesEffort(a.script, String(effort)) : a.script === '' && effort !== a.file && !(family(model) === main.model && effort === main.effort)
 }
 
 export function registerModelCaps(on: On): void {
