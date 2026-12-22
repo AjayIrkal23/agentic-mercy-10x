@@ -1,6 +1,7 @@
-"""nearest_config.py: makes the jcodemunch server read an import path by the tsconfig nearest to the importing file, as the compiler does.
+"""nearest_config.py: makes the jcodemunch server read an import path by the tsconfig nearest to the importing file, and by the names of the packages in
+its workspace, as the compiler does.
 
-By itself the tool does not know `baseUrl`, and of two apps with the same alias it knows only one. So `find_importers`, `get_blast_radius` and
+By itself the tool knows neither `baseUrl` nor `@shop/shared`, and of two apps with the same alias only one. So `find_importers`, `get_blast_radius` and
 `get_call_hierarchy` found nobody for files in use, and the change of one of them was rated without risk. Its index keeps the paths as they are
 written and reads them at every question, so no index has to be built again.
 
@@ -33,7 +34,7 @@ class Nearest:
         self.plain, self.tables = (imports._load_tsconfig_aliases, imports._resolve_specifier_uncached), {}
         imports._load_tsconfig_aliases, imports._resolve_specifier_uncached = self.load, self.resolve
         try:
-            probe = Table({}, SimpleNamespace(places=lambda spec, importer: [], from_base=lambda spec, importer: [f"app/src/{spec}"]))
+            probe = Table({}, SimpleNamespace(places=lambda *_: [], from_package=lambda *_: [], from_base=lambda spec, importer: [f"app/src/{spec}"]))
             if imports.resolve_specifier("one/two", "app/src/three/four.ts", frozenset({"app/src/one/two.ts"}), probe) != "app/src/one/two.ts":
                 raise LookupError("resolve_specifier works in another way")
         except Exception:
@@ -51,7 +52,7 @@ class Nearest:
         if isinstance(table, Table) and spec and spec[0] not in "./" and importer.endswith(JS):
             here = posixpath.dirname(importer) or "."
             try:
-                places = (*table.aliases.places(spec, importer), *table.aliases.from_base(spec, importer))
+                places = [p for rule in (table.aliases.places, table.aliases.from_base, table.aliases.from_package) for p in rule(spec, importer)]
             except Exception:  # noqa: BLE001 - the repository may be somebody else's: a strange tsconfig must not take every answer away
                 places = ()
             for place in places:

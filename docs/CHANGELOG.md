@@ -4,6 +4,8 @@
 
 - What Claude notes about a repository with `remember` reaches every later session there. The notes stood behind the list of commands and were cut off, so in
   repositories with many commands no session ever read one. Nothing that was noted is lost.
+- jcodemunch follows the packages of a workspace too (`@shop/shared`). In an app with 3,955 such imports it missed 489, now 6; in another one 176, now none.
+  An open session gets it after a restart.
 - The finish check starts the programs of a project without the start files for shells (`BASH_ENV`, `ENV`) of your login. Another tool had put itself there,
   and right work was reported as failing.
 

@@ -171,7 +171,7 @@ def prepare(python: str) -> list:
     """Put both additions in place, each for itself; what is lost by those that do not fit. `python` is the interpreter of our hooks."""
     lost = []
     for add, what in ((_look, "its answers can be old after an edit"),
-                      (_nearest, "it can find nobody for a used file where a tsconfig has `baseUrl` or two apps have the same alias")):
+                      (_nearest, "it can find nobody for a used file where a tsconfig has `baseUrl`, two apps have the same alias or a workspace shares packages")):
         try:
             add(python)
         except Exception as exc:  # noqa: BLE001 - a session without these additions is better than one without the index

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import posixpath
 import re
 from functools import lru_cache
@@ -44,19 +45,24 @@ def package_of(root: Path, folder: str) -> tuple:
         folder = posixpath.dirname(folder)
 
 
-def entries(root: Path, home: str) -> set:
-    """The modules that an import of the bare package name means: `main`, `module`, `types` and the `.` of `exports`."""
-    data, found = _manifest(root, home), set()
+def entries(root: Path, home: str, part: str = ".") -> set:
+    """The modules that an import of the bare package name means: `main`, `module`, `types` and the `.` of `exports`. For a `part` of the package,
+    `./button`, what the line of `exports` says that names it, also with a `*`."""
+    data, found, star = _manifest(root, home), set(), ""
     exports = data.get("exports")
     if isinstance(exports, dict) and any(k.startswith(".") for k in exports):
-        exports = exports.get(".")
-    todo = [data.get("main"), data.get("module"), data.get("types"), exports]
+        line = part if part in exports else next((k for k in exports if "*" in k and _matches(k.replace("*", "**"), part)), "")
+        star = part[line.index("*"):len(part) - len(line) + line.index("*") + 1] if "*" in line else ""
+        exports = exports.get(line)
+    elif part != ".":
+        exports = None
+    todo = [exports, *([data.get("main"), data.get("module"), data.get("types")] if part == "." else [])]
     while todo:
         value = todo.pop()
         if isinstance(value, dict):
             todo += value.values()
-        elif isinstance(value, str) and "*" not in value:
-            found.add(module_of(posixpath.normpath(posixpath.join(home, value))))
+        elif isinstance(value, str) and (star or "*" not in value):
+            found.add(module_of(posixpath.normpath(posixpath.join(home, value.replace("*", star)))))
     return found
 
 
@@ -66,10 +72,13 @@ class Aliases:
 
     def __init__(self, root: Path):
         self.root = root
-        self.read: dict = {}  # {tsconfig: its time stamp}
+        self.read: dict = {}  # {tsconfig or package.json: its time stamp}
         self.configs: dict = {}
         self.of = lru_cache(maxsize=None)(self._of)
         self.exists = lru_cache(maxsize=None)(self._exists)
+        self.packages = lru_cache(maxsize=None)(self._packages)
+        self.installed = lru_cache(maxsize=None)(self._installed)
+        self.entries = lru_cache(maxsize=None)(lambda home, part: sorted(entries(root, home, part)))
 
     def _config(self, file: str) -> tuple:
         """([(text before the *, text after it, is there a *, [places])], the folder of `baseUrl` or None) of one tsconfig."""
@@ -116,8 +125,48 @@ class Aliases:
     def _exists(self, module: str) -> bool:
         return any((self.root / f"{module}{more}{ext}").is_file() for more in ("", "/index") for ext in (*JS, ".d.ts"))
 
+    def _packages(self, folder: str) -> dict:
+        """{name: folder} of the packages in the workspace around `folder`: the nearest package.json with `workspaces`, or pnpm-workspace.yaml."""
+        said = _manifest(self.root, folder).get("workspaces")
+        said = said.get("packages") if isinstance(said, dict) else said
+        try:
+            body = "" if said else (self.root / folder / "pnpm-workspace.yaml").read_text(encoding="utf-8", errors="replace")
+            said = said or re.findall(r"""(?m)^\s+-\s*['"]?([^'"#\s]+)""", body.partition("packages:")[2])
+        except OSError:
+            pass
+        if not said:
+            return self.packages(posixpath.dirname(folder)) if folder else {}
+        found: dict = {}
+        self.read[posixpath.join(folder, "package.json")] = _stamp(self.root / folder / "package.json")
+        for pattern in [p for p in said if isinstance(p, str) and not p.startswith(("!", "/", ".."))][:50] if isinstance(said, list) else []:
+            for one in dict.fromkeys((pattern.replace("**", "*"), pattern.replace("**", "*/*"))):
+                for file in sorted((self.root / folder).glob(posixpath.normpath(one) + "/package.json")):
+                    home = file.parent.relative_to(self.root).as_posix()
+                    if "node_modules" not in file.parts[len(self.root.parts):]:
+                        for seen in (f"{home}/package.json", posixpath.dirname(home)):  # the folder above gets a new stamp with a new package
+                            self.read[seen] = _stamp(self.root / seen)
+                        found.setdefault(_manifest(self.root, home).get("name") or "", home)
+        return found
+
+    def _installed(self, folder: str, name: str, home: str) -> bool:
+        """Is `name` a real dependency for the files of `folder`? Then node_modules has a folder of its own, and no link into the workspace."""
+        for above in _above(folder):
+            there = self.root / above / "node_modules" / name
+            if there.exists():
+                return os.path.realpath(there) != os.path.realpath(self.root / home)
+        return False
+
+    def from_package(self, spec: str, importer: str) -> list:
+        """The modules that `spec` means when it names a package of the workspace, or a part of one: what its package.json says, then the sources of
+        a package that names only its build."""
+        here, name = posixpath.dirname(importer), "/".join(spec.split("/")[:2 if spec.startswith("@") else 1])
+        home, rest = self.packages(here).get(name), spec[len(name) + 1:]
+        if home is None or self.installed(here, name, home):
+            return []
+        return [*self.entries(home, f"./{rest}" if rest else "."), *(posixpath.join(home, inside, rest).rstrip("/") for inside in ("src", ""))]
+
     def changed(self) -> bool:
-        """Is one of the tsconfig files not the one that was read?"""
+        """Is one of the files that say what a path means not the one that was read?"""
         return any(_stamp(self.root / file) != stamp for file, stamp in self.read.items())
 
     def places(self, spec: str, importer: str) -> list:

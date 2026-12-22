@@ -33,9 +33,23 @@ FILES = {
     "server/evals/tsconfig.json": '{ "extends": ["../../config/evals"] }',
     "config/evals.json": '{ "extends": "./evals.json", "compilerOptions": { "baseUrl": "../server/src" } }',
     "server/evals/run.ts": "import { makeBill } from 'services/bill.service';\nexport const d = makeBill(2);\n",
+    "package.json": '{ "name": "shop", "workspaces": ["packages/*", "!packages/none", "../elsewhere/*", 7] }',
+    "packages/shared/package.json": '{ "name": "@shop/shared", "exports": { ".": "./src/index.ts", "./tax": { "types": "./src/parts/tax.ts" }, "./ui/*": "./src/ui/*.ts" } }',
+    "packages/shared/src/index.ts": "export function stamp(x: number) {\n  return x;\n}\n",
+    "packages/shared/src/parts/tax.ts": "export function taxOf(x: number) {\n  return x;\n}\n",
+    "packages/shared/src/ui/button.ts": "export function button(x: number) {\n  return x;\n}\n",
+    "packages/built/package.json": '{ "name": "built", "main": "./dist/index.js" }',
+    "packages/built/src/index.ts": "export function builtOne(x: number) {\n  return x;\n}\n",
+    "packages/zod/package.json": '{ "name": "zod", "main": "./src/index.ts" }',
+    "packages/zod/src/index.ts": "export function z(x: number) {\n  return x;\n}\n",
+    "node_modules/zod/package.json": '{ "name": "zod" }',
+    "src/cart.ts": "import { stamp } from '@shop/shared';\nimport { builtOne } from 'built';\nimport { z } from 'zod';\nexport const e = stamp(builtOne(z(1)));\n",
+    "mobile/src/tax.ts": "import { taxOf } from '@shop/shared/tax';\nimport { button } from '@shop/shared/ui/button';\nexport const f = taxOf(button(1));\n",
 }
 USERS = {"src/lib/money.ts": ["src/shop.ts"], "mobile/src/lib/money.ts": ["mobile/src/till.ts"], "server/src/routes/index.ts": ["server/src/app.ts"],
-         "server/src/services/bill.service.ts": ["server/evals/run.ts", "server/src/routes/index.ts"]}
+         "server/src/services/bill.service.ts": ["server/evals/run.ts", "server/src/routes/index.ts"], "packages/shared/src/index.ts": ["src/cart.ts"],
+         "packages/shared/src/parts/tax.ts": ["mobile/src/tax.ts"], "packages/shared/src/ui/button.ts": ["mobile/src/tax.ts"],
+         "packages/built/src/index.ts": ["src/cart.ts"], "packages/zod/src/index.ts": []}
 
 
 @pytest.fixture
@@ -77,6 +91,33 @@ def test_an_import_path_means_what_the_nearest_tsconfig_says(repo):
     assert means("express", "server/src/app.ts") is None and means("./lib/money", "src/shop.ts") == "src/lib/money.ts"
     t.asked.clear()
     assert means("@/lib/money", "tools/report.py") == "src/lib/money.ts" and t.asked == ["@/lib/money"]  # other languages: the tool's own way
+
+
+def test_a_package_of_the_workspace_is_found_by_its_name_unless_it_is_really_installed(repo):
+    t = tool()
+    Nearest(t)
+
+    def means(spec, importer="src/cart.ts"):
+        return t.resolve_specifier(spec, importer, frozenset(FILES), t._load_tsconfig_aliases(str(repo)))
+    assert means("@shop/shared") == "packages/shared/src/index.ts" and means("built") == "packages/built/src/index.ts"  # its build is in no repository
+    assert means("@shop/shared/tax") == "packages/shared/src/parts/tax.ts" and means("@shop/shared/ui/button", "mobile/src/tax.ts") == "packages/shared/src/ui/button.ts"
+    assert means("zod") is None and means("@shop/other") is None
+    link = repo / "node_modules/@shop/shared"
+    link.parent.mkdir()
+    if os.name != "nt":  # links need special rights there
+        link.symlink_to(repo / "packages/shared")  # what an install makes of a package in the workspace
+    (repo / "packages/late/src").mkdir(parents=True)
+    (repo / "packages/late/package.json").write_text('{ "name": "late" }', encoding="utf-8")
+    assert means("@shop/shared") == "packages/shared/src/index.ts"
+    assert t._load_tsconfig_aliases(str(repo)).aliases.from_package("late", "src/cart.ts")[-2:] == ["packages/late/src", "packages/late"]  # added while the server runs
+
+
+def test_a_pnpm_workspace_counts_too(repo):
+    (repo / "package.json").write_text('{ "name": "shop" }', encoding="utf-8")
+    (repo / "pnpm-workspace.yaml").write_text("packages:\n  - 'packages/**'\n  # - old/*\nonlyBuiltDependencies:\n  - esbuild\n", encoding="utf-8")
+    t = tool()
+    Nearest(t)
+    assert t.resolve_specifier("@shop/shared", "mobile/src/tax.ts", frozenset(FILES), t._load_tsconfig_aliases(str(repo))) == "packages/shared/src/index.ts"
 
 
 def test_the_table_stays_the_same_until_a_tsconfig_changes(repo):

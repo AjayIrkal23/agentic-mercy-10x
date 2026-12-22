@@ -31,9 +31,11 @@ One small known file: just read it.
 - Above 40,000 code files a repository is indexed package by package: the packages worked on last have an index, the others get one when
   work begins there. Ask with the id of the package the task touches, and start questions about the whole repository with text search.
 - "Nobody uses this" needs both the index and a text search before anything is deleted or renamed.
-- `find_importers`, `get_blast_radius` and `get_call_hierarchy` do not see a web worker (`new Worker(new URL("./x.ts", import.meta.url))`), and a
-  file that only passes a name on (`export … from`) is missing in the first one, which names the files behind it. `codefind.py uses <file>`
-  has both.
+- A name that an index file or a shared package passes on (`export … from`): ask `get_blast_radius` with `depth: 2`. By default it names only
+  the index file, 1 instead of 72 users in one app, and `get_call_hierarchy` finds no callers behind such a file. `check_references` and
+  `codefind.py uses <name>` find them in one step.
+- `find_importers`, `get_blast_radius` and `get_call_hierarchy` do not see a web worker (`new Worker(new URL("./x.ts", import.meta.url))`), and
+  the first one leaves out a file that only passes a name on. `codefind.py uses <file>` has both.
 - `codefind.py uses <file>` cannot see a path that is put together at run time, or a file that a framework loads by its folder (a page, a
   route, a migration). It says so in its last line.
 - Summaries in the index are written by a small model. For anything about permissions, tenants or money read the source.
