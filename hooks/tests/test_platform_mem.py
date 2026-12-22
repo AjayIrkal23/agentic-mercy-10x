@@ -149,6 +149,7 @@ def test_notify_calls_notify_send(monkeypatch):
         calls.append((cmd, timeout))
         return type("CP", (), {"returncode": 0})()
 
+    monkeypatch.setattr(sys, "platform", "linux")  # a Mac has osascript instead
     assert plat.notify("t", "b", "critical", run=fake_run, which=lambda n: "notify-send") is True
     assert calls == [(["notify-send", "-u", "critical", "-a", "claude-memwatch", "t", "b"], 3)]
     calls.clear()

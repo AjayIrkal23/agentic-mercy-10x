@@ -129,9 +129,10 @@ export CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS="${CLAUDE_CODE_MAX_CONCURRENT_SUBAGE
 if [ "$avail_gib" -lt 4 ]; then size=small; elif [ "$avail_gib" -lt 8 ]; then size=medium; else size=large; fi
 
 mkdir -p "$state/launch-caps" 2>/dev/null || true
-printf '{"mem_available_mb":%s,"workflow_agents":%s,"subagents":%s,"size_guideline":"%s","ts":%(%s)T}\n' \
+# `date`, not `%(%s)T`: the bash 3.2 of macOS prints nothing for it
+printf '{"mem_available_mb":%s,"workflow_agents":%s,"subagents":%s,"size_guideline":"%s","ts":%s}\n' \
   "$(( avail_kb / 1024 ))" "$CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS" "$CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS" \
-  "$size" -1 > "$state/launch-caps/$$.json" 2>/dev/null || true
+  "$size" "$(date +%s)" > "$state/launch-caps/$$.json" 2>/dev/null || true
 
 set -- "$real" ${tier_model:+--model "$tier_model"} "$@"
 if [ "$has_settings" = 0 ]; then
@@ -167,5 +168,6 @@ sdv=${sdv#systemd }; sdv=${sdv%%[!0-9]*}
 
 export CLAUDE_WORKBENCH_SCOPE=1
 # --scope runs the command in this environment, so the exported caps reach the real binary.
+# ${oom[@]+...}: before bash 4.4 an empty list is an unknown variable under `set -u`
 exec systemd-run --user --scope --quiet --collect --unit "claude-$$" \
-  "${oom[@]}" -p ManagedOOMPreference=avoid -p "MemoryHigh=$mh" -- "$@"
+  ${oom[@]+"${oom[@]}"} -p ManagedOOMPreference=avoid -p "MemoryHigh=$mh" -- "$@"

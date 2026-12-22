@@ -39,4 +39,4 @@ sdv=$(systemctl --version 2>/dev/null) || sdv=
 sdv=${sdv#systemd }; sdv=${sdv%%[!0-9]*}
 [ "${sdv:-0}" -ge 253 ] || oom=()
 exec systemd-run --user --scope --quiet --collect --unit "tmux-claude-$$" \
-  "${oom[@]}" -p ManagedOOMPreference=omit -p "MemoryHigh=$mh" -- tmux "$@"
+  ${oom[@]+"${oom[@]}"} -p ManagedOOMPreference=omit -p "MemoryHigh=$mh" -- tmux "$@"

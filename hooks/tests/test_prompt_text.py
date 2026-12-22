@@ -150,9 +150,9 @@ def test_emphasis_goes_and_the_work_stays():
 def test_a_flood_costs_no_more_than_its_length(flood):
     """Compared with plain words of the same length on the same machine, so a busy runner does not matter."""
     plain = ("check the page " * (len(flood) // 15 + 1))[:len(flood)]
-    P.own_words(plain)
+    P.clauses(P.own_words(plain))
     t0 = time.perf_counter()
-    P.own_words(plain)
+    P.clauses(P.own_words(plain + "."))  # another text: the answer to the same one is remembered and takes no time
     t1 = time.perf_counter()
     P.clauses(P.own_words(flood))
     assert time.perf_counter() - t1 < 12 * (t1 - t0) + 0.5
