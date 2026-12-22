@@ -1,15 +1,15 @@
-// mercy: workflow intelligence for agentic-mercy-10x as one Claude Code mod.
+// mercy: what a hook script cannot do for agentic-mercy-10x, as one Claude Code mod: the pane
+// and band, alerts, the repo brain, the model of every subagent, and going on after a stop.
+// Every rule that matters works without it (the Python hooks in ../../../hooks).
+//
 // Every feature registers here in a fixed order (registration order is nesting order:
 // earlier hooks run outside later ones). A feature whose setup throws is skipped and
-// recorded; the others still load. Behaviour is gated by userConfig at run time.
-// Each registerX(on) is called by name: the validator follows `on` only through direct
-// calls to functions it can see.
+// recorded; the others still load. Each registerX(on) is called by name: the validator
+// follows `on` only through direct calls to functions it can see.
 
 import type { Register } from 'claude-code'
 
 import { registerAlerts } from './features/alerts'
-import { registerAuto } from './features/auto'
-import { registerBridge } from './features/bridge'
 import { registerCmds } from './features/cmds'
 import { registerDeck } from './features/deck'
 import { registerLifecycle } from './features/lifecycle'
@@ -19,7 +19,8 @@ import { registerTools } from './features/mtools'
 import { registerPrompts } from './features/prompts'
 import { registerPulse } from './features/pulse'
 import { registerRestyle } from './features/restyle'
-import { registerStop } from './features/stop'
+import { registerResume } from './features/resume'
+import { registerStandup } from './features/standup'
 import { registerToolflow } from './features/toolflow'
 import { noteError, parseOptions, rt } from './lib/runtime'
 
@@ -51,19 +52,14 @@ export const register: Register = (on, options) => {
     failed('tools', err)
   }
   try {
-    registerBridge(on)
-  } catch (err) {
-    failed('bridge', err)
-  }
-  try {
-    registerStop(on)
-  } catch (err) {
-    failed('stop', err)
-  }
-  try {
     registerPrompts(on)
   } catch (err) {
     failed('prompts', err)
+  }
+  try {
+    registerResume(on)
+  } catch (err) {
+    failed('resume', err)
   }
   try {
     registerPulse(on)
@@ -76,9 +72,9 @@ export const register: Register = (on, options) => {
     failed('deck', err)
   }
   try {
-    registerAuto(on)
+    registerStandup(on)
   } catch (err) {
-    failed('auto', err)
+    failed('standup', err)
   }
   try {
     registerMemwatch(on)

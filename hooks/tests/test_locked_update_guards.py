@@ -8,6 +8,7 @@ failure (disk full, ACL) inside the lock was silent: the `written` flag had no p
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -78,3 +79,34 @@ def test_a_failed_write_leaves_a_telemetry_row(monkeypatch, tmp_path, rows):
 def test_a_good_write_leaves_no_row(tmp_path, rows):
     assert plat.locked_update_ok(tmp_path / "s.json", lambda d: {"a": 1}) == ({"a": 1}, True)
     assert rows == []
+
+
+_WORKER = """
+import sys
+sys.path.insert(0, {hooks!r})
+from lib import platform as P
+def add(d):
+    d.setdefault("paths", []).append(sys.argv[1])
+    return d
+for i in range(25):
+    P.locked_update({path!r}, lambda d: add(d) or d)
+"""
+
+
+def test_locked_update_loses_no_concurrent_writes(tmp_path):
+    """J-01: N processes read-modify-writing one state file must all survive."""
+    target = tmp_path / "s.desloppify.json"
+    script = tmp_path / "w.py"
+    script.write_text(_WORKER.format(hooks=str(HOOKS), path=str(target)), encoding="utf-8")
+    procs = [subprocess.Popen([sys.executable, str(script), f"w{n}"]) for n in range(6)]
+    assert all(p.wait(timeout=60) == 0 for p in procs)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert len(data["paths"]) == 6 * 25
+
+
+def test_locked_update_starts_fresh_on_a_corrupt_file_and_leaves_no_temp(tmp_path):
+    target = tmp_path / "s.security-scan.json"
+    target.write_text("{torn", encoding="utf-8")
+    out = plat.locked_update(target, lambda d: {**d, "x": 1})
+    assert out == {"x": 1} and json.loads(target.read_text(encoding="utf-8")) == {"x": 1}
+    assert not list(tmp_path.glob(".tmp-*.swap"))

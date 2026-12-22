@@ -1,9 +1,9 @@
 # Project Codex — {PROJECT_NAME}
-_Last updated: {DATE} | Sessions: 0 | Auto-maintained by agent sessions_
+_Last updated: {DATE}_
 
 > **AGENTS: Read this file before reading any source file.**
 > It overrides default framework conventions with project-specific decisions.
-> Keep it under 300 lines. Rotate old "Session Log" entries monthly.
+> Keep it under 300 lines. What changed when is in git, not here.
 
 ---
 
@@ -42,20 +42,5 @@ _Last updated: {DATE} | Sessions: 0 | Auto-maintained by agent sessions_
 ## Naming Conventions
 <!-- Format: - Convention: Example. -->
 <!-- Example: - Components: PascalCase, co-located in `src/components/<FeatureName>/`. -->
-
--
-
----
-
-## Memory Bootstrap Refs
-<!-- Links to Memory MCP entity IDs or project memory files that have detail for this project. -->
-<!-- Updated automatically by session-memory-writer.py Stop hook. -->
-
--
-
----
-
-## Session Log (last 10 sessions — oldest entries pruned monthly)
-<!-- Format: - [YYYY-MM-DD] Brief: what changed, key decision if any. -->
 
 -

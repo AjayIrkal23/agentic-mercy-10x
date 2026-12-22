@@ -1,7 +1,5 @@
-"""W6b hook robustness on Windows, part 2: cmd.exe escaping, bounded locks, ``pid_alive``
-and the Windows branches of platform.py / daily_lock.py (A4-11, A4-12, A4-15, A7-03).
-Windows is simulated with ``plat.IS_WINDOWS`` plus stub ``msvcrt`` / ``ctypes``, so the
-file runs on Ubuntu too; the two ``skipif`` tests run the real cmd.exe / msvcrt.
+"""lib/platform.py under Windows rules, part 2: cmd.exe escaping, locks, `pid_alive`. Windows is simulated with
+`plat.IS_WINDOWS` and stubs for `msvcrt` and `ctypes`; the two `skipif` tests need the real cmd.exe.
 """
 from __future__ import annotations
 
@@ -14,10 +12,7 @@ import types
 
 import pytest
 
-_HOOKS = pathlib.Path(__file__).resolve().parents[1]
-for _p in (str(_HOOKS), str(_HOOKS / "tools")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from lib import platform as plat  # noqa: E402
 
@@ -145,14 +140,13 @@ def test_kill_tree_on_windows_runs_taskkill(monkeypatch):
     assert seen == [["taskkill", "/F", "/T", "/PID", "321"]]
 
 
-def test_daily_lock_polls_with_lk_nblck_and_reports_a_held_lock(monkeypatch, tmp_path):
-    import daily_lock
+def test_try_lock_does_not_wait_on_windows(monkeypatch, tmp_path):
     modes: list = []
+    _os(monkeypatch, True)
     _msvcrt(monkeypatch, lambda fd, mode, n: modes.append(mode))
-    monkeypatch.setattr(daily_lock.plat, "IS_WINDOWS", True)
-    with daily_lock.try_lock(tmp_path / "d.lock") as got:
-        assert got is True
-    assert modes == [2]
+    with plat.try_lock(tmp_path / "d.lock") as mine:
+        assert mine is True
+    assert modes == [2]  # LK_NBLCK, once
     _msvcrt(monkeypatch, _held)
-    with daily_lock.try_lock(tmp_path / "d.lock") as got:
-        assert got is False
+    with plat.try_lock(tmp_path / "d.lock") as mine:
+        assert mine is False

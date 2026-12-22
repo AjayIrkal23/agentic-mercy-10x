@@ -1,116 +1,111 @@
 #!/usr/bin/env python3
-"""detect.py — OS / interpreter / tool detection for the installer (P6-T5).
+"""detect.py: this machine: its system, its memory, and the Python every hook will run on.
 
-Resolves the concrete values the render + deps steps need, all OS branching via
-``hooks/lib/platform.py`` (this module never OS-branches directly). Pure stdlib.
-
-``detect()`` returns an ``Env`` with:
-  os_name        "windows" | "posix"
-  is_windows     bool
-  python         python invocation string (Windows: prefer the ``py -3`` launcher)
-  node           node interpreter path (or "node")
-  git            git path (or None)
-  claude_cli     path to the ``claude`` CLI (or None — MCP registration skipped)
-  tokens         {"PYTHON","NODE","CLAUDE_DIR"} for render/manifest substitution
+The interpreter is written into settings.json as an absolute path, because ``python3`` means something else as soon as
+the user installs conda or starts Claude Code from the Dock. So the choice has to be stable: the one settings.json already
+names while it still works, then the system's own (Linux), then the one running this file (on a Mac the installer brings
+its own through uv; ``/usr/bin/python3`` there is 3.9 or a dialog). Pure standard library.
 """
-
 from __future__ import annotations
 
-import shutil
+import json
+import os
+import re
+import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 _HOOKS = Path(__file__).resolve().parents[1] / "hooks"
 if str(_HOOKS) not in sys.path:
     sys.path.insert(0, str(_HOOKS))
 from lib import platform as plat  # noqa: E402
+import places  # noqa: E402
+
+os_name = places.os_name
+MIN_PYTHON = (3, 10)
+MOUNTS = Path("/proc/mounts")
 
 
-def _python_invocation() -> str:
-    """Best portable python invocation.
-
-    Windows: prefer the ``py -3`` launcher (present on standard installs, resolves
-    the right 3.x); else the running interpreter. POSIX: keep ``python3`` so the
-    rendered settings.json stays byte-identical to the committed live file.
-    """
-    if plat.IS_WINDOWS:
-        if shutil.which("py"):
-            return "py -3"
-        # forward slashes: a backslash path breaks the rendered JSON and Git Bash hook commands
-        return Path(sys.executable).as_posix() if sys.executable else "python"
-    return "python3"
+def _in_settings() -> str:
+    """The interpreter the rendered hooks name today ("" when none, or an older style without a path)."""
+    try:
+        hooks = json.loads((plat.claude_dir() / "settings.json").read_text(encoding="utf-8")).get("hooks") or {}
+    except (OSError, ValueError, AttributeError):
+        return ""
+    for groups in hooks.values():
+        for hook in (h for g in groups if isinstance(g, dict) for h in g.get("hooks") or []):
+            if "hooks/dispatch.py" in str(hook.get("args") or "") and os.path.isabs(str(hook.get("command") or "")):
+                return hook["command"]
+    return ""
 
 
-def _python_exe() -> str:
-    """The status line's interpreter (it runs every 10 s, so the ``py`` launcher's ~30 ms
-    matters). Windows: the real python.exe, forward slashes (Git Bash eats backslashes);
-    POSIX: ``python3`` (rendered settings stay byte-identical)."""
-    if plat.IS_WINDOWS:
-        return str(getattr(sys, "_base_executable", None) or sys.executable or "python").replace("\\", "/")
-    return "python3"
+def python_version(exe: str) -> tuple[int, int]:
+    if exe == sys.executable:
+        return sys.version_info[:2]
+    try:
+        out = subprocess.run([exe, "-c", "import sys;print(*sys.version_info[:2])"], capture_output=True, text=True,
+                             encoding="utf-8", timeout=20, check=False, **plat.no_window_kwargs()).stdout.split()
+        return int(out[0]), int(out[1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return 0, 0
 
 
-def _claude_dir_token() -> str:
-    """CLAUDE_DIR token value.
+def python() -> str:
+    running = str(getattr(sys, "_base_executable", None) or sys.executable)
+    candidates = [_in_settings(), "/usr/bin/python3" if os_name() == "linux" else "", running]
+    for exe in candidates:
+        if exe and os.path.isfile(exe) and python_version(exe) >= MIN_PYTHON:
+            return exe.replace("\\", "/") if plat.IS_WINDOWS else exe
+    return running.replace("\\", "/") if plat.IS_WINDOWS else running
 
-    POSIX: keep the literal ``${HOME}/.claude`` so Claude Code expands it and the
-    rendered file matches the committed one byte-for-byte. Windows: the concrete
-    path (``${HOME}`` is not expanded there).
-    """
-    if plat.IS_WINDOWS:
-        return plat.claude_dir().as_posix()  # forward slashes: valid in JSON strings and in Git Bash
-    return "${HOME}/.claude"
+
+def memory_mb() -> int:
+    """All memory of this machine in MB; 0 when unknown."""
+    try:
+        if os_name() == "linux":
+            text = Path("/proc/meminfo").read_text(encoding="ascii", errors="replace")
+            return int(re.search(r"MemTotal:\s+(\d+)", text).group(1)) // 1024  # type: ignore[union-attr]
+        if os_name() == "darwin":
+            return int(plat.run(["sysctl", "-n", "hw.memsize"], timeout=10).stdout) // (1 << 20)
+        import ctypes  # noqa: PLC0415  (Windows)
+
+        class _Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                        ("rest", ctypes.c_ulonglong * 6)]
+        st = _Status(length=ctypes.sizeof(_Status))
+        return st.total // (1 << 20) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)) else 0
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def in_memory(folder: str) -> bool:
+    """``folder`` lies in a file system that is kept in memory. Asked on Linux only."""
+    real, mount, kind = os.path.realpath(folder) + "/", "", ""
+    try:
+        for row in MOUNTS.read_text(encoding="utf-8", errors="replace").splitlines():
+            point, fs = row.split()[1:3]
+            if real.startswith(point.rstrip("/") + "/") and len(point) >= len(mount):  # of two at one place the later counts
+                mount, kind = point, fs
+    except (OSError, ValueError):
+        return False
+    return kind in ("tmpfs", "ramfs")
 
 
 @dataclass
 class Env:
     os_name: str
-    is_windows: bool
     python: str
     node: str
-    git: str | None
-    claude_cli: str | None
-    tokens: dict = field(default_factory=dict)  # RENDER tokens (CLAUDE_DIR may be ${HOME}/.claude)
-    real_dir: str = ""                            # concrete ~/.claude path for subprocess commands
-    npm: str | None = None                        # npm path (or None) — lean-ctx/tdd-guard/npx MCPs
-    uv: str | None = None                         # uv path (or None) — semgrep/jcode/jdoc installs (`uv tool install`)
-    python_exe: str = "python3"                   # {{PYTHON_EXE}} (statusLine only); not in ``tokens``
+    git: bool
+    claude: bool
+    uv: bool
 
 
 def detect() -> Env:
-    is_win = plat.IS_WINDOWS
-    python = _python_invocation()
-    node = plat.node_exe() or "node"
-    git = shutil.which("git")
-    claude_cli = shutil.which("claude")
-    tokens = {
-        "PYTHON": python,
-        "NODE": node,
-        "CLAUDE_DIR": _claude_dir_token(),
-    }
-    return Env(
-        os_name="windows" if is_win else "posix",
-        is_windows=is_win,
-        python=python,
-        node=node,
-        git=git,
-        claude_cli=claude_cli,
-        tokens=tokens,
-        real_dir=str(plat.claude_dir()),
-        npm=shutil.which("npm"),
-        uv=shutil.which("uv"),
-        python_exe=_python_exe(),
-    )
-
-
-def _fmt(env: Env) -> str:
-    return (
-        f"os={env.os_name} python={env.python!r} node={env.node!r} "
-        f"git={'yes' if env.git else 'MISSING'} claude={'yes' if env.claude_cli else 'MISSING'} "
-        f"uv={'yes' if env.uv else 'no'} npm={'yes' if env.npm else 'no'}"
-    )
+    return Env(os_name(), python(), places.which("node") or "", bool(places.which("git")), bool(places.which("claude")),
+               bool(places.which("uv")))
 
 
 if __name__ == "__main__":
-    print(_fmt(detect()))
+    print(detect())

@@ -1,18 +1,9 @@
 ---
 name: composition-patterns
-description: React composition patterns that scale — compound components, lifted state, context providers, explicit variants, children over render props, and React 19 API changes (no forwardRef, use() over useContext). Use when refactoring boolean-prop-heavy components or designing reusable component APIs.
-when_to_use: Use when a component accumulates boolean/config props, when building a shared component library, or when designing compound components and providers.
+description: 'React composition instead of piles of boolean props: compound components, state lifted into a provider, explicit variants, children over render props, and the React 19 changes. Use when a component grows switches or a shared component is designed.'
 license: MIT
 paths:
-  - "**/components/**/*.{tsx,jsx}"
-metadata:
-  author: vercel
-  version: '1.0.0'
-  category: frontend
-  surfaces: [frontend]
-  triggers:
-    keywords: [compound components, boolean props, render props, context provider, component api, composition, explicit variants, forwardRef]
-    intents: [implement, refactor, review]
+- '**/components/**/*.{tsx,jsx}'
 ---
 
 # React Composition Patterns
@@ -89,4 +80,4 @@ Each rule file contains:
 
 ## Full Compiled Document
 
-For the complete guide with all rules expanded: `AGENTS.md`
+For the complete guide with all rules expanded: `REFERENCE.md`

@@ -1,27 +1,6 @@
 ---
 name: hookify-rules
-description: 'Write a repo-local hookify rule (`.claude/hookify.<name>.local.md`) when the user says "never do X in this repo", "always warn when Y" or asks for a repo guard: declarative bash/file/prompt/stop patterns the hookify gate enforces without hook code.'
-when_to_use: 'Use when the user wants a repo-specific never/always rule, a hookify rule, or a pattern guardrail (block a command shape, warn on a file edit, remind at stop); not for global policy, which lives in rules/.'
-disable-model-invocation: false
-metadata:
-  schema: 1
-  category: claude-infra
-  surfaces:
-  - claude-infra
-  - codebase
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 764
-  triggers:
-    keywords:
-    - hookify
-    - never do
-    - always warn
-    - repo rule
-    - block this command
-    - local rule
+description: "Turns \"never do X in this repo\" or \"always warn me when Y\" into a rule file that the hookify gate enforces: format, allowed fields, limits, examples. Use when the user wants a command blocked or a reminder on an edit in one repository. A rule for all repositories goes to CLAUDE.md."
 ---
 
 # hookify-rules

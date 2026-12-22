@@ -1,129 +1,96 @@
-"""ollama in user space + the embedding / summary models the code indexes use."""
-from __future__ import annotations
-
-import json
-import subprocess
-import sys
-from pathlib import Path
+"""The ollama server: one that answers is used, one that somebody switched off stays off, and a rehearsal starts none."""
+import os
 
 import pytest
-
-_ROOT = Path(__file__).resolve().parents[1]
-for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import ollama_setup  # noqa: E402
-
-M = json.loads((_ROOT / "installer" / "manifest.json").read_text(encoding="utf-8"))
-CFG = M["user_space"]["ollama"]
+from winfakes import Runs
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on Windows
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    return tmp_path
+def server(machine, monkeypatch):
+    """Our ollama program is installed and no server answers until something starts one. ``start(runs)`` says whether one
+    answers at the end, ``spawned`` holds the programs started without a service."""
+    import ollama_setup
+    import places
+    program = machine.tools / "ollama" / "1.0.0" / "bin" / "ollama"
+    program.parent.mkdir(parents=True)
+    program.write_text("x", encoding="utf-8")
+    machine.real_probe = ollama_setup.probe
+    spawned, up = [], []
+    monkeypatch.setattr(places, "os_name", lambda: "linux")
+    monkeypatch.setattr(places, "which", lambda name: str(program) if name == "ollama" else f"/usr/bin/{name}")
+    monkeypatch.setattr(ollama_setup.plat, "spawn_detached", lambda cmd: spawned.append(cmd) or up.append(1))
+    monkeypatch.setattr(ollama_setup, "probe", lambda *_a: set() if up else None)
+    machine.unit = machine.home / ".config" / "systemd" / "user" / "ollama.service"
+    machine.spawned, machine.up = spawned, up
+    machine.start = lambda runs: ollama_setup.ensure_server(runs, wait_s=1, sleep=lambda _s: None)
+    return machine
 
 
-def test_asset_url_uses_ollama_arch_names():
-    assert ollama_setup.asset_url(CFG, "linux", "x64").endswith("ollama-linux-amd64.tar.zst")
-    assert ollama_setup.asset_url(CFG, "linux", "arm64").endswith("ollama-linux-arm64.tar.zst")
-    assert ollama_setup.asset_url(CFG, "darwin", "arm64") is None  # macOS: brew / the app
+def test_a_new_machine_gets_a_service_of_the_user(server):
+    runs = Runs(effect=lambda argv: server.up.append(1) if "--now" in argv else None)
+    assert server.start(runs) and "agentic-mercy" in server.unit.read_text(encoding="utf-8") and server.spawned == []
 
 
-def test_extractor_prefers_stdlib_then_zstd_binary_then_uv():
-    which = lambda have: (lambda n: f"/usr/bin/{n}" if n in have else None)  # noqa: E731
-    assert ollama_setup.pick_extractor(which(set()), stdlib_zstd=True) == "stdlib"
-    assert ollama_setup.pick_extractor(which({"zstd"}), stdlib_zstd=False) == "zstd"
-    assert ollama_setup.pick_extractor(which({"uv"}), stdlib_zstd=False) == "uv"
-    assert ollama_setup.pick_extractor(which(set()), stdlib_zstd=False) is None
+def test_without_a_user_manager_the_program_is_started_directly(server):
+    assert server.start(Runs(rc={"systemctl": 1})) and len(server.spawned) == 1 and not server.unit.exists()
 
 
-def test_install_is_planned_in_ci_and_skipped_when_present(home):
-    assert ollama_setup.install_ollama(CFG, ci=True, dry_run=True, which=lambda n: None,
-                                       system=("linux", "x64")).startswith("WOULD-")
-    assert ollama_setup.install_ollama(CFG, ci=False, dry_run=False, which=lambda n: "/x/ollama") == "PRESENT"
+@pytest.mark.parametrize("unit, enabled", [("[Unit]\nDescription=ollama (agentic-mercy)\n", "disabled"), ("[Unit]\nDescription=mine\n", "enabled")])
+def test_a_service_somebody_switched_off_or_wrote_stays_as_it_is(server, unit, enabled):
+    """The daily run used to start the program beside a service the user had switched off."""
+    server.unit.parent.mkdir(parents=True)
+    server.unit.write_text(unit, encoding="utf-8")
+    runs = Runs(out={"systemctl": lambda argv, _kw: enabled if "is-enabled" in argv else ""})
+    assert not server.start(runs) and server.spawned == []
+    assert not [c for c in runs.calls if {"enable", "restart", "start"} & set(c)]
+    assert "mine" not in unit or server.unit.read_text(encoding="utf-8") == unit
 
 
-def test_install_reports_a_blocked_download_as_warn(home):
-    def boom(*_a, **_k):
-        raise OSError("blocked")
-    st = ollama_setup.install_ollama(CFG, ci=False, dry_run=False, which=lambda n: None,
-                                     download=boom, extract=lambda *a: None, system=("linux", "x64"))
-    assert st.startswith("WARN")
+def test_a_new_version_reaches_a_server_that_runs(server):
+    """The service named version 5's copy for ever: nobody looked at it while its server answered, and the old libraries were
+    deleted under it."""
+    server.up.append(1)
+    server.unit.parent.mkdir(parents=True)
+    server.unit.write_text('[Unit]\nDescription=ollama (user-space, agentic-mercy)\n[Service]\nExecStart=/old/ollama serve\n', encoding="utf-8")
+    runs = Runs(out={"systemctl": lambda argv, _kw: "enabled" if "is-enabled" in argv else ""})
+    assert server.start(runs) and ["systemctl", "--user", "restart", "ollama"] in runs.calls and server.spawned == []
+    assert str(server.tools) in server.unit.read_text(encoding="utf-8")
+    again = Runs()
+    assert server.start(again) and again.calls == []
 
 
-def test_install_extracts_into_the_user_prefix(home):
-    seen = {}
-
-    def extract(archive, dest):
-        seen["dest"] = dest
-    st = ollama_setup.install_ollama(CFG, ci=False, dry_run=False, which=lambda n: None,
-                                     download=lambda u, d, timeout=0, **_k: Path(d).write_bytes(b"z"),
-                                     extract=extract, system=("linux", "x64"))
-    assert st.startswith("INSTALLED") and seen["dest"] == home / ".local"
+def test_a_server_of_somebody_else_that_answers_is_left_alone(server):
+    server.up.append(1)
+    runs = Runs()
+    assert server.start(runs) and runs.calls == [] and not server.unit.exists()
 
 
-def _run_rec(calls):
-    def run(argv, **_kw):
-        calls.append([str(a) for a in argv])
-        return subprocess.CompletedProcess(argv, 0, "", "")
-    return run
+@pytest.mark.parametrize("rc, spawns", [(0, 0), (37, 0), (119, 0), (5, 1)])
+def test_launchd_starts_it_on_a_mac_unless_the_user_disabled_it(server, monkeypatch, rc, spawns):
+    if os.name != "posix":
+        pytest.skip("POSIX accounts")
+    import macos
+    import places
+    monkeypatch.setattr(places, "os_name", lambda: "darwin")
+    monkeypatch.setattr(macos, "_sandbox", lambda _home: False)
+    server.start(Runs(rc={"launchctl": rc}))
+    assert len(server.spawned) == spawns
 
 
-def test_pull_models_only_pulls_missing_ones_when_the_server_is_up(home):
-    calls: list = []
-    rows = ollama_setup.pull_models(CFG["models"], run=_run_rec(calls), probe=lambda: {"all-minilm:latest"},
-                                    ensure_server=lambda: True)
-    pulls = [c for c in calls if c[:2] == ["ollama", "pull"]]
-    assert pulls == [["ollama", "pull", "qwen2.5-coder:3b"]]
-    assert dict(rows)["ollama:all-minilm"] == "PRESENT"
+def test_another_computers_server_gets_the_models_and_nothing_starts_here(server, monkeypatch):
+    import json
 
+    import ollama_setup
+    import safe_fetch
+    asked = []
 
-def test_a_remote_ollama_host_installs_and_starts_nothing_here(home, monkeypatch):
-    """OLLAMA_HOST on another machine: no binary, no server, no weights on this one; only the
-    missing models are pulled, on that machine, over HTTP."""
-    monkeypatch.setenv("OLLAMA_HOST", "192.0.2.10")
-    monkeypatch.setattr(ollama_setup, "install_ollama", lambda *a, **k: pytest.fail("installed locally"))
-    monkeypatch.setattr(ollama_setup, "ensure_server", lambda *a, **k: pytest.fail("started locally"))
-    pulled: list = []
-    monkeypatch.setattr(ollama_setup, "pull_remote", lambda base, m: pulled.append((base, m)) or "INSTALLED")
-    rows = dict(ollama_setup.setup_ollama(M, ci=False, dry_run=False, probe=lambda: {"all-minilm:latest"}))
-    assert rows["ollama"] == "REMOTE(http://192.0.2.10:11434)"
-    assert rows["ollama:all-minilm"] == "PRESENT" and rows["ollama:qwen2.5-coder:3b"] == "INSTALLED"
-    assert pulled == [("http://192.0.2.10:11434", "qwen2.5-coder:3b")]
-    assert dict(ollama_setup.setup_ollama(M, ci=True, dry_run=True, probe=lambda: set()))["ollama:all-minilm"] == "WOULD-PULL"
-    down = dict(ollama_setup.setup_ollama(M, ci=False, dry_run=False, probe=lambda: None))
-    assert down["ollama:all-minilm"].startswith("WARN(no ollama server at http://192.0.2.10:11434")
-    assert ollama_setup.tags_url() == "http://192.0.2.10:11434/api/tags"
-
-
-def test_pull_models_warns_when_no_server_can_be_started(home):
-    rows = ollama_setup.pull_models(CFG["models"], run=_run_rec([]), probe=lambda: None,
-                                    ensure_server=lambda: False)
-    assert all(s.startswith("WARN") for _, s in rows)
-
-
-def test_ensure_server_spawns_detached_serve_when_no_user_unit(home):
-    spawned: list = []
-    state = {"up": False}
-
-    def probe():
-        return {"x"} if state["up"] else None
-
-    def spawn(cmd, **_kw):
-        spawned.append(list(cmd))
-        state["up"] = True
-        return 123
-    ok = ollama_setup.ensure_server(probe=probe, spawn=spawn, run=lambda *a, **k: subprocess.CompletedProcess(a, 1, "", ""),
-                                    which=lambda n: "/x/ollama", sleep=lambda s: None, wait_s=3)
-    assert ok and spawned == [["ollama", "serve"]]
-
-
-def test_ensure_server_is_a_noop_when_already_up(home):
-    spawned: list = []
-    assert ollama_setup.ensure_server(probe=lambda: set(), spawn=lambda *a, **k: spawned.append(a),
-                                      run=lambda *a, **k: None, which=lambda n: "/x", sleep=lambda s: None)
-    assert spawned == []
+    def answer(url, _timeout, data=None):
+        asked.append((url, json.loads(data or b"null")))
+        return b'{"models": [{"name": "all-minilm:latest"}]}' if data is None else b'{"status": "success"}'
+    monkeypatch.setenv("OLLAMA_HOST", "10.0.0.5")
+    monkeypatch.setattr(ollama_setup, "probe", server.real_probe)
+    monkeypatch.setattr(safe_fetch, "fetch", answer)
+    assert dict(ollama_setup.setup(["all-minilm", "coder:3b"])) == {"all-minilm": "PRESENT", "coder:3b": "INSTALLED"}
+    assert asked == [("http://10.0.0.5:11434/api/tags", None), ("http://10.0.0.5:11434/api/pull", {"model": "coder:3b", "stream": False})]
+    monkeypatch.setattr(safe_fetch, "fetch", lambda *_a: b"<html>a login page</html>")
+    assert list(ollama_setup.setup(["all-minilm"]))[0][1].startswith("WARN") and server.spawned == []

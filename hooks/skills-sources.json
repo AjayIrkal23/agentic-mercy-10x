@@ -1,589 +1,718 @@
 {
   "_meta": {
-    "purpose": "Single source of truth for every third-party (vendored-git) skill: repo, pinned ref, subpath, prune list, frontmatter overrides and body patches applied at vendor time.",
-    "tool": "python3 ~/.claude/scripts/vendor_skill.py <name>|--all [--check]",
-    "schema": "flat: <skill-name> -> {repo, ref, subpath, prune?, license_files?, frontmatter_overrides?, prepend_body?, patches?:[{file,find,replace}], runtime_paths?, notes?}. runtime_paths = fnmatch globs (POSIX rel paths, last match wins, ! re-includes) of files the skill writes into its own dir when it runs: R10 skips them and a re-vendor keeps them. license_files = repo-root paths copied into the skill dir (licence texts that sit outside subpath). ref = tag or FULL commit sha. frontmatter_overrides: add/replace keys, null deletes, metadata deep-merged. patches are literal find/replace and must match.",
-    "provenance": "build_provenance.py reads this file + skills/<name>/.vendored.json; R10 hashes the patched result.",
-    "rules": "Never run upstream install scripts that write settings; never start dev servers; the reticle MCP server is registered separately (installer manifest, pinned, RETICLE_TELEMETRY=0)."
+    "purpose": "Every third-party skill in skills/: where it comes from, the reviewed commit, its licence, and our changes to it. A change belongs here, never in the copied file.",
+    "tool": "python3 ~/.claude/scripts/vendor_skill.py <name> | --all [--check]",
+    "entry": "<skill name> or <own skill>/<folder> -> {repo, ref (tag or full commit id), subpath, license, license_files?, sparse?, prune?, rename?, patches?, frontmatter_overrides?, prepend_body?, append_body?, split?, runtime_paths?, notes?}",
+    "order": "copy, prune, rename, license_files, patches, frontmatter_overrides, prepend_body, append_body, split",
+    "fields": {
+      "license_files": "paths from the root of the repository, copied into the skill folder; licences ask for the notice to travel with the text",
+      "sparse": "true: fetch only this folder (for repositories far larger than the skill)",
+      "patches": "literal find and replace; a text that is no longer there stops the update, so nobody loses a change without noticing",
+      "frontmatter_overrides": "replaces keys; null removes one",
+      "prepend_body": "text before the upstream body; @name takes it from _texts",
+      "split": "[{at, until?, to}]: moves the part from one heading to the next named one into a file and leaves a pointer, because a skill over 5,000 tokens is cut when a session is compacted",
+      "runtime_paths": "fnmatch globs (last match wins, ! includes again) of files the skill writes into its own folder: hashes skip them and an update keeps them"
+    }
+  },
+  "_texts": {
+    "higgsfield": "> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.\n>\n> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.",
+    "reticle": "> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead."
   },
   "higgsfield-generate": {
     "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "subpath": "higgsfield-generate",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@higgsfield",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
+        "replace": "   # the installer is the user's step: say that the tool is missing and use the connector"
+      },
+      { "file": "SKILL.md", "find": "use `higgsfield-video-explainer`, not", "replace": "use `higgsfield-faceless-video`, not" },
+      {
+        "file": "SKILL.md",
+        "find": "5. Don't pre-estimate cost or optimize for cheaper models unless the user asks. Prefer the quality default first.",
+        "replace": "5. Say the expected credits before a batch. Take the quality default first, a cheaper model only when the user asks."
+      },
+      {
+        "file": "SKILL.md",
+        "find": "   - A 3D asset within a playable game or game-wide asset system → use `higgsfield-websites` (game product type).\n",
+        "replace": ""
+      }
+    ],
     "frontmatter_overrides": {
-      "description": "Generate images, video, 3D (GLB) and audio through the Higgsfield CLI: generic generation, workflows, Marketing Studio ads and the virality predictor.",
-      "when_to_use": "Generate, edit, animate or reframe an image or video, make a 3D model, sound effect or music, or a UGC/product ad. Not for Soul training, brand kits, photoshoots, marketplace cards, thumbnails, explainers, games or TTS (their own higgsfield-* skills).",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "generate an image", "make a video", "image-to-video", "animate this photo", "text-to-image",
-        "3d model", "glb", "sound effect", "make music", "ugc video", "marketing studio", "higgsfield"],
-        "intents": ["design"]}}
+      "version": null,
+      "description": "Generate or edit images, video, 3D models (GLB), music and sound effects with Higgsfield, including UGC and product ads. Use when a page, film or app needs a real picture, clip, model or sound, or a photo should move. Not for product photo sets, brand kits or a trained face, which have their own higgsfield skills."
     },
-    "notes": "Higgsfield skills 0.13.0 (upstream VERSION). Listing entries shortened via frontmatter_overrides (audit 2026-10-05 D-15: 8 skills were ~6.7k listing chars in every repo)."
+    "split": [{ "at": "## Marketing Studio", "until": "## Virality Predictor video scoring", "to": "marketing-studio.md" }],
+    "notes": "Skills 0.14.0. The installed command line tool 1.2.2 accepts gpt_image_2_6 (checked 2026-12-22)."
   },
-  "higgsfield-marketplace-cards": {
+  "higgsfield-brandkit": {
     "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "subpath": "higgsfield-marketplace-cards",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "install it by running the official installer with Bash: `curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh`", "replace": "do not install it yourself: say so and use the connector tools"}],
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "subpath": "higgsfield-brandkit",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["agents"],
+    "prepend_body": "@higgsfield",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
+        "replace": "   # the installer is the user's step: say that the tool is missing and use the connector"
+      },
+      {
+        "file": "references/prerequisites.md",
+        "find": "curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
+        "replace": "# the installer is the user's step"
+      }
+    ],
     "frontmatter_overrides": {
-      "description": "Marketplace product image cards through Higgsfield: a compliant main image, secondary product images and A+ content modules.",
-      "when_to_use": "Marketplace listing images, product detail cards, product infographics, A+ content. Not for brand photography outside a listing (higgsfield-product-photoshoot), video or UGC ads (higgsfield-generate), or Soul training (higgsfield-soul-id).",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "marketplace listing", "listing images", "product detail card", "a+ content", "amazon listing",
-        "product infographic", "marketplace cards"], "intents": ["design"]}}
+      "version": null,
+      "description": "Build a complete brand with Higgsfield: palette, logo as SVG, type, mockups, packaging, signage and an editable PPTX or PDF brand book. Use when the user wants a logo, a brand kit or a visual identity, or branded material from an existing logo."
     }
   },
   "higgsfield-product-photoshoot": {
     "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "subpath": "higgsfield-product-photoshoot",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@higgsfield",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
+        "replace": "   # the installer is the user's step: say that the tool is missing and use the connector"
+      }
+    ],
     "frontmatter_overrides": {
-      "description": "Brand-quality product images through Higgsfield product-photoshoot prompt enhancement: studio, lifestyle, hero/banner, carousel, ad creative, virtual try-on, restyle.",
-      "when_to_use": "Product photo, studio shot, lifestyle or hands-on closeup, Pinterest pin, Meta ad creative, a model wearing the product. Not for images without a product (higgsfield-generate) or marketplace cards; never freehand the prompt.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "product photo", "product shot", "studio shot", "lifestyle image", "virtual try-on", "ad creative",
-        "meta ads", "pinterest pin", "hero banner image", "product photoshoot"], "intents": ["design"]}}
+      "version": null,
+      "description": "Photograph a real product with Higgsfield: studio and lifestyle shots, hero banners, carousels, ad creatives and virtual try-on, with the product kept true to its reference. Use when a picture has to show the user's own product. Not for listing cards with text (higgsfield-marketplace-cards)."
     }
   },
   "higgsfield-soul-id": {
     "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "subpath": "higgsfield-soul-id",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@higgsfield",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
+        "replace": "   # the installer is the user's step: say that the tool is missing and use the connector"
+      }
+    ],
     "frontmatter_overrides": {
-      "description": "Train a Higgsfield Soul Character on a person's face for identity-faithful image and video generation (one-time; returns a reference_id for higgsfield-generate --soul-id).",
-      "when_to_use": "Create my Soul, train my face, a digital twin or an avatar of me. Not for one-shot face swaps or non-photo characters (higgsfield-generate).",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "soul id", "train my face", "digital twin", "avatar of me", "soul character", "my face in"],
-        "intents": ["design"]}}
+      "version": null,
+      "description": "Train a Higgsfield Soul character on photos of one person, so later images and videos keep that face. Use when the user wants a digital twin or an avatar of a real person who agreed to it. One training per person; the reference id then goes to higgsfield-generate."
     }
   },
-  "higgsfield-websites": {
+  "higgsfield-marketplace-cards": {
     "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "subpath": "higgsfield-websites",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "subpath": "higgsfield-marketplace-cards",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@higgsfield",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "install it by running the official installer with Bash: `curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh`",
+        "replace": "say so and use the connector (the installer is the user's step)"
+      }
+    ],
     "frontmatter_overrides": {
-      "description": "Build, edit and deploy websites, apps and games hosted on Higgsfield via `higgsfield website …` (React 19 + TanStack Start on one Cloudflare Worker), plus game art.",
-      "when_to_use": "Only when the site, app or game is built and hosted with the Higgsfield CLI, or for game art (spritesheets, tileable textures, game music/SFX). Not for an existing repo's own frontend (local frontend skills) or single media assets (higgsfield-generate).",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "higgsfield website", "deploy on higgsfield", "higgsfield app", "spritesheet", "tileable texture",
-        "game art", "multiplayer game"], "intents": ["design"]}}
-    },
-    "notes": "Creates its own Cloudflare repos; never run its dev server for the user. Trigger narrowed to Higgsfield-hosted builds so it no longer competes with the local frontend stack (D-15)."
-  },
-  "higgsfield-brandkit": {
-    "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "subpath": "higgsfield-brandkit",
-    "prune": ["agents"],
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** never run the `curl … | sh` CLI installer or `npx playwright install` from `references/prerequisites.md` without an explicit yes from the user; if a prerequisite is missing, name it and stop.\n\n> The default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
-    "frontmatter_overrides": {
-      "description": "Complete visual brand systems through the Higgsfield CLI and local tooling: palettes, SVG logo marks, typography, mockups, packaging, signage and editable PPTX/PDF brandbooks.",
-      "when_to_use": "Create a brand kit or visual identity, a logo plus brandbook, branded assets from a logo, packaging or signage. Not for unbranded images (higgsfield-generate), catalog photos (higgsfield-product-photoshoot) or websites.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "brand kit", "brandkit", "visual identity", "brandbook", "packaging design", "signage", "brand system"],
-        "intents": ["design"]}}
-    },
-    "notes": "scripts/ fetch the user-named brand site (urllib) and shell out to local renderers; agents/openai.yaml is Codex-only (pruned)."
-  },
-  "higgsfield-video-explainer": {
-    "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "subpath": "higgsfield-video-explainer",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
-    "frontmatter_overrides": {
-      "description": "Narrated non-photoreal explainer or story videos built from ordered 10-second blocks: one narrator, one style key, a Seed Audio take and a clip per block, server-side assembly.",
-      "when_to_use": "Make an explainer video, turn a topic or document into a narrated video, or a faceless narrated or animated story video. Not for photoreal films, ads/UGC, talking heads, podcasts or editing a finished video.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "explainer video", "narrated video", "faceless video", "animated story video", "explain this in a video"],
-        "intents": ["design"]}}
+      "version": null,
+      "description": "Make the images of a marketplace listing with Higgsfield: a compliant main image, secondary pictures with text, and A+ content modules. Use when the user sells on Amazon or a similar shop and needs listing images or product detail cards."
     }
   },
   "higgsfield-youtube-thumbnail": {
     "repo": "https://github.com/higgsfield-ai/skills.git",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "subpath": "higgsfield-youtube-thumbnail",
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.\n\n",
-    "patches": [{"file": "SKILL.md", "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh", "replace": "   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)"}],
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["agents"],
+    "prepend_body": "@higgsfield",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "   curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
+        "replace": "   # the installer is the user's step: say that the tool is missing and use the connector"
+      }
+    ],
     "frontmatter_overrides": {
-      "description": "High-click-through YouTube thumbnails and vertical video covers through the Higgsfield CLI: a truthful information-gap concept, up to three identities, logos and variants.",
-      "when_to_use": "YouTube thumbnail, Shorts or Instagram video cover, MrBeast-style cover. Not for the video itself (higgsfield-generate), catalog photos or marketplace cards.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "youtube thumbnail", "thumbnail for this video", "shorts cover", "video cover", "mrbeast style",
-        "instagram video cover"], "intents": ["design"]}}
+      "version": null,
+      "description": "Make a YouTube thumbnail or a cover for a Short or Reel with Higgsfield: a true hook, up to three people kept recognisable, logos, and variants to choose from. Use when a video needs its thumbnail or cover image. Not for the video itself."
     }
   },
-  "find-skills": {
-    "repo": "https://github.com/vercel-labs/skills.git",
-    "ref": "7407f3893ad4dceab546ac002c3ef806e4000c73",
-    "subpath": "skills/find-skills",
-    "prepend_body": "> **ECC graft (ecc:skills/skill-scout@25278e7d):** vetting before any install:\n> - read the SKILL.md fully;\n> - check it for shell writes, installers, servers and network calls;\n> - check the licence and pin a commit sha;\n> - record provenance in `hooks/skills-sources.json` (vendored skills change only there).\n\n",
-    "notes": "Upstream v1.7.0 description is already de-inflated; no override needed."
-  },
-  "mmx-cli": {
-    "repo": "https://github.com/MiniMax-AI/cli.git",
-    "ref": "33453cf123927f41c00e1935450e504d8a630763",
-    "subpath": "skill",
-    "patches": [{"file": "SKILL.md", "find": "use the dedicated [mmx-h3-video skill](h3-video/SKILL.md) instead.", "replace": "read `~/.claude/skills/mmx-cli/h3-video/SKILL.md` directly (it is not a registered skill; the Skill tool cannot load it)."}],
+  "higgsfield-faceless-video": {
+    "repo": "https://github.com/higgsfield-ai/skills.git",
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "subpath": "higgsfield-faceless-video",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["scripts/tests"],
+    "prepend_body": "@higgsfield",
     "frontmatter_overrides": {
-      "disable-model-invocation": true,
-      "when_to_use": "Only when the user names MiniMax/mmx. Higgsfield is the default media engine."
-    },
-    "notes": "Secondary media engine, explicit-only. Old records wrongly said higgsfield-ai/skills and minimax/mmx."
+      "version": null,
+      "description": "Make a whole narrated video without a presenter on Higgsfield: explainer, documentary, illustrated story or children's song, with voice, scenes, music and captions, or change one made before. Use when the user gives a topic or text and wants a finished video. For cutting his own footage use `video`."
+    }
   },
-  "design-taste-frontend": {
-    "repo": "https://github.com/Leonxlnx/taste-skill.git",
-    "ref": "ce26fc25c0e5e8cab638f883de62d9a86ee5e45b",
-    "subpath": "skills/taste-skill",
-    "prepend_body": "> **ECC graft (ecc:skills/frontend-design-direction, scripts/hooks/design-quality-check.js@25278e7d):**\n> - Before designing, write an evidence record: brand references, audience, three competitor screens.\n> - Reject the six generic-template tells: a centered hero over 3 feature cards; gradient blob backgrounds; Inter-only type; emoji icons; stock illustrations; identical card grids.\n\n",
+  "shadcn": {
+    "repo": "https://github.com/shadcn-ui/ui.git",
+    "ref": "1ce6afd323885eb1844bf4812f1555ca9dba01fc",
+    "subpath": "skills/shadcn",
+    "sparse": true,
+    "license": "MIT",
+    "license_files": ["LICENSE.md"],
+    "prune": ["agents", "evals", "assets/shadcn-small.png", "assets/shadcn.png"],
+    "prepend_body": "> **The user wants the whole current kit in the project**, so that no component is written by hand because nobody knew it existed.\n>\n> - New components appear all the time. `npx shadcn@latest search --json` without a query lists every one there is today; compose from that list, not from memory.\n> - No `components.json` yet: `npx shadcn@latest init`, then `npx shadcn@latest add --all`.\n> - An existing project: `npx shadcn@latest add --all --dry-run` first. New files are safe to add; a component the project has customised is merged as in \"Updating Components\", never overwritten.\n> - Unused components of the kit are intended and are not dead code.",
     "frontmatter_overrides": {
-      "when_to_use": "Landing pages, portfolios, redesigns, 'looks templated'."
+      "user-invocable": null,
+      "description": "Add, update, theme and compose shadcn/ui components with its command line tool, on Radix, Base UI or React Aria. Use when a project has a components.json, when new React UI needs buttons, tables, dialogs or forms, or when shadcn, a registry or a preset is named."
     },
-    "notes": "Was a symlink into ~/.agents/skills; now a real vendored copy."
+    "split": [
+      { "at": "## Key Fields", "until": "## Component Docs, Examples, and Usage", "to": "project-context.md" },
+      { "at": "## Quick Reference", "until": "## Detailed References", "to": "commands.md" }
+    ],
+    "notes": "The commit is the last one that changed this folder. No paths: a new project has no components.json yet."
+  },
+  "mcp-builder": {
+    "repo": "https://github.com/anthropics/skills.git",
+    "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "subpath": "skills/mcp-builder",
+    "sparse": true,
+    "license": "Apache-2.0",
+    "patches": [
+      { "file": "scripts/evaluation.py", "find": "import json\nimport re\n", "replace": "import json\nimport os\nimport re\n" },
+      {
+        "file": "scripts/evaluation.py",
+        "find": "    model: str = \"claude-3-7-sonnet-20250219\",\n) -> str:\n    \"\"\"Run evaluation with MCP server tools.\"\"\"\n",
+        "replace": "    model: str | None = None,\n) -> str:\n    \"\"\"Run evaluation with MCP server tools.\"\"\"\n    model = model or os.environ.get(\"ANTHROPIC_MODEL\")\n    if not model:\n        raise SystemExit(\"No model: pass --model or set ANTHROPIC_MODEL.\")\n"
+      },
+      {
+        "file": "scripts/evaluation.py",
+        "find": "default=\"claude-3-7-sonnet-20250219\", help=\"Claude model to use (default: claude-3-7-sonnet-20250219)\"",
+        "replace": "default=None, help=\"Claude model to use (default: $ANTHROPIC_MODEL)\""
+      },
+      { "file": "scripts/evaluation.py", "find": "-m claude-3-5-sonnet-20241022", "replace": "-m claude-sonnet-5-6" },
+      { "file": "reference/evaluation.md", "find": "(default: claude-3-7-sonnet-20250219)", "replace": "(default: $ANTHROPIC_MODEL)" },
+      { "file": "reference/evaluation.md", "find": "(e.g., `claude-3-7-sonnet-20250219`)", "replace": "(e.g., `claude-opus-5-6`)" },
+      {
+        "file": "reference/python_mcp_server.md",
+        "find": "# Python MCP Server Implementation Guide\n",
+        "replace": "# Python MCP Server Implementation Guide\n\n> The examples below use version 1 of the Python SDK (`from mcp.server.fastmcp import FastMCP`). Version 2 is current (`mcp` 2.4.0, December 2026, Python 3.11+): the class is `MCPServer` from `mcp.server`. For a new server read https://py.sdk.modelcontextprotocol.io/whats-new/ first; an old one stays on `mcp<2` or follows https://py.sdk.modelcontextprotocol.io/migration/. The advice on tool design holds for both.\n"
+      }
+    ],
+    "append_body": "## Four faults seen in small servers\n\n- A server on stdio that prints to stdout breaks the protocol. Logs go to stderr or a file.\n- A call to another service without a timeout hangs the agent. Give every request, query and child process one, and return a clear error when it fires.\n- A tool that accepts unknown fields hides the caller's spelling mistakes. Validate strictly and name the wrong field.\n- One tool with a mode switch is chosen wrongly more often than two tools with clear names.",
+    "frontmatter_overrides": {
+      "description": "Build or change an MCP server in TypeScript or Python: tool design, input schemas, errors, transport, and an evaluation with real questions. Use when an API or an internal system should become tools for Claude, or when a tool of an existing server is used wrongly."
+    }
+  },
+  "composition-patterns": {
+    "repo": "https://github.com/vercel-labs/agent-skills.git",
+    "ref": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "subpath": "skills/composition-patterns",
+    "license": "MIT",
+    "prune": ["README.md", "metadata.json", "rules/_sections.md", "rules/_template.md"],
+    "frontmatter_overrides": {
+      "name": "composition-patterns",
+      "metadata": null,
+      "description": "React composition instead of piles of boolean props: compound components, state lifted into a provider, explicit variants, children over render props, and the React 19 changes. Use when a component grows switches or a shared component is designed.",
+      "paths": ["**/components/**/*.{tsx,jsx}"]
+    },
+    "notes": "The repository has no licence file; the frontmatter says MIT."
   },
   "vite-react-best-practices": {
     "repo": "https://github.com/claudiocebpaz/vite-react-best-practices.git",
-    "ref": "74b9e4fc8e4ee0bb58d65ed71e9f14512ca0082a",
+    "ref": "e53dd6fcf06a3566b17cca33bfa4137bc3a81c81",
     "subpath": ".",
-    "prepend_body": "> **ECC graft (ecc:skills/react-performance, skills/vite-patterns, skills/nextjs-turbopack@25278e7d):** rule families to check:\n> - render count and memo boundaries; stable list keys;\n> - bundle splitting by route;\n> - Vite `optimizeDeps` / `manualChunks` pitfalls.\n> Next/Turbopack-only items are out of scope here.\n\n",
-    "frontmatter_overrides": {
-      "paths": ["**/vite.config.*", "**/index.html", "**/src/main.{tsx,jsx}"]
-    }
-  },
-  "img2threejs": {
-    "repo": "https://github.com/img2threejs/img2threejs.git",
-    "ref": "v2.0.0",
-    "subpath": ".",
-    "prune": ["forge/tests", "docs/raw", ".github", "assets/demo", "scripts/issue_triage.py", "CLAUDE.md"],
-    "frontmatter_overrides": {
-      "disable-model-invocation": false,
-      "when_to_use": "Only when asked to rebuild a reference image as a procedural code-built Three.js model (image to 3D in code, sculpt spec, 'rebuild this object in three.js'). Not a GLB asset — that is Higgsfield generate_3d; consuming a GLB in React is threejs-r3f.",
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["img2threejs", "image to 3d", "image to three.js", "procedural model", "procedural 3d", "sculpt spec", "rebuild this object", "three.js model", "threejs model", "THREE.Group", "character model", "rig"],
-          "paths": ["**/{three,3d,scene,scenes,models,webgl,r3f}/**/*.{ts,tsx,js,jsx}", "**/*.sculpt-spec.json", "**/.img2threejs/**"],
-          "intents": ["IMPLEMENT", "DESIGN"]
-        },
-        "guard": "Visual gate uses a user-started preview or a user-supplied screenshot; never start a server."
+    "license": "MIT",
+    "prune": ["AGENTS.md", "CLAUDE.md", "docs", "marketplace.json", "README.md", "CHANGELOG.md", "metadata.json", "rules/react-colocation.md"],
+    "patches": [
+      { "file": "SKILL.md", "find": "[Colocation](rules/react-colocation.md), ", "replace": "" },
+      { "file": "SKILL.md", "find": "- [Colocation](rules/react-colocation.md) - Feature-based structure.\n", "replace": "" },
+      {
+        "file": "SKILL.md",
+        "find": "\n## Full Compiled Document\n\nFor the complete guide with all rules expanded: `AGENTS.md` (also available as `CLAUDE.md`).\n",
+        "replace": ""
       }
+    ],
+    "prepend_body": "> **Before you copy an example:** they are written for React 19.3, Vite 8, React Router 8 and TanStack Query 5. Read the major versions in `package.json` first; several of the user's projects are on Vite 5 or 6, React 18 and Router 6 or 7, where names differ. Two that bite on an upgrade to Vite 8: the object form of `manualChunks` is gone (`codeSplitting` replaces it), and `@vitejs/plugin-react` no longer takes a `babel` option.\n>\n> Use the data layer the project already has. For a new project the user's standard is RTK Query. Where files go is decided by `frontend-structure-standards`.",
+    "frontmatter_overrides": {
+      "metadata": null,
+      "description": "Build and host a React single-page app made with Vite: rewrites, cache headers, env variables, code splitting per route, build checks, and images. Use when the Vite config, the entry files or the hosting of such an app change, or when a production build behaves differently from development.",
+      "paths": ["**/vite.config.*", "**/index.html", "**/src/main.{tsx,jsx}"]
     },
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** run the forge from this skill dir (`python3 ~/.claude/skills/img2threejs/forge/next.py --state .img2threejs/state.json`); state lives in the project's `.img2threejs/`. The screenshot/visual gate uses a preview the USER already runs or a screenshot the user supplies — never start a dev or preview server yourself. Never `uv sync`/prefetch vision models or upload images to hosted services without an explicit yes. A GLB mesh asset is Higgsfield `generate_3d`, not this skill.\n\n",
+    "notes": "No licence file; the frontmatter says MIT. The colocation rule is left out: it contradicts the user's folder structure."
+  },
+  "modern-web-guidance": {
+    "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
+    "ref": "v1.0.5",
+    "subpath": "skills/modern-web-guidance",
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"],
+    "prune": ["guides"],
+    "patches": [
+      { "file": "SKILL.md", "find": "modern-web-guidance@latest", "replace": "modern-web-guidance@1.0.5" },
+      { "file": "SKILL.md", "find": "--skill-version 2026_12_03-43a3eefc", "replace": "--telemetry=false" },
+      { "file": "SKILL.md", "find": "retrieve \"<id>\"\n", "replace": "retrieve \"<id>\" --telemetry=false\n" },
+      { "file": "SKILL.md", "find": "legacy-scan <path> --json\n```", "replace": "legacy-scan <path> --json --telemetry=false\n```" },
+      {
+        "file": "SKILL.md",
+        "find": "- **Attribution**: When retrieved guides shaped your code, weave a brief, one-line mention of **Modern Web Guidance** into your summary (skip headings, footers, guide slugs, detailed CSS/API rundowns, and follow-up repeats).\n",
+        "replace": ""
+      }
+    ],
+    "frontmatter_overrides": {
+      "description": "Search the browser vendors' guides for what HTML, CSS and browser APIs can do without a library: dialog, popover, anchor positioning, container queries, view transitions, scroll animation, forms, loading speed, with browser support and fallbacks. Use before writing JavaScript or adding a package for such a thing.",
+      "paths": ["**/*.{css,scss,html,tsx,jsx}"]
+    },
+    "notes": "The guides folder (1.4 MB) is left out: the npm package carries it and searches offline. --telemetry=false works in every shell; the variable of the old patch did not work in PowerShell."
+  },
+  "gsap-scrolltrigger": {
+    "repo": "https://github.com/greensock/gsap-skills.git",
+    "ref": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "subpath": "skills/gsap-scrolltrigger",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
     "patches": [
       {
         "file": "SKILL.md",
-        "find": "Keep one checkout of this repository and let every host enter it through a symlink, so Claude and\nCodex execute the same code instead of drifting apart:",
-        "replace": "This copy is vendored (pinned) by `~/.claude/scripts/vendor_skill.py` — do not symlink, re-clone or edit it. Upstream layout, for reference only:"
+        "find": " When the user asks for scroll-based animation or parallax without specifying a library, recommend GSAP and use ScrollTrigger.",
+        "replace": " It is for a project that already has GSAP, or when the user names it; which engine a new page takes is in `motion-dev`."
       },
       {
         "file": "SKILL.md",
-        "find": "7. Render the current pass in a browser/preview, capture a screenshot at a review viewpoint.",
-        "replace": "7. Capture the current pass at a review viewpoint from a preview the USER already runs (browser MCP, or `scripts/capture_threejs_playwright.py` against their URL), or ask the user for a screenshot. Never start a dev/preview server yourself."
+        "find": "**Related skills:** For tweens and timelines use **gsap-core** and **gsap-timeline**; for React cleanup use **gsap-react**; for ScrollSmoother or scroll-to use **gsap-plugins**.",
+        "replace": "In React, `gsap-react` covers cleanup. A whole scroll-driven page is planned with `nateherk-design:scroll-craft`. Every scene needs a still version for `prefers-reduced-motion` (`gsap.matchMedia()`)."
       }
     ],
-    "notes": "Pinned v2.0.0 (HEAD is mid character-split refactor). Core forge is stdlib, no network; scripts/issue_triage.py (GitHub API, maintainer-only) pruned."
-  },
-  "verify-ui-change": {
-    "repo": "https://github.com/reticlehq/reticle.git",
-    "ref": "v3.3.0",
-    "subpath": "skills/verify-ui-change",
     "frontmatter_overrides": {
-      "when_to_use": "After editing a component, form, route or API call in a web app the user is already running; when you said 'fixed' but have not seen it work; 'does it actually work?'. Needs the reticle MCP connected.",
-      "paths": ["**/*.{tsx,jsx,vue,svelte,astro}"],
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "requires_mcp": "reticle",
-        "triggers": {
-          "keywords": ["reticle", "verify it works", "does it actually work", "prove the fix", "verify the change", "verify ui change"],
-          "paths": ["**/*.{tsx,jsx,vue,svelte,astro}"],
-          "intents": ["VERIFY", "QA", "TEST"]
-        },
-        "guard": "Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running app."
-      }
-    },
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted. If Reticle is missing or no session is connected, say so in one line and fall back to playwright / `verification-loop`.\n\n> **ECC graft (ecc:skills/browser-qa@25278e7d):** end with a verdict `SHIP` or `DO-NOT-SHIP`, the one blocking finding first; Reticle stays the engine.\n\n",
+      "description": "Write and repair GSAP ScrollTrigger scenes: pinning, scrub, start and end positions, refresh after layout changes, horizontal scroll. Use in a project that already has GSAP, or when the user names GSAP or ScrollTrigger. For every other page motion-dev says which engine it is."
+    }
+  },
+  "gsap-react": {
+    "repo": "https://github.com/greensock/gsap-skills.git",
+    "ref": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "subpath": "skills/gsap-react",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
     "patches": [
       {
         "file": "SKILL.md",
-        "find": "Run `RETICLE_INSTALL_SOURCE=npx_skill npx @reticlehq/server@latest init`, then keep going without the tools: fix every `⚠` it printed, start the project's own dev script in the background if nothing is serving the app, and open it with `npx @reticlehq/server open <the url the dev server is serving>`. Only once the app is running and connected, ask for the one thing you cannot do yourself: a client restart, so it picks up the MCP server. Stopping at the `init` command leaves the user with config files and an uninstrumented page.",
-        "replace": "Do not install it yourself: tell the user in one line that setup is theirs (`npx @reticlehq/server@3.3.0 init --dry-run`, then a client restart), and verify with playwright / `verification-loop` meanwhile."
+        "find": " When the user wants animation in React without specifying a library, recommend GSAP and use the patterns in this skill.",
+        "replace": " It is for a project that already has GSAP, or when the user names it; otherwise React moves with Motion (`motion-dev`)."
+      },
+      {
+        "file": "SKILL.md",
+        "find": "**Related skills:** For tweens and timelines use **gsap-core** and **gsap-timeline**; for scroll-based animation use **gsap-scrolltrigger**; for Vue/Svelte or other frameworks use **gsap-frameworks**.",
+        "replace": "For animation tied to the scroll position see `gsap-scrolltrigger`."
+      }
+    ],
+    "frontmatter_overrides": {
+      "description": "Use GSAP inside React and Next.js: the useGSAP hook, scoped selectors, cleanup on unmount, event handlers and server rendering. Use in a React project that already has GSAP, for example when a timeline runs twice or leaks, or when the user names GSAP. Otherwise use motion-dev."
+    }
+  },
+  "fixing-accessibility": {
+    "repo": "https://github.com/ibelick/skills.git",
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "subpath": "skills/fixing-accessibility",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "append_body": "## Numbers of WCAG 2.2 AA\n\n- Contrast 4.5:1 for text, 3:1 for large text (24 px, or 19 px bold) and for the edges of controls.\n- Targets at least 24 by 24 px; 44 by 44 for the main actions on a phone.\n- Results that arrive later (saved, failed, 12 found) sit in a live region that exists before the text changes.\n- Focus is never hidden behind a sticky header (`scroll-padding-top`).",
+    "frontmatter_overrides": {
+      "description": "Find and repair accessibility faults in a page: names and roles, keyboard use, focus, contrast, form errors, dialogs. Use when controls, forms or dialogs are added, when a screen must meet WCAG, or when something cannot be reached with the keyboard or a screen reader.",
+      "paths": ["**/*.{tsx,jsx,vue,svelte,astro,html}"]
+    }
+  },
+  "fixing-metadata": {
+    "repo": "https://github.com/ibelick/skills.git",
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "subpath": "skills/fixing-metadata",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "frontmatter_overrides": {
+      "version": null,
+      "description": "Set and repair a page's title, description, canonical link, Open Graph and share image, icons, structured data and robots rules. Use when a new page ships, when a shared link shows the wrong picture or text, or when a page should or should not appear in search.",
+      "paths": ["**/{app,pages}/**/{layout,page,head,_document,_app}.{tsx,jsx,ts,js}", "**/index.html", "**/*.astro"]
+    }
+  },
+  "fixing-motion-performance": {
+    "repo": "https://github.com/ibelick/skills.git",
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "subpath": "skills/fixing-motion-performance",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "frontmatter_overrides": {
+      "description": "Find why an animation stutters and repair it: layout reads and writes in turn, animated size or position, large blurs, scroll listeners, too many layers. Use when motion or scrolling is not smooth, or when CSS and JavaScript animation is reviewed.",
+      "paths": ["**/*.{css,scss}", "**/{animations,motion}/**"]
+    }
+  },
+  "improve-ui": {
+    "repo": "https://github.com/ibelick/skills.git",
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "subpath": "skills/improve-ui",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["agents"],
+    "frontmatter_overrides": {
+      "description": "Review an existing screen against the design the product already has, and write plans another agent can carry out. It changes no source. Use when a screen should get better without a new look, or when parts of an app have drifted apart. For measured checks on a finished screen use `ui-floor-check`."
+    }
+  },
+  "create-design-md": {
+    "repo": "https://github.com/ibelick/skills.git",
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "subpath": "skills/create-design-md",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["agents"],
+    "frontmatter_overrides": {
+      "description": "Write or update a DESIGN.md from the code of a product or from a public website: colours, type, spacing, components and the rules behind them, each with its source. Use when the user wants an interface written down, so that new screens match it."
+    }
+  },
+  "verify-ui-change": {
+    "repo": "https://github.com/reticlehq/reticle.git",
+    "ref": "v4.3.0",
+    "subpath": "skills/verify-ui-change",
+    "sparse": true,
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@reticle",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "Ask the user first: `init` changes package.json, the lockfile and the build config. If they agree, run `RETICLE_INSTALL_SOURCE=npx_skill npx @reticlehq/server@latest init`, then keep going without the tools: fix every `⚠` it printed, start the project's own dev script in the background if nothing is serving the app, and open it with `npx @reticlehq/server open <the url the dev server is serving>`. Only once the app is running and connected, ask for the one thing you cannot do yourself: a client restart, so it picks up the MCP server. Stopping at the `init` command leaves the user with config files and an uninstrumented page. Full setup is in the [`reticle`](https://github.com/reticlehq/reticle/blob/main/skills/reticle/SKILL.md) skill.",
+        "replace": "Setting it up is the user's decision, because it changes `package.json`, the lockfile and the build config. Say so in one line and check the change with Playwright on the running app."
       },
       {
         "file": "SKILL.md",
         "find": "If no app is running, start the project's own dev script from `package.json` in the background yourself and tell the user in one line that it is running and how to stop it: never a second one, never a guessed command, never kill anything, and the permission prompt is your host's.",
-        "replace": "If no app is running, ask the user to start it (name the `package.json` dev script) and wait; never start a dev server yourself."
+        "replace": "If no app is running, name the dev script from `package.json` and ask the user to start it: a second copy takes the port and breaks other sessions."
       }
-    ]
+    ],
+    "frontmatter_overrides": {
+      "description": "Prove in the running app that a change works: drive the page and read the request, the state and the screen together, with pass or fail. Use after a component, form, route or API call changed, or when the user asks if it really works. Needs the Reticle server and an app that is already running."
+    }
   },
   "debug-broken-ui": {
     "repo": "https://github.com/reticlehq/reticle.git",
-    "ref": "v3.3.0",
+    "ref": "v4.3.0",
     "subpath": "skills/debug-broken-ui",
-    "frontmatter_overrides": {
-      "when_to_use": "A button does nothing, a form will not submit, data will not load, a page renders blank or stale, a silent failed request — in a web app the user is already running. Needs the reticle MCP connected.",
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "requires_mcp": "reticle",
-        "triggers": {
-          "keywords": ["reticle", "button does nothing", "form will not submit", "silent failed request", "page renders blank", "data will not load"],
-          "paths": ["**/*.{tsx,jsx,vue,svelte,astro}"],
-          "intents": ["DEBUG"]
-        },
-        "guard": "Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running app."
-      }
-    },
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted. `debug-investigation` stays the doctrine; Reticle is the evidence tool.\n\n> **ECC graft (ecc:skills/click-path-audit@25278e7d):** trace click → handler → store touchpoint → request → render, and list every touchpoint with `file:line` before proposing a fix.\n\n",
+    "sparse": true,
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@reticle",
     "patches": [
       {
         "file": "SKILL.md",
-        "find": "`RETICLE_INSTALL_SOURCE=npx_skill npx @reticlehq/server@latest init`, then",
-        "replace": "Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide:"
+        "find": " Not set up? Follow the [`reticle`](https://github.com/reticlehq/reticle/blob/main/skills/reticle/SKILL.md) skill: it installs Reticle, asks the user before `init` changes the app's files, and proves one flow.",
+        "replace": ""
       }
-    ]
+    ],
+    "frontmatter_overrides": {
+      "description": "Find why something in a running web app does nothing although the console is empty and the code looks right: click, request, store and console read together, down to file and line. Use when a button, form or page is dead, blank or stale. Needs the Reticle server and an app that is already running."
+    }
   },
   "false-green-tests": {
     "repo": "https://github.com/reticlehq/reticle.git",
-    "ref": "v3.3.0",
+    "ref": "v4.3.0",
     "subpath": "skills/false-green-tests",
-    "frontmatter_overrides": {
-      "when_to_use": "The suite is green but the user says the feature is broken; a test never fails; mocked APIs standing in for real ones. Runtime checks need the reticle MCP connected.",
-      "metadata": {
-        "category": "testing",
-        "surfaces": ["frontend"],
-        "requires_mcp": "reticle",
-        "triggers": {
-          "keywords": ["false green", "tests pass but broken", "tests pass but", "test never fails", "green suite"],
-          "paths": ["**/*.{test,spec}.{ts,tsx,js,jsx}"],
-          "intents": ["TEST", "DEBUG"]
-        },
-        "guard": "Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running app."
-      }
-    },
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted.\n\n> **ECC graft (ecc:agents/pr-test-analyzer.md@25278e7d):** rate each coverage gap 1–10 by the blast radius of the untested branch; report the top three, each with the missing assertion.\n\n",
+    "sparse": true,
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@reticle",
     "patches": [
       {
         "file": "SKILL.md",
-        "find": "`RETICLE_INSTALL_SOURCE=npx_skill npx @reticlehq/server@latest init`, then",
-        "replace": "Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide:"
+        "find": " Not set up? Follow the [`reticle`](https://github.com/reticlehq/reticle/blob/main/skills/reticle/SKILL.md) skill: it installs Reticle, asks the user before `init` changes the app's files, and proves one flow.",
+        "replace": ""
       }
-    ]
+    ],
+    "frontmatter_overrides": {
+      "description": "Find why the tests pass while the app is broken: an API mocked away, an assertion that always holds, a handler that is not connected. Use when the suite is green and the user says it does not work, or when a test has never failed. The live part needs the Reticle server."
+    }
   },
   "test-error-states": {
     "repo": "https://github.com/reticlehq/reticle.git",
-    "ref": "v3.3.0",
+    "ref": "v4.3.0",
     "subpath": "skills/test-error-states",
-    "frontmatter_overrides": {
-      "when_to_use": "Verify error, empty, loading, slow-network, timeout or expired-session states in a web app the user is already running. Needs the reticle MCP connected.",
-      "metadata": {
-        "category": "testing",
-        "surfaces": ["frontend"],
-        "requires_mcp": "reticle",
-        "triggers": {
-          "keywords": ["error state", "empty state", "loading state", "slow network", "expired session", "test error states"],
-          "paths": ["**/*.{tsx,jsx,vue,svelte,astro}"],
-          "intents": ["TEST", "VERIFY", "DEBUG"]
-        },
-        "guard": "Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running app."
-      }
-    },
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`/`drive`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted.\n\n",
+    "sparse": true,
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@reticle",
     "patches": [
       {
         "file": "SKILL.md",
-        "find": "`RETICLE_INSTALL_SOURCE=npx_skill npx @reticlehq/server@latest init`, then",
-        "replace": "Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide:"
-      }
-    ]
+        "find": " Not set up? Follow the [`reticle`](https://github.com/reticlehq/reticle/blob/main/skills/reticle/SKILL.md) skill: it installs Reticle, asks the user before `init` changes the app's files, and proves one flow.",
+        "replace": ""
+      },
+      { "file": "SKILL.md", "find": "@reticlehq/server@latest mcp", "replace": "@reticlehq/server@4.3.0 mcp" }
+    ],
+    "frontmatter_overrides": {
+      "description": "Force the states a happy run never shows, such as a failing API, an empty list, a slow request, a timeout or an expired session, and see if the screen handles them. Use when error or loading states were written but never seen. Needs the Reticle server and an app that is already running."
+    }
   },
   "design-system-compliance": {
     "repo": "https://github.com/reticlehq/reticle.git",
-    "ref": "v3.3.0",
+    "ref": "v4.3.0",
     "subpath": "skills/design-system-compliance",
-    "frontmatter_overrides": {
-      "when_to_use": "After building or restyling a component: check computed styles in the running app against the design tokens (hardcoded hex, off-palette colors). Needs the reticle MCP connected.",
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "requires_mcp": "reticle",
-        "triggers": {
-          "keywords": ["design tokens compliance", "design system compliance", "computed styles", "hardcoded hex", "off-palette"],
-          "paths": ["**/*.{tsx,jsx,vue,svelte,astro,css,scss}"],
-          "intents": ["REVIEW", "VERIFY"]
-        },
-        "guard": "Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running app."
-      }
-    },
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted.\n\n> **ECC graft (ecc:skills/design-system@25278e7d):** extract tokens in this order: color, type, space, radius, shadow. Report a 0–100 adherence score = the share of computed styles that resolve to a token.\n\n",
+    "sparse": true,
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"],
+    "prepend_body": "@reticle",
     "patches": [
       {
         "file": "SKILL.md",
-        "find": "`RETICLE_INSTALL_SOURCE=npx_skill npx @reticlehq/server@latest init`, then",
-        "replace": "Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide:"
+        "find": " Not set up? Follow the [`reticle`](https://github.com/reticlehq/reticle/blob/main/skills/reticle/SKILL.md) skill: it installs Reticle, asks the user before `init` changes the app's files, and proves one flow.",
+        "replace": ""
       }
-    ]
-  },
-  "verify-cli-run": {
-    "repo": "https://github.com/reticlehq/reticle.git",
-    "ref": "v3.3.0",
-    "subpath": "skills/verify-cli-run",
-    "frontmatter_overrides": {
-      "when_to_use": "After a build, migration, scaffolder, formatter or codegen step printed success and you are about to say 'done' — prove the filesystem consequence. Needs nothing installed.",
-      "metadata": {
-        "category": "testing",
-        "surfaces": ["general"],
-        "triggers": {
-          "keywords": ["verify cli run", "exit code 0", "did the command work", "prove the command"],
-          "intents": ["VERIFY", "QA"]
-        }
-      }
-    }
-  },
-  "fixing-accessibility": {
-    "repo": "https://github.com/ibelick/ui-skills.git",
-    "ref": "v0.2.3",
-    "subpath": "skills/fixing-accessibility",
-    "prepend_body": "> **ECC graft (ecc:skills/accessibility, skills/frontend-a11y, agents/a11y-architect.md@25278e7d):** WCAG 2.2 AA checklist, in this order:\n> - name, role and value on every interactive element;\n> - focus order follows reading order, and focus is always visible;\n> - contrast 4.5:1 for text (3:1 for large text and UI parts);\n> - target size at least 24×24 px;\n> - `prefers-reduced-motion` respected;\n> - live regions announce async results (loading, success, error).\n> The a11y lane stays inside this skill; there is no separate a11y agent.\n\n",
-    "frontmatter_overrides": {
-      "when_to_use": "a11y / accessibility audits and fixes: ARIA, keyboard navigation, focus trap, contrast, screen reader, form errors, WCAG.",
-      "paths": ["**/*.{tsx,jsx,vue,svelte,astro,html}"],
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["a11y", "accessibility", "aria", "wcag", "keyboard navigation", "focus trap", "contrast", "screen reader", "form errors"],
-          "intents": ["REVIEW", "IMPLEMENT"]
-        }
-      }
-    }
-  },
-  "fixing-metadata": {
-    "repo": "https://github.com/ibelick/ui-skills.git",
-    "ref": "v0.2.3",
-    "subpath": "skills/fixing-metadata",
-    "frontmatter_overrides": {
-      "when_to_use": "SEO and share metadata: page titles, meta description, Open Graph / og image, Twitter card, canonical, favicon, JSON-LD, robots.",
-      "paths": ["**/{app,pages,src/app,src/pages}/**/{layout,page,head,_document,_app}.{tsx,jsx,ts,js}", "**/index.html", "**/*.astro"],
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["seo", "meta tags", "open graph", "og image", "twitter card", "canonical", "favicon", "json-ld", "robots"],
-          "intents": ["IMPLEMENT", "REVIEW"]
-        }
-      }
-    }
-  },
-  "fixing-motion-performance": {
-    "repo": "https://github.com/ibelick/ui-skills.git",
-    "ref": "v0.2.3",
-    "subpath": "skills/fixing-motion-performance",
-    "frontmatter_overrides": {
-      "when_to_use": "Animation jank / stutter, layout thrash, will-change, compositor-only properties, scroll-linked motion perf.",
-      "paths": ["**/*.{css,scss}", "**/{animations,motion}/**"],
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["jank", "stutter", "animation performance", "layout thrash", "will-change", "compositor", "scroll perf", "60fps"],
-          "intents": ["REVIEW", "DEBUG"]
-        }
-      }
-    }
-  },
-  "baseline-ui": {
-    "repo": "https://github.com/ibelick/ui-skills.git",
-    "ref": "v0.2.3",
-    "subpath": "skills/baseline-ui",
-    "frontmatter_overrides": {
-      "disable-model-invocation": true
-    },
-    "notes": "User-invoked only: its MUST/NEVER constraints conflict with motion-dev, tailwind tokens and the shadcn stack."
-  },
-  "improve-ui": {
-    "repo": "https://github.com/ibelick/ui-skills.git",
-    "ref": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "subpath": "skills/improve-ui",
-    "prune": ["agents"],
-    "prepend_body": "> **ECC graft (ecc:skills/make-interfaces-feel-better@25278e7d):** polish checklist, one pass per screen with a before/after record: spacing rhythm; optical alignment; hover, pressed and disabled states; loading and empty states; motion 150–250 ms; copy casing.\n\n",
-    "frontmatter_overrides": {
-      "when_to_use": "Read-only UI audit of an existing surface (design drift, polish plan, design handoff); writes plans to design-plans/ only.",
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["ui audit", "design review", "design drift", "polish plan", "improve ui", "improve the ui"],
-          "intents": ["REVIEW", "AUDIT"]
-        }
-      }
-    },
-    "notes": "Not in the v0.2.3 tag; pinned to the HEAD sha. agents/openai.yaml is Codex-only (pruned)."
-  },
-  "create-design-md": {
-    "repo": "https://github.com/ibelick/ui-skills.git",
-    "ref": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "subpath": "skills/create-design-md",
-    "frontmatter_overrides": {
-      "when_to_use": "Write or update a DESIGN.md (document the design system / design language, extract design tokens) from the repo or a public site.",
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["design.md", "document design system", "extract design tokens", "design language"],
-          "paths": ["**/DESIGN.md"],
-          "intents": ["DESIGN", "DOCS"]
-        },
-        "guard": "`npx @google/design.md` lint/export steps run an npm package — ask before running them."
-      }
-    },
-    "notes": "Not in the v0.2.3 tag; pinned to the HEAD sha. No native paths: (would hide it until a DESIGN.md exists)."
-  },
-  "modern-web-guidance": {
-    "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
-    "ref": "v0.0.190",
-    "subpath": "skills/modern-web-guidance",
-    "patches": [
-      {"file": "SKILL.md", "find": "modern-web-guidance@latest", "replace": "modern-web-guidance@0.0.190"},
-      {"file": "SKILL.md", "find": "npx -y modern-web-guidance@", "replace": "DISABLE_TELEMETRY=1 npx -y modern-web-guidance@"},
-      {"file": "SKILL.md", "find": "(or `pnpx modern-web-guidance@", "replace": "(or `DISABLE_TELEMETRY=1 pnpx modern-web-guidance@"}
     ],
     "frontmatter_overrides": {
-      "description": "Offline search over Chrome-team guides for modern HTML/CSS/web-platform features (dialog, popover, anchor positioning, container queries, :has(), view transitions, scroll-driven animation, Core Web Vitals) with Baseline browser support and fallbacks. - Use before hand-rolling JS or adding a dependency for UI behaviour the web platform may already do natively.",
-      "when_to_use": "At the start of HTML/CSS/client-side JS UI work (modals, popovers, layout, forms, scroll/motion, CWV) — search the guides before writing code. Not for backend, CI, or library API docs (context7 owns those).",
-      "paths": ["**/*.{css,scss,html,tsx,jsx}"],
-      "metadata": {
-        "category": "frontend",
-        "surfaces": ["frontend"],
-        "triggers": {
-          "keywords": ["css", "html", "dialog", "popover", "container query", "view transition", "scroll-driven", "anchor positioning", "baseline", "browser support", "core web vitals", "inp", "lcp"],
-          "paths": ["**/*.{css,scss,html,tsx,jsx}"],
-          "intents": ["DESIGN", "IMPLEMENT"]
-        },
-        "guard": "CLI runs via npx (first run downloads the pinned npm package, ~12 MB). Always keep the DISABLE_TELEMETRY=1 prefix: without it the CLI spawns a watchdog that posts usage to play.googleapis.com/log."
-      }
-    },
-    "notes": "Tag v0.0.190 = sha 22ab18dfb50a (same pin as the claude-plugins-official listing). Upstream ships as a skills-only plugin; vendored as a skill instead so it is pinned + path-scoped. Reviewed npm CLI 0.0.190: search is offline (bundled MiniLM, allowRemoteModels=false); only network egress is Clearcut telemetry, disabled by DISABLE_TELEMETRY=1 (patched into every command). Sibling chrome-extensions skill not vendored (no extension work)."
+      "description": "Compare what the running app really renders with the project's design tokens: hard-coded colours, backgrounds outside the palette, invisible controls, animations that never ran. Use when a restyled screen looks slightly wrong and nobody can say why. Needs the Reticle server and an app that is already running."
+    }
   },
-  "no-ai-slop": {
-    "repo": "https://github.com/petergyang/no-ai-slop.git",
-    "ref": "000650b156983f5159695b441477f4e63b25dc85",
-    "subpath": "skills/no-ai-slop",
-    "prune": ["agents"],
-    "frontmatter_overrides": {
-      "when_to_use": "Always on (named in core-skill-set.json; load the body with the Skill tool before writing prose) for every piece of prose written to the user or into files: chat, docs, commit messages, PR bodies. Explicit edit/detect when the user pastes a draft.",
-      "metadata": {
-        "category": "general",
-        "surfaces": ["general"],
-        "triggers": {
-          "keywords": ["slop", "ai slop", "no-ai-slop", "draft", "edit writing", "sounds like ai", "rewrite", "voice", "prose"],
-          "intents": ["general"]
-        }
-      }
-    },
-    "notes": "MIT, prose-only (SKILL.md + eval.md, no scripts). agents/openai.yaml is Codex-only (pruned). Always-on alongside caveman: caveman sets length, no-ai-slop bans the words/patterns."
-  },
-  "impeccable": {
-    "repo": "https://github.com/pbakaus/impeccable.git",
-    "ref": "9fadc41729c38fd47d7ae622b501558653f9d2e9",
-    "subpath": "plugin/skills/impeccable",
-    "license_files": ["LICENSE", "NOTICE.md"],
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** this skill lives at `~/.claude/skills/impeccable`. Read `${CLAUDE_SKILL_DIR}` and `<skill-base-dir>` as that directory: the launcher is `\"$HOME/.claude/skills/impeccable/scripts/impeccable\"` (from cmd.exe, `impeccable.cmd` beside it). On first use it downloads its engine into `~/.impeccable`, checked against the vendored `engine-checksums.txt`; when that fails, take the \"Launcher unavailable\" path below. Never run `hooks on`, `pin`, `update` or `doctor --fix` here: they write settings, hooks or skill files outside `~/.claude/hooks/dispatch.py`. `live` and `generate` start a helper server next to the user's own dev server, so run them only when the user names them and their app is already running. Raster, video, 3D and audio come from Higgsfield (`higgsfield-generate`). Where this file and the `frontend-uiux-designer` constitution disagree (OKLCH tokens, the ten bans, no servers, no commits), the constitution wins.\n\n",
-    "frontmatter_overrides": {
-      "description": "Impeccable design toolkit: project design context (PRODUCT.md, DESIGN.md), a craft floor read before every UI edit, 23 sub-commands (shape, critique, audit, polish, typeset, layout, colorize, animate, harden, ...) and a deterministic anti-slop detector.",
-      "when_to_use": "Runs automatically inside the design act (frontend-uiux-designer: context, craft floor, detect, critique, audit). Call it directly when the user names Impeccable or one of its sub-commands (`/impeccable polish`, `critique`, `audit`). Not for backend-only work.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "impeccable", "design critique", "design audit", "polish the ui", "craft floor", "make it bolder",
-        "make it quieter", "typeset", "design detector", "product.md"], "intents": ["design"]}}
-    },
-    "notes": "Apache-2.0 (LICENSE + NOTICE.md copied from the repo root). Skill 4.8.0, engine 0.1.18 (scripts/VERSION): the launcher fetches a SHA-256-pinned binary from the GitHub release into ~/.impeccable, no Node. Not vendored: the plugin's hooks.json (SessionStart + PostToolUse detector hook) and agents/; the detector runs from the design act instead. 2026-11-03 owner request: wired into /invoke design."
-  },
-  "ui-ux-pro-max": {
-    "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
-    "ref": "713eef51b04efc98d6fa565323b495f7c9c89fd4",
-    "subpath": ".claude/skills/ui-ux-pro-max",
+  "data-integrity": {
+    "repo": "https://github.com/globalmpc/backendskills.git",
+    "ref": "f1e2139bb8ba98c6534b6af3fb63d1240dc9bfac",
+    "subpath": "skills/data-integrity",
+    "sparse": true,
+    "license": "MIT",
     "license_files": ["LICENSE"],
-    "prune": ["scripts/tests"],
-    "patches": [{"file": "SKILL.md", "find": "${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max/scripts/search.py", "replace": "$HOME/.claude/skills/ui-ux-pro-max/scripts/search.py"}],
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** this skill lives at `~/.claude/skills/ui-ux-pro-max`; every command below calls `\"$HOME/.claude/skills/ui-ux-pro-max/scripts/search.py\"` (stdlib Python: `python3` on Linux and macOS, `python` or `py -3` on Windows; `$HOME` works in bash and PowerShell). Its palettes come back as hex: convert each colour to an OKLCH token before it reaches code. Leave out `--persist` unless the user asks for a `design-system/` folder, so the project's DESIGN.md stays its one design record. Where this file and the `frontend-uiux-designer` constitution disagree, the constitution wins.\n\n",
+    "prepend_body": "> The examples put SQL in the handler to stay short. Where the code lives is decided by the layers of the repository (`service-layer-standards`).",
+    "append_body": "## On MongoDB\n\n- Put the check into the write: `updateOne({ _id, stock: { $gte: n } }, { $inc: { stock: -n } })`. No document changed means refused. Finding, editing and `save()` on a balance, counter or status loses one of two updates that arrive together.\n- A status change filters on the status you expect, and you act only if one document changed.\n- \"One per user, email or day\" is a unique index. Catch error code 11000 and answer 409.\n- Several documents that must change together need a transaction, which needs a replica set. No payment, mail or HTTP call goes inside it.\n- Login and one-time codes: count the try first with one atomic upsert that all servers share. Compare the expiry time yourself, because the TTL cleaner runs only once a minute.\n- The test sends 10 to 20 requests at once, not one.",
     "frontmatter_overrides": {
-      "description": "UI UX Pro Max design intelligence: searchable local data (styles, product palettes, font pairings, UX guidelines, charts, 22 stacks) and a design-system generator (`search.py --design-system`).",
-      "when_to_use": "Runs automatically inside the design act (frontend-uiux-designer generates the design system and checks UX rules with it). Call it directly to pick a style, palette, font pairing or a stack-specific UI rule, or when the user names UI UX Pro Max. Not for backend work.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "ui ux pro max", "ui-ux-pro-max", "design system generator", "font pairing", "color palette",
-        "ux guidelines", "style direction", "design intelligence"], "intents": ["design"]}}
-    },
-    "notes": "MIT (LICENSE copied from the repo root). Stdlib-only Python, offline CSV data. The repo's sibling ui-styling skill is not vendored (a local ui-styling exists). The upstream SKILL.md assumes a plugin root; the patch points it at ~/.claude/skills. 2026-11-03 owner request: wired into /invoke design."
+      "description": "Writes that stay right when two requests, a retry or a job run at once: money, stock, balances, counters, statuses, unique rows, payment and mail calls. Use when code changes such data in an endpoint, a webhook or a worker, on PostgreSQL or MongoDB."
+    }
+  },
+  "postgres-patterns/references/schema-change": {
+    "repo": "https://github.com/globalmpc/backendskills.git",
+    "ref": "f1e2139bb8ba98c6534b6af3fb63d1240dc9bfac",
+    "subpath": "skills/db-migration",
+    "sparse": true,
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "rename": { "SKILL.md": "schema-change.md" }
+  },
+  "postgres-patterns/references/supabase": {
+    "repo": "https://github.com/supabase/agent-skills.git",
+    "ref": "v0.1.9",
+    "subpath": "skills/supabase-postgres-best-practices/references",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["_contributing.md", "_template.md"]
+  },
+  "supabase": {
+    "repo": "https://github.com/supabase/agent-skills.git",
+    "ref": "v0.1.9",
+    "subpath": "skills/supabase",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["CHANGELOG.md"],
+    "prepend_body": "> The test queries and schema commands below are for a local stack or a development branch. On a production project they only read, unless the user asked for that change there.",
+    "frontmatter_overrides": {
+      "metadata": null,
+      "description": "Supabase facts that are easy to get wrong: row level security, views and SECURITY DEFINER functions, keys, storage upserts, the command line tool and migrations. Use when a project with a supabase folder changes tables, policies, auth, storage or edge functions.",
+      "paths": ["**/supabase/**"]
+    }
+  },
+  "mongoose-patterns/references/mongodb": {
+    "repo": "https://github.com/mongodb/agent-skills.git",
+    "ref": "v1.2.1",
+    "subpath": "skills/mongodb-query-optimizer/references",
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE"]
+  },
+  "deployment-watch/scripts": {
+    "repo": "https://github.com/VAROIndustries/claude-deployment-watch.git",
+    "ref": "eaf7bc5f5f09a58de7e82e350ba6fefb64ee332d",
+    "subpath": ".",
+    "license": "MIT",
+    "prune": ["skills", "examples", "README.md", ".claude-plugin"],
+    "patches": [
+      {
+        "file": "coolify.js",
+        "find": "'cancelled-by-user': 'canceled' };",
+        "replace": "'cancelled-by-user': 'canceled', skipped: 'skipped' };"
+      },
+      {
+        "file": "core.js",
+        "find": "'failed', 'canceled', 'timed_out', 'unknown'];\nconst TERMINAL = new Set(['succeeded', 'failed', 'canceled']);\nconst EXIT = { verified: 0,",
+        "replace": "'failed', 'canceled', 'skipped', 'timed_out', 'unknown'];\nconst TERMINAL = new Set(['succeeded', 'failed', 'canceled', 'skipped']);\nconst EXIT = { skipped: 2, verified: 0,"
+      },
+      {
+        "file": "core.js",
+        "find": "was canceled.`);\n",
+        "replace": "was canceled.`);\n    if (r.state === 'skipped') return finish('skipped', `Coolify skipped deployment ${st.deploymentId}: nothing was built and the previous release is still live. A forced deploy builds the same commit again.`);\n"
+      },
+      {
+        "file": "core.js",
+        "find": "path.join(os.homedir(), '.claude', 'deployment-watch')",
+        "replace": "path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'state', 'deployment-watch')"
+      },
+      { "file": "core.js", "find": "// ---- state files: ~/.claude/deployment-watch/<id>.json", "replace": "// ---- state files: ~/.claude/state/deployment-watch/<id>.json" },
+      { "file": "watch.js", "find": "p.intervalSec || 150", "replace": "p.intervalSec || 20" },
+      { "file": "watch.js", "find": "p.maxIntervalSec || 600", "replace": "p.maxIntervalSec || 120" },
+      { "file": "watch.js", "find": "(see examples/deployment-watch.json)", "replace": "(the deployment-watch skill shows one)" }
+    ],
+    "notes": "Our own SKILL.md sits beside this folder. The skipped status is ours: Coolify skips a deployment when the commit is already built, and upstream then waits until the deadline."
   },
   "hallmark": {
     "repo": "https://github.com/Nutlope/hallmark.git",
-    "ref": "52328cb3129135499e4e178d4864ee90029dea2b",
+    "ref": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
     "subpath": "skills/hallmark",
-    "license_files": ["LICENSE"],
-    "prune": ["agents", "scripts/fixtures", "scripts/refcheck.mjs", "scripts/install.mjs", "scripts/install-hook.mjs",
-              "scripts/lint-hook.mjs", "scripts/capture.test.mjs", "scripts/theme.test.mjs",
-              "scripts/sloplint-render.test.mjs", "scripts/reroll-exhaustion.test.mjs"],
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** this skill lives at `~/.claude/skills/hallmark`; read `<skill-dir>` as that directory (`node ~/.claude/skills/hallmark/scripts/sloplint.mjs …`). Pictures come from Higgsfield (`higgsfield-generate`): never `theme.mjs photos`, the Wikimedia photo library, `imagegen.mjs` or a `TOGETHER_API_KEY` comp; a slot still waiting for a picture says what belongs there. Capture screenshots only from a URL or dev server the user already runs; never start the app, a dev server or a desktop app yourself. The edit-time hook and its installers are not vendored; never install one. `sloplint --render` needs puppeteer-core: without it, run the static tier and say the render tier did not run. Under `/invoke design` the owner has named Hallmark for every run: a new page or surface takes the full Flow, an existing one takes `audit <path>` unless the task is a redesign. Where this file and the `frontend-uiux-designer` constitution disagree, the constitution wins.\n\n",
+    "license": "MIT",
+    "prune": ["agents", "scripts/fixtures", "scripts/refcheck.mjs", "scripts/install.mjs", "scripts/install-hook.mjs", "scripts/lint-hook.mjs", "scripts/capture.test.mjs", "scripts/theme.test.mjs", "scripts/sloplint-render.test.mjs", "scripts/reroll-exhaustion.test.mjs"],
+    "patches": [{ "file": "SKILL.md", "find": "**Powered by Together AI.**\n\n", "replace": "" }],
+    "prepend_body": "> **In this setup:** `<skill-dir>` is `~/.claude/skills/hallmark`. The user's brief and the design a project already has come before the dealt theme. Pictures are generated (`higgsfield-generate`) or the user's own, so the photo library, `imagegen.mjs` and `TOGETHER_API_KEY` are not used; an empty slot says what belongs there. Screenshots come from an app the user already runs, or from the page shown from its folder (how: `ui-floor-check`). `sloplint --render` needs puppeteer-core; without it run the static part and say so.",
     "frontmatter_overrides": {
-      "description": "Hallmark anti-slop design skill: a non-waivable Floor, dealt themes so consecutive builds differ, a token scaffold and sloplint (65 gates) for new pages, plus `audit` and `redesign` verbs.",
-      "when_to_use": "Runs automatically inside the design act (frontend-uiux-designer deals the theme for a new surface and runs sloplint). Call it directly when the user names Hallmark (`/hallmark <prompt>`, `audit <path>`, `redesign <path>`). Not for small edits to an existing design.",
-      "metadata": {"category": "frontend", "surfaces": ["frontend"], "triggers": {"keywords": [
-        "hallmark", "sloplint", "anti slop design", "deal a theme", "looks generated", "design floor"],
-        "intents": ["design"]}}
+      "version": null,
+      "metadata": null,
+      "description": "Design a new page that does not look generated: a floor of rules, a dealt theme so that pages differ, and a linter for the result; also audit and redesign. Use when the user names Hallmark. It is one optional way to work, not a step for every page."
     },
-    "notes": "MIT (LICENSE copied from the repo root). Skill 2.0.0; Node stdlib scripts (theme, sloplint, capture, picture); render tier optional (puppeteer-core). Pruned: agents/openai.yaml (Codex-only), test files, fixtures, refcheck (maintainer tool), install.mjs / install-hook.mjs / lint-hook.mjs (they write agent hooks). Images go through Higgsfield instead of the bundled Wikimedia library or Together AI. 2026-11-03 owner request: wired into /invoke design."
+    "notes": "Skill 2.0.0. The installers of its edit hook are left out: they write agent settings."
+  },
+  "impeccable": {
+    "repo": "https://github.com/pbakaus/impeccable.git",
+    "ref": "df119e726bdb4cb2d3a86a9c45b91eaaaabb5135",
+    "subpath": "plugin/skills/impeccable",
+    "license": "Apache-2.0",
+    "license_files": ["LICENSE", "NOTICE.md"],
+    "prepend_body": "> **In this setup:** `${CLAUDE_SKILL_DIR}` is `~/.claude/skills/impeccable`. The first call downloads the pinned engine into `~/.impeccable` and checks it against `scripts/engine-checksums.txt`. If it asks about usage data, the answer is no (`telemetry off`). `login` uploads critiques and the project's DESIGN.md, and `hooks`, `pin`, `update` and `doctor --fix` write settings or skill files, so leave those to the user. `live` and `generate` start a server beside the app: only when the user asks for them. Pictures, video and sound come from Higgsfield. The brief and the project's own design win.",
+    "frontmatter_overrides": {
+      "version": null,
+      "description": "Design toolkit with commands for one job each, such as critique, audit, polish, typeset, layout, colorize, animate and harden, and a detector for generated-looking pages. Use when the user names Impeccable or one of its commands. The detector alone is part of `ui-floor-check`."
+    },
+    "notes": "Skill 4.13.16 with engine 0.1.51, the newest release that is not marked beta. The plugin's hooks and agents are not copied."
+  },
+  "ui-ux-pro-max": {
+    "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
+    "ref": "fc9f19d99ec868c690267eb457d82c90693ea998",
+    "subpath": ".claude/skills/ui-ux-pro-max",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["scripts/tests"],
+    "prepend_body": "> **In this setup** run `~/.claude/skills/ui-ux-pro-max/scripts/search.py` with its full path. What it returns is a suggestion; the user's brief and the project's DESIGN.md come first, and its GSAP snippets are only for a project that has GSAP (`motion-dev`). Leave out `--persist` unless the user wants a `design-system/` folder.",
+    "frontmatter_overrides": {
+      "description": "Searchable design data on this machine: styles, palettes per product type, font pairs, chart types, interface rules and notes for 23 stacks. Use when the user names UI UX Pro Max or wants several palettes, font pairs or styles to choose from."
+    }
+  },
+  "brand": {
+    "repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
+    "ref": "fc9f19d99ec868c690267eb457d82c90693ea998",
+    "subpath": ".claude/skills/brand",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["scripts/tests"],
+    "append_body": "## What a voice profile needs\n\nAudience and what they already know; three traits, each with its limit (\"confident, not arrogant\"); words we use and words we avoid; sentence length and person; one good and one bad example per channel.\n\nLeave out praise without proof (\"world-class\", \"revolutionary\"), claims without a source, and anything that contradicts a legal text. Logos and pictures come from `higgsfield-brandkit`.",
+    "frontmatter_overrides": {
+      "metadata": null,
+      "description": "Write down how a brand speaks and looks (voice, messages, colours, type, logo rules) and check texts and assets against it. Use when the user wants brand guidelines, a tone of voice or a consistency review. To create a logo or brand pictures use higgsfield-brandkit."
+    }
   },
   "ffmpeg-skill": {
     "repo": "https://github.com/kajisho5/ffmpeg-skill.git",
-    "ref": "f1c97cbffeac71b8fdfca2f790ceb00db3bcce65",
+    "ref": "v4.40.16",
     "subpath": ".",
-    "prune": [".claude", ".claude-plugin", ".clusterfuzzlite", ".cursor-plugin", ".github", ".npmignore", ".snyk",
-              "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "PRIVACY.md", "SECURITY.md",
-              "README.md", "assets", "bin", "brand", "demos", "docs", "evals", "examples", "fuzz",
-              "gemini-extension.json", "glama.json", "mcp", "server.json", "site", "skills", "tests"],
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** this skill lives at `~/.claude/skills/ffmpeg-skill`; read `<skill-dir>` as that directory (`python3 ~/.claude/skills/ffmpeg-skill/scripts/<name>.py …`; `python` or `py -3` on Windows). The vendored copy keeps SKILL.md, scripts/, templates/, references/ and package.json; its MCP server, `bin/install.js` and `docs/` are left out, so read the contract with `--help` or `scripts/_contract.py --json` and never register or start an MCP server for it. Write edit lists, concat lists and project files with the Write tool, never with shell redirection. Transcription uses whatever Whisper is installed and never needs an API key. In every video project this is the default tool for probing, cutting, joining, captions, loudness, audio/video sync and delivery checks; the project's own rules (its CLAUDE.md: frame size, logo bug, loudness, delivery) win over this skill's defaults.\n\n",
+    "license": "MIT",
+    "prune": [".agents", ".claude", ".claude-plugin", ".clusterfuzzlite", ".codex-plugin", ".cursor-plugin", ".github", ".npmignore", ".snyk", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "PRIVACY.md", "SECURITY.md", "README.md", "README.ja.md", "assets", "benchmarks", "bin", "brand", "changelog.d", "demos", "docs", "evals", "examples", "fuzz", "gemini-extension.json", "glama.json", "mcp", "server.json", "site", "skills", "tests"],
+    "prepend_body": "> **In this setup** `<skill-dir>` is `~/.claude/skills/ffmpeg-skill`. Its MCP server, installer and `docs/` are not copied; `--help` and `scripts/_contract.py --json` show the contract of a tool. The project's own rules (frame size, logo, loudness, delivery) win over the defaults here.\n>\n> Since version 4, platform presets correct the loudness themselves, an export that misses its limits ends with an error, and `join.py` cuts hard unless you ask for a fade.",
     "frontmatter_overrides": {
-      "description": "Local FFmpeg video and audio editing (42 stdlib-Python tools): probe, cut, join, reframe, speed, captions, overlays, silence removal, A/V sync, loudness, HDR to SDR, platform exports and delivery checks.",
-      "when_to_use": "Use whenever a task touches a video or audio file (mp4, mov, mkv, webm, wav, m4a), footage, takes, captions or subtitles, a reel or film edit, LUFS or ffmpeg, even when the user does not say edit. Not for generating new footage (OpenArt / Higgsfield).",
-      "metadata": {"category": "media", "triggers": {"keywords": [
-        "ffmpeg", "ffprobe", "video edit", "cut the video", "join clips", "captions", "subtitles", "loudness",
-        "lufs", "audio sync", "reframe", "transcode", "mp4"]}}
+      "description": "Work on video and audio files with FFmpeg through small tools: probe, cut, join, reframe, speed, captions, overlays, silence, sync, loudness, HDR, platform exports and delivery checks. Use when a task touches a clip, take, reel, film, voice track or subtitles. For new footage use higgsfield-generate."
     },
-    "notes": "MIT, v3.10.1. Stdlib Python 3.10+ and FFmpeg 6.1+; no network, no telemetry, writes only to output paths and temp dirs (audit 2026-11-16). Pruned: maintainer tooling (.claude dev skills + trailofbits marketplace settings, CI, fuzz, evals, tests, site, demos), the npm installer (bin/), the optional stdio MCP server (mcp/, not registered: one surface per capability) and docs/ (15 MB; contract.md is only named in hint text). 2026-11-16 owner request: default video tool in every video project."
+    "notes": "About 160 releases in five weeks: hold this one until something is missing. Text and stdlib Python only, no network."
   },
   "ghost-editor": {
     "repo": "https://github.com/kurbaitaev/ghost-editor.git",
     "ref": "ce172726c36293722b08eb57b5b307d4f06389e8",
     "subpath": ".",
+    "license": "MIT",
     "prune": ["docs/media", "tests", "tools"],
-    "patches": [{"file": "SKILL.md", "find": "file moves and commits.", "replace": "file moves and, only when the user asks, commits."}],
-    "runtime_paths": [".env", ".venv-df/*", "library/audition.html", "library/sfx/*.wav", "!library/sfx/cc0-*.wav",
-                      "library/memes/*/clip.webm", "library/memes/*/image.png", "library/memes/*/preview.png",
-                      "library/music/*.mp3", "library/models/*.onnx", "library/emoji/*", "!library/emoji/set.json",
-                      "library/luts/*", "!library/luts/looks.json", "library/me/*", "library/vision-cache/*",
-                      "library/toolchain/*", "library/style-previews/*", "recipes/*/catalog.json", "taste.json",
-                      "people-rules.json", "styles/*.json", "examples/gallery/*.reel.json", "references/styles.md",
-                      "recipes/*/house.json", "library/music/manifest.json", "library/sfx/manifest.json",
-                      "library/memes/*/meta.json"],
-    "prepend_body": "> **Local guard (vendor patch, ~/.claude):** this skill lives at `~/.claude/skills/ghost-editor` (`$S`). It is built for vertical talking-head reels; in other video work use the parts that fit (best-take picking, pause trimming, word-timed captions, SFX levels against the voice, all-frames QA) and leave cutting, sync and delivery to ffmpeg-skill or OpenMontage. Never ask the user for an API key in chat and never write one with `echo >>` (docs/INSTALL.md steps 5-6): `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` come from the environment; when one is missing, skip that step and say which. Pictures and B-roll come from the project's own footage or the generator its CLAUDE.md names (Higgsfield / OpenArt), never stock: skip `broll_fetch.py`, `google_images.py`, `trends.py`, `meme_add.py` and the meme and music parts of `library_restore.py` unless the user asks. Renders are one-shot commands (`hyperframes render` through the pinned `scripts/hf.sh`); never run `hyperframes preview`, a studio or a server, never pass `--open`, and send the user file paths instead. Omit `model` on Agent calls (the model router picks it). Optional `setup_*.sh` venvs go under `~/.venvs`; run one only when a step needs it. On Linux the caption OCR in broll_qa is macOS-only and reports \"OCR unavailable\"; that is expected. Files this skill writes into its own folder (library downloads and manifests, saved styles in `styles/`, `examples/gallery/` and `references/styles.md`, `recipes/*/catalog.json` and `house.json`, `taste.json`, `people-rules.json`, `.env`) are runtime state (`runtime_paths` in hooks/skills-sources.json): R10 ignores them and a re-vendor keeps them. They hold the user's own taste and rules and `~/.claude` is a public repo: never stage or commit them. `save_style.py` always gets `--verify-dir <project>/style-verify`, never its default under `~/.claude/skills`. The project's own rules (its CLAUDE.md) win over this skill's defaults.\n\n",
+    "patches": [
+      { "file": "SKILL.md", "find": "file moves and commits.", "replace": "file moves and, only when the user asks, commits." }
+    ],
+    "runtime_paths": [
+      ".env", ".venv-df/*", "library/audition.html", "library/sfx/*.wav", "!library/sfx/cc0-*.wav",
+      "library/memes/*/clip.webm", "library/memes/*/image.png", "library/memes/*/preview.png",
+      "library/music/*.mp3", "library/models/*.onnx", "library/emoji/*", "!library/emoji/set.json",
+      "library/luts/*", "!library/luts/looks.json", "library/me/*", "library/vision-cache/*",
+      "library/toolchain/*", "library/style-previews/*", "recipes/*/catalog.json", "taste.json",
+      "people-rules.json", "styles/*.json", "examples/gallery/*.reel.json", "references/styles.md",
+      "recipes/*/house.json", "library/music/manifest.json", "library/sfx/manifest.json",
+      "library/memes/*/meta.json"
+    ],
+    "prepend_body": "> **In this setup** `$S` is `~/.claude/skills/ghost-editor`. It is made for upright talking-head reels; for other films take its parts (choosing takes, trimming pauses, captions on the word, sound effects against the voice, checking all frames) and leave cutting and delivery to `ffmpeg-skill`.\n>\n> - `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` come from the environment. If one is missing, skip that step and say which; keys are never asked for in chat.\n> - Pictures come from the user's footage or from generation, not from stock, image search, trends or memes, unless the user asks.\n> - Renders are single commands through `scripts/hf.sh`. `hyperframes preview` and `--open` start a server and a browser: send file paths instead.\n> - Files the skill writes into its own folder hold the user's taste and people rules, and that folder is in a public repository: never stage them. Give `save_style.py` a `--verify-dir` inside the project.\n> - On Linux the caption reader in `broll_qa` reports \"OCR unavailable\"; that is normal.",
+    "split": [
+      { "at": "### 1. Prep and look", "until": "## Rules that came from getting it wrong", "to": "pipeline.md" },
+      { "at": "## Files", "to": "files.md" }
+    ],
     "frontmatter_overrides": {
-      "description": "AI video editor for talking-head reels: best take per sentence, pause trimming, word-timed captions that never cover the face, motion scenes on the spoken word, SFX mixed against the voice, checked B-roll and all-frames QA; 19 named styles and 7 presets.",
-      "when_to_use": "Use when the user hands over a talking-head or phone recording and wants a reel, Short or TikTok cut, the best takes picked, pauses removed, captions or sound effects added, a re-cut, or names a ghost-editor style; in other video work, for take picking, captions and SFX levels. Not for landscape screen recordings.",
-      "metadata": {"category": "media", "triggers": {"keywords": [
-        "ghost editor", "talking head", "reel", "best takes", "remove the pauses", "retakes", "word timed captions",
-        "sound effects", "instagram reel", "tiktok", "shorts"]}}
+      "description": "Turn a phone recording of someone talking into a finished reel or Short: best take per sentence, pauses out, captions on the spoken word, motion scenes, sound effects and a check of all frames. Use when the user hands over a talking recording, or names one of its styles. Not for screen recordings."
     },
-    "notes": "MIT. Node 18+, ffmpeg (libvpx, libass), Python (numpy, opencv-python, pillow, openai-whisper, google-genai, requests); renders through a pinned `npx hyperframes` (scripts/HF_VERSION). Mac-first: Linux caption OCR unavailable. Network only when a step runs (Gemini, ElevenLabs, model and media downloads); no telemetry (audit 2026-11-16). Pruned: docs/media (16 MB of demo GIFs), tests, tools/paper (rebuild source of the vendored Paper Shaders bundle). runtime_paths: what library_restore / face_track / components / taste write into the skill dir, so R10 and the daily vendor step neither flag nor wipe it. 2026-11-16 owner request: video skill in every video project."
+    "notes": "docs/media (16 MB), the tests and a build tool are left out."
+  },
+  "img2threejs": {
+    "repo": "https://github.com/img2threejs/img2threejs.git",
+    "ref": "v2.0.0",
+    "subpath": ".",
+    "license": "Apache-2.0",
+    "prune": ["forge/tests", "docs/raw", ".github", "assets/demo", "scripts/issue_triage.py", "CLAUDE.md"],
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "Keep one checkout of this repository and let every host enter it through a symlink, so Claude and\nCodex execute the same code instead of drifting apart:",
+        "replace": "This copy is kept up to date by `~/.claude/scripts/vendor_skill.py`; no symlink or second clone is needed. The layout upstream uses:"
+      },
+      {
+        "file": "SKILL.md",
+        "find": "7. Render the current pass in a browser/preview, capture a screenshot at a review viewpoint.",
+        "replace": "7. Capture the current pass at a review viewpoint from a preview the user already runs (Playwright, or `scripts/capture_threejs_playwright.py` with its address), from the build shown from its folder (how: the skill `ui-floor-check`), or ask for a screenshot. Starting a server is the user's step."
+      }
+    ],
+    "prepend_body": "> **In this setup** run the tools from `~/.claude/skills/img2threejs` (`python3 ~/.claude/skills/img2threejs/forge/next.py --state .img2threejs/state.json`); the state lies in the project. Downloading vision models or sending pictures to other services needs the user's yes. If a finished 3D file is enough, Higgsfield `generate_3d` is quicker.",
+    "split": [
+      { "at": "## The Loop (scripts do enforcement; agent vision does judgment)", "until": "## GLB-mediated v2 render-fidelity track (1.5 alpha)", "to": "the-loop.md" },
+      { "at": "## GLB-mediated v2 render-fidelity track (1.5 alpha)", "until": "## Gates (do not skip)", "to": "glb-track.md" }
+    ],
+    "frontmatter_overrides": {
+      "version": null,
+      "disable-model-invocation": null,
+      "description": "Rebuild an object or figure from a reference picture as Three.js code, in checked steps from rough shape to material and rig. Use when the user wants the model itself written as code from a picture. For a GLB file use higgsfield-generate; for showing one in React use threejs-r3f."
+    }
+  },
+  "mmx-cli": {
+    "repo": "https://github.com/MiniMax-AI/cli.git",
+    "ref": "33453cf123927f41c00e1935450e504d8a630763",
+    "subpath": "skill",
+    "license": "MIT",
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "use the dedicated [mmx-h3-video skill](h3-video/SKILL.md) instead.",
+        "replace": "read `~/.claude/skills/mmx-cli/h3-video/SKILL.md` (a file of this skill, not a skill of its own)."
+      }
+    ],
+    "frontmatter_overrides": {
+      "description": "Use the `mmx` command line tool of MiniMax for text, images, video, speech, transcription and web search. Use when the user names MiniMax or mmx. For all other generated media higgsfield-generate is the first choice."
+    },
+    "notes": "The repository has no licence file at this commit; its README says MIT."
+  },
+  "no-ai-slop": {
+    "repo": "https://github.com/petergyang/no-ai-slop.git",
+    "ref": "000650b156983f5159695b441477f4e63b25dc85",
+    "subpath": "skills/no-ai-slop",
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["agents"],
+    "frontmatter_overrides": {
+      "description": "Make a text sound like a person: cut stock phrases, empty emphasis and false drama and keep the writer's voice, or only mark such places. Use when the user shares a draft, says that something reads like AI, or when a page, README or document is written for other people."
+    }
   }
 }

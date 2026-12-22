@@ -59,6 +59,7 @@ Examples:
   python3 render.py project.json                 # render
   python3 render.py project.json --dry-run       # show every command without rendering
   python3 render.py project.json --fast          # preview quality
+  python3 render.py project.json --export-timeline edit.xml  # XMEML for Premiere / Resolve
 """
 import argparse
 import difflib
@@ -68,16 +69,20 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
+from fractions import Fraction
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from export import PRESETS, PLATFORM_OF
-from _platforms import PLATFORMS, caption_defaults, resolve as resolve_platform
-from _common import AUDIO_CODECS, guard_sidecar, STATE, add_common, aspect_ratio, display_size, frame_size, brand_caption_style, load_brand, apply_common, child_args, die, emit as _emit, info, option_args, probe, require_tool, run, run_tool, place_output, refuse_output_is_input, refuse_unwritten_output, _check_existing_output, _check_output_path, fingerprint, PLAN_VERSION, ffmpeg_version, X264_PRESETS
-from _common.runner import HW_ENV, HW_FORCED_ENV, add_hw_orchestrator_args, child_exit_code, found_exe, kept_clause, kept_deliverables, mark_delivered, owned_identity, read_json, refuse_missing_components_first, remember_written, with_flags, kept_output, unwatch_destination, watch_destination
+from _platforms import PLATFORMS, TP_TOLERANCE_DB, caption_defaults, resolve as resolve_platform
+from loudness import LUFS_TOLERANCE
+from _common import AUDIO_CODECS, guard_sidecar, write_sidecar, STATE, add_common, aspect_ratio, display_size, frame_size, brand_caption_style, load_brand, apply_common, child_args, die, emit as _emit, info, option_args, probe, require_tool, run, run_tool, place_output, refuse_output_is_input, refuse_unwritten_output, _check_existing_output, fingerprint, PLAN_VERSION, ffmpeg_version, X264_PRESETS
+from _common.runner import refuse_outside_roots, absent_word, path_denied, ENCODE_ENV, HW_ENV, HW_FORCED_ENV, add_hw_orchestrator_args, child_exit_code, found_exe, kept_clause, kept_deliverables, mark_delivered, owned_identity, read_json, refuse_missing_components_first, remember_written, with_flags, kept_output, unwatch_destination, watch_destination, STAGE_ENV
 from _common.emit import absorb_stage, audit, is_output_shape_flag, record_fallback, record_skip, refuse, stderr_records, warn
 from _common.decision import brand_asset_files, rebase_project_paths
+from _common.probe import AUDIO_MEDIA_EXT
 import subprocess
 from _contract import CONTRACT_VERSION
 from batch import file_key
@@ -274,7 +279,7 @@ def template_project(name: str, args) -> Dict[str, Any]:
     for flag, path in (("--cues", args.cues), ("--srt", args.srt), ("--logo", args.logo),
                        ("--brand", args.brand), ("--chapters", args.chapters), ("--image", args.image)):
         if path and not os.path.isfile(path):
-            die(f"{flag}: file not found: {path}")
+            die(f"{flag}: file {absent_word(path)}: {path}")
     audiogram = tpl.get("audiogram")
     if isinstance(audiogram, dict) and "$IMAGE" in audiogram.values() and not args.image and not args.write_project:
         # A89: without --image the whole audiogram block was dropped as an unfilled placeholder,
@@ -448,7 +453,7 @@ def render_pack(names: List[str], args) -> int:
         if not outdir.is_dir():
             die(f"pack: the output folder {outdir} does not exist, so the table was not written", kind="input",
                 pack=rows, outputs=outputs)
-        Path(pack).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        write_sidecar(pack, "\n".join(lines) + "\n")
     info(("[dry-run] would write " if STATE.dry_run else "wrote ") + pack)
     if failed:
         # a destination that was stopped makes the pack a stopped run: its kind and exit code (124,
@@ -650,13 +655,13 @@ def validate_project(proj: Dict[str, Any], timeline: bool = False, stop_after: O
             # every clip stage starts from rel(c["src"]): without one it was a KeyError traceback
             if not item.get("src"):
                 die(f"clips[{i}]: no src")
-            if item.get("speed") and not timeline:
+            if item.get("speed") is not None and not timeline:
                 # the clips stage reads float(speed): "fast" or [2] was a traceback there (A13)
                 try:
                     spd = float(item["speed"])
                 except (TypeError, ValueError):
                     spd = float("nan")
-                if not (0 < spd < float("inf")):
+                if not (0 <= spd < float("inf")):
                     die(f"clips[{i}]: speed must be a positive number, got {item['speed']!r:.60}")
             if item.get("snap") is not None:
                 # the render reads a clip's snap only on a clip it cuts (in/out), the export never
@@ -756,7 +761,7 @@ def _refuse_uncached_earlier_stage(stage: str) -> None:
             kind="input")
 
 
-def sh(script: str, *argv: Any, extra: List[str] = None, stage: str = None) -> str:
+def sh(script: str, *argv: Any, extra: List[str] = None, stage: str = None, env: Optional[Dict[str, str]] = None) -> str:
     """Run a sibling script, forwarding --fast / --dry-run, returning its printed output path.
 
     With --cache and a named `stage`, an identical stage that ran before is served from the
@@ -780,12 +785,11 @@ def sh(script: str, *argv: Any, extra: List[str] = None, stage: str = None) -> s
         key_args = ["<out>" if a == dest else a for a in full]
         key_files = {a for a in key_args if os.path.exists(a)}  # the files the key hashes, again at the store
         key = cache_key(stage, script, key_args, inputs, dest, key_files)
+        _LAST_DOC.clear()
         if cache_lookup(stage, key, dest, Path(script).stem):
             CACHE["hits"].append(stage)
             info(f"→ {script} {stage}: served from --cache")
-            # No child ran, so there is no document: say so rather than leaving the PREVIOUS
-            # child's document standing, which a caller reading _LAST_DOC would misattribute.
-            _LAST_DOC.clear()
+            # No child ran; the sidecar carries only the recorded fields we can replay.
             _LAST_DOC["cached"] = True
             if not STATE.dry_run:
                 remember_written(dest)  # placed by this run, as a stage's own write would be (#415)
@@ -812,7 +816,7 @@ def sh(script: str, *argv: Any, extra: List[str] = None, stage: str = None) -> s
     outside = bool(dest) and (not _in_work(dest) or _is_delivery(dest))
     if outside:
         watch_destination(dest)
-    proc = run_tool(cmd)
+    proc = run_tool(cmd, env={**os.environ, **env} if env else None)
     for is_command, line in stderr_records(proc.stderr):
         if is_command:
             STATE.commands.append(line)
@@ -1048,6 +1052,8 @@ def cache_key(stage: str, script: str, argv: "Sequence[Any]", inputs: "Sequence[
         "hw": [os.environ.get(HW_ENV, "").strip().lower() in ("1", "true", "yes", "on"), os.environ.get(HW_FORCED_ENV) == "1"],
         "ffmpeg": CACHE.get("ffmpeg"), "skill": SKILL_VERSION, "contract": CONTRACT_VERSION,
     }
+    if os.environ.get(ENCODE_ENV, "").strip():
+        payload["encode_policy"] = os.environ[ENCODE_ENV].strip()  # the house settings a stage's flags default to (#576)
     named = _brand_files_key(argv)
     if named:
         payload["brand_files"] = named  # only with --brand: every other stage's key is unchanged
@@ -1129,6 +1135,7 @@ def cache_lookup(stage: str, key: str, dest: str, tool: Optional[str] = None) ->
     PROJECT_SOURCE["timecode"].append(_timecode_verdict(result) if isinstance(result, dict) and "source_carry" in result
                                       else "unknown")
     if isinstance(result, dict):
+        _LAST_DOC.update({k: result[k] for k in ("picture", "crop", "placed", "timing") if isinstance(result.get(k), dict)})
         absorb_stage(tool or stage, dict(result, status="completed", dry_run=False))  # tagged as the stage's tool, as a live run is
     else:
         # an entry written before the stage's result was kept: what the stage verified is unknown
@@ -1141,7 +1148,7 @@ def _stage_result(doc: Any) -> Dict[str, Any]:
     """What a cache entry keeps of the stage's own --json document, replayed on a hit."""
     if not isinstance(doc, dict):
         return {}
-    kept = {k: doc[k] for k in ("verified", "verification", "notes", "diagnostics") if k in doc}
+    kept = {k: doc[k] for k in ("verified", "verification", "notes", "diagnostics", "picture", "crop", "placed", "timing") if k in doc}
     kept["source_carry"] = doc.get("source_carry")  # None too: the stage compared nothing (render's source_carry)
     return kept
 
@@ -1190,34 +1197,36 @@ def _reject_plan(path: str, plan_sha256: Optional[str], reason: str, msg: str, *
 
 def plan_input_status(inputs: Sequence[Any]) -> List[Dict[str, Any]]:
     """Each fingerprinted plan input against the file as it is now: {path, status: unchanged |
-    changed | missing, expected: {size, sha256_head_tail}, actual: {size, sha256_head_tail} or
-    "missing"}."""
+    changed | missing, expected: {size, sha256_head_tail[, sha256_full]}, actual: the same keys
+    or "missing"}."""
     rows: List[Dict[str, Any]] = []
     for inp in inputs:
         inp = inp if isinstance(inp, dict) else {"path": inp}
         p = inp.get("path")
         expected = {"size": inp.get("size"), "sha256_head_tail": inp.get("sha256_head_tail")}
+        if "sha256_full" in inp:
+            expected["sha256_full"] = inp["sha256_full"]
         if not p or not os.path.isfile(str(p)):
             rows.append({"path": p, "status": "missing", "expected": expected, "actual": "missing"})
             continue
         try:
-            now = fingerprint(str(p))
+            now = fingerprint(str(p), complete=True) if "sha256_full" in expected else fingerprint(str(p))
         except OSError:
             rows.append({"path": p, "status": "missing", "expected": expected, "actual": "missing"})
             continue
-        actual = {"size": now["size"], "sha256_head_tail": now["sha256_head_tail"]}
+        actual = {key: now[key] for key in expected}
         rows.append({"path": p, "status": "unchanged" if actual == expected else "changed", "expected": expected, "actual": actual})
     return rows
 
 
-def run_check(output: str, platform: Optional[str], content: bool) -> Dict[str, Any]:
+def run_check(output: str, platform: Optional[str], content: bool, extra: Sequence[str] = ()) -> Dict[str, Any]:
     """check.py on `output` for a project's "check" stage or a plan's check step: `platform`
     (or none: check.py's youtube assumption, judgement rows WARN) and `content` (--content).
     Returns check.py's own document; when check.py printed none that parses, a failure document
     in its shape -- status failed, error {kind, reason: check_output_unparsed, message,
     exit_code, stderr_tail} -- so a caller never reads a bare string."""
     cp = run_tool([str(HERE / "check.py"), output] + (["--platform", str(platform)] if platform else [])
-                  + (["--content"] if content else []) + ["--json"] + child_args())
+                  + (["--content"] if content else []) + list(extra) + ["--json"] + child_args())
     try:
         doc = json.loads(cp.stdout)
     except ValueError:
@@ -1259,6 +1268,7 @@ def execute_plan(plan: Dict[str, Any], path: str) -> int:
     Every refusal is `kind: input` with `error.reason` and `error.details` and appends one audit
     record (docs/design-decisions.md, "Nothing happens silently")."""
     digest = _plan_sha256(path)
+    audit_path = os.path.abspath(path)
     if plan.get("plan_version") != PLAN_VERSION:
         _reject_plan(path, digest, "plan_version_unsupported",
                      f"{path}: plan_version {plan.get('plan_version')!r} is not {PLAN_VERSION}",
@@ -1304,6 +1314,27 @@ def execute_plan(plan: Dict[str, Any], path: str) -> int:
     # a plan an earlier version recorded with --json-brief (A181): the tool is run for its full
     # document, as every plan written now asks for
     argv = [str(a) for a in plan["argv"] if not is_output_shape_flag(str(a))]
+    expected_frames = plan.get("sequence_frames_sha256")
+    replay_env = None
+    if tool == "silence" and "cut_plan" in plan:
+        from _common.pacing_edit import plan_digest
+        replay_env = dict(os.environ, FFMPEG_SKILL_PACING_PLAN_SHA256=plan_digest(plan["cut_plan"]))
+    if tool == "sequence" and expected_frames is None:
+        warn("this older sequence plan does not bind the ordered frame list; make a new plan to check it",
+             "plan_sequence_unbound")
+    elif tool == "sequence":
+        if not isinstance(expected_frames, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_frames):
+            _reject_plan(audit_path, digest, "plan_field_invalid",
+                         "sequence_frames_sha256 must be a SHA-256 digest", field="sequence_frames_sha256")
+        from sequence import SEQUENCE_PLAN_ENV, replay_frame_digest
+        if STATE.dry_run:
+            actual_frames = replay_frame_digest(argv)
+            if actual_frames != expected_frames:
+                _reject_plan(audit_path, digest, "plan_inputs_changed",
+                             "the ordered sequence frames differ from what was planned; make a new plan",
+                             expected_frame_digest=expected_frames, actual_frame_digest=actual_frames)
+        else:
+            replay_env = dict(os.environ, **{SEQUENCE_PLAN_ENV: expected_frames})
     if STATE.dry_run:
         for c in plan.get("commands") or []:
             STATE.commands.append(c)
@@ -1316,7 +1347,8 @@ def execute_plan(plan: Dict[str, Any], path: str) -> int:
              unbound_inputs=unbound)
         return 0
     info(f"executing plan {path}: {tool} " + " ".join(argv))
-    proc = run_tool([str(script)] + with_flags(argv, child_args() + ["--json"]))  # before a `--` in the plan's argv
+    proc = run_tool([str(script)] + with_flags(argv, child_args() + ["--json"]),
+                    env=replay_env)  # before a `--` in the plan's argv
     for is_command, line in stderr_records(proc.stderr):
         if is_command and not line.startswith("[dry-run]"):
             STATE.commands.append(line)
@@ -1328,6 +1360,9 @@ def execute_plan(plan: Dict[str, Any], path: str) -> int:
         doc = {}
     if proc.returncode != 0 or doc.get("status") != "completed":
         err = doc.get("error") or {}
+        if replay_env is not None and err.get("reason") == "plan_inputs_changed":
+            _reject_plan(audit_path, digest, "plan_inputs_changed", err["message"],
+                         **(err.get("details") or {}))
         error_extra = absorb_stage(tool, doc)  # the tool's reason/details and records ride along
         # the tool's exit code is the plan's (124 timeout, 130/143 interrupted), as sh() passes a stage's on
         die(f"{tool} failed while executing the plan: {err.get('message') or proc.stderr.strip()[-300:]}",
@@ -1392,13 +1427,13 @@ def frame_from_preset(frame: Dict[str, Any], export: Dict[str, Any]) -> None:
          "frame_from_export_preset", preset=export["preset"], width=preset["w"], height=preset["h"])
 
 
-def export_timeline(proj: Dict[str, Any], rel, dest: str) -> int:
+def export_timeline(proj: Dict[str, Any], rel, dest: str, project_path: str) -> int:
     """--export-timeline: the project's cut as an editor timeline, nothing rendered (_common.timeline)."""
     from _common import timeline as tlmod
     fmt = tlmod.FORMATS.get(Path(dest).suffix.lower())
     if not fmt:
         die(f"--export-timeline {dest}: unknown timeline format", kind="input",
-            hint="name the file .fcpxml, .edl or .otio")
+            hint="name the file .fcpxml, .xml, .edl or .otio")
     paths = [rel(c["src"]) for c in proj.get("clips") or [] if c.get("src")]
     if (proj.get("audio") or {}).get("music"):
         paths.append(rel(proj["audio"]["music"]))
@@ -1407,7 +1442,7 @@ def export_timeline(proj: Dict[str, Any], rel, dest: str) -> int:
         if path in probes:
             continue  # one ffprobe per file: ten clips of one recording are one probe (A267)
         if not os.path.exists(path):
-            die(f"timeline source not found: {path}")
+            die(f"timeline source {absent_word(path)}: {path}")
         probes[path] = probe(path)  # a timeline needs real durations and rates, dry run or not
     # the sequence frame is the one the render would deliver: an aspect-only frame takes its size
     # from the export preset exactly as the render's own frame does. An export that is not an
@@ -1432,16 +1467,18 @@ def export_timeline(proj: Dict[str, Any], rel, dest: str) -> int:
         frame.update({k: fit[k] for k in ("aspect", "fit", "width", "height", "fps") if fit.get(k) is not None})
     try:
         tl = tlmod.build(dict(proj, frame=frame), probes, rel)
+        if isinstance(fit, dict) and fit.get("fps") is not None:
+            tl["rate_source"] = "fit.fps"
         text = tlmod.WRITERS[fmt](tl)  # a writer refuses what its format cannot hold (EDL: 999 events, 24 h)
     except tlmod.TimelineError as exc:
         die(f"--export-timeline: {exc}", kind="input")
     report = tlmod.summary(tl, fmt)
-    _check_output_path(["ffmpeg", dest])
-    _check_existing_output(["ffmpeg", dest])
+    chapter_file = rel(proj["chapters"]) if isinstance(proj.get("chapters"), str) else ""
+    guard_sidecar(dest, project_path, chapter_file, *paths)
     verification: List[Dict[str, Any]] = []
     if not STATE.dry_run:
         try:
-            Path(dest).write_text(text, encoding="utf-8")
+            write_sidecar(dest, text)
         except OSError as exc:
             die(f"cannot write {dest}: {exc}", kind="output")
         verification.append({"step": "parse", "ok": tlmod.parses(dest, fmt)})
@@ -1585,6 +1622,352 @@ def planned_clip_length(clip: Dict[str, Any], src: str, index: int) -> float:
     return 10.0
 
 
+# --compare-project (#442 phase 4): where the new render may differ from the previous one, read
+# from the two projects. A key moves frames (TIMELINE), changes the whole picture or sound, or
+# changes one layer's or cue's own window; output, check and chapters change no frame or sample.
+TIMELINE = ("clips", "transition", "silence", "fit", "frame", "audiogram", "snap")
+WHOLE = {"brand": ("picture",), "template": ("picture",), "audio": ("sound",), "loudness": ("sound",),
+         "export": ("picture", "sound"), "output": (), "check": (), "chapters": ()}
+
+
+def _fp(value: Any) -> Any:
+    """A project value with each file it names (absolute after the rebase) as that file's
+    fingerprint, so a file replaced under the same name is a difference too."""
+    if isinstance(value, dict):
+        return {k: _fp(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_fp(v) for v in value]
+    return file_key(Path(value)) if isinstance(value, str) and os.path.isabs(value) and os.path.isfile(value) else value
+
+
+def _secs(value: Any, default: Optional[float]) -> Optional[float]:
+    from _common.decision import parse_time
+    return default if value is None else parse_time(str(value))
+
+
+def _cues(cap: Any) -> Optional[List[Any]]:
+    """The cues a captions block burns, [start, end, text] in the delivered file's time, as
+    caption.py times them (auto-timed lines 3 s apart, --offset, --min-duration's lengthening at
+    most); None when only caption.py's own run could time them (an ASS file, inline text)."""
+    if not isinstance(cap, dict):
+        return []
+    try:
+        if cap.get("srt"):
+            from _common import parse_srt
+            raw = parse_srt(cap["srt"])
+        elif isinstance(cap.get("text"), str) and os.path.isfile(cap["text"]):
+            from caption import cue_times_match, _cue_time
+            raw, cursor = [], 0.0
+            for line in (x for x in Path(cap["text"]).read_text(encoding="utf-8").split("\n") if x.strip()):
+                m = cue_times_match(line)
+                raw.append((_cue_time(m["a"], None), _cue_time(m["b"], None), m["text"].strip()) if m else (cursor, cursor + 3.0, line.strip()))
+                cursor = raw[-1][1]
+        else:
+            return None
+        off, least = float(cap.get("offset") or 0), float(cap.get("min_duration", 1.0))
+    except (OSError, ValueError, TypeError):
+        return None
+    return [[round(s + off, 6), round(max(e, s + least) + off, 6), t] for s, e, t in raw]
+
+
+def _trim(old: Dict[str, Any], new: Dict[str, Any], end: float) -> "Tuple[List[List[float]], float, Optional[str]]":
+    """The spans of the previous render that a later "in" on the first clip and an earlier "out" on
+    the last cut out and how far the start moved, or the reason any other timeline change is not."""
+    oc, nc = old.get("clips") or [], new.get("clips") or []
+    others = [k for k in TIMELINE if k != "clips" and _fp(old.get(k)) != _fp(new.get(k))]
+    if others or len(oc) != len(nc):
+        return [], 0.0, (", ".join(others) or "clips: a clip added or removed") + " moves frames by more than a declared cut"
+    if new.get("silence") or new.get("audiogram") or new.get("snap") or (new.get("fit") or {}).get("duration") is not None:
+        return [], 0.0, "clips: a trim under a silence cut, an audiogram, a beat snap or a fit duration moves frames by what that stage measures"
+    for i, (a, b) in enumerate(zip(oc, nc)):
+        moved = sorted(k for k in set(a) | set(b) if _fp(a.get(k)) != _fp(b.get(k)))
+        bad = [k for k in moved if k not in ({"in"} if i == 0 else set()) | ({"out"} if i == len(oc) - 1 else set())]
+        if bad:
+            return [], 0.0, f"clips[{i}]: {', '.join(bad)} changed; only a later in on the first clip and an earlier out on the last map to a cut"
+    try:
+        i0, i1, o0, o1 = (_secs(oc[0].get("in"), 0.0), _secs(nc[0].get("in"), 0.0), _secs(oc[-1].get("out"), None), _secs(nc[-1].get("out"), None))
+    except ValueError:
+        return [], 0.0, "clips: an in or out that is not in seconds or H:MM:SS"
+    o0 = probe(oc[-1]["src"]).get("duration") if o0 is None and o1 is not None else o0
+    if i1 < i0 or (o1 is None) != (o0 is None) or (o1 is not None and o1 > o0):
+        return [], 0.0, "clips: the new cut has frames the previous render does not have, so nothing to compare them with"
+    speeds = [float(c.get("speed") or 1) or 1.0 for c in (oc[0], oc[-1])]
+    head, removed = (i1 - i0) / speeds[0], []
+    if head > 0:
+        removed.append([0.0, round(head, 6)])
+    if o1 is not None and o1 < o0:
+        removed.append([round((o1 - i0) / speeds[0] if len(oc) == 1 else end - (o0 - o1) / speeds[1], 6), end])
+    return removed, head, None
+
+
+def derive_scope(old: Dict[str, Any], new: Dict[str, Any], end: float) -> Dict[str, Any]:
+    """check.py's declaration for the change from `old` to `new`: picture and sound spans in the new
+    render's time (`end`, the previous render's length, closes an open one), removed spans in the
+    previous render's, and `not_derivable`, each difference no span states."""
+    diffs: List[Dict[str, Any]] = []
+    why: List[str] = []
+    removed, shift = [], 0.0
+    if any(_fp(old.get(k)) != _fp(new.get(k)) for k in TIMELINE):
+        removed, shift, reason = _trim(old, new, end)
+        (why.append(reason) if reason else diffs.append({"key": "clips", "removed": removed}))
+    spans: Dict[str, List[List[float]]] = {"picture": [], "sound": []}
+
+    def whole(key: str, sides: Sequence[str]) -> None:
+        for side in sides:
+            spans[side].append([0.0, end])
+        diffs.append({"key": key, **{side: "whole" for side in sides}})
+
+    ex = new.get("export") or {}
+    normalizes = new.get("loudness") or (ex.get("normalize") if ex.get("normalize") is not None
+                                         else resolve_platform(str(ex.get("preset") or "")) in PLATFORM_OF)
+    if removed and (new.get("audio") or normalizes):
+        whole("clips", ("sound",))  # a bed, a fade or a level measured over the whole file moves with the cut
+    for key in sorted(set(old) | set(new)):
+        a, b = old.get(key), new.get(key)
+        if key in TIMELINE or key in ("captions", "graphics", "overlays"):
+            continue
+        if key == "brand":
+            a, b = ([a, *brand_asset_files(a)] if a else a), ([b, *brand_asset_files(b)] if b else b)
+        if _fp(a) == _fp(b):
+            continue
+        if key not in WHOLE:
+            why.append(f"{key}: no rule maps it to a span")
+        elif WHOLE[key] or (key == "check" and (old.get("template") or new.get("template"))):
+            whole(key, WHOLE[key] or ("picture",))  # a template's captions and layers are placed for its check.platform
+
+    def changed(key: str, windows: List[Any]) -> None:
+        got = [list(w) for w in sorted({(max(0.0, w[0]), end if w[1] is None else w[1]) for w in windows if w and (w[1] is None or w[1] >= 0)})]
+        spans["picture"].extend(got)
+        if got:  # a cue or layer the cut took out whole changes nothing left (an end is a frame it is drawn on)
+            diffs.append({"key": key, "picture": got})
+
+    ca, cb = old.get("captions"), new.get("captions")
+    if _fp(ca) != _fp(cb) or (removed and cb):
+        qa, qb = _cues(ca), _cues(cb)
+        if qa is None or qb is None:
+            whole("captions", ("picture",))
+        else:
+            qa = [[round(s - shift, 6), round(e - shift, 6), t] for s, e, t in qa]
+            restyled = ca and cb and _fp({k: v for k, v in ca.items() if k not in ("text", "srt")}) != _fp({k: v for k, v in cb.items() if k not in ("text", "srt")})
+            moved = [c for c in qa if restyled or c[0] < 0 or c not in qb] + [c for c in qb if restyled or c not in qa]
+            if moved:
+                changed("captions", [c[:2] for c in moved])
+    for kind in ("graphics", "overlays"):
+        la, lb = old.get(kind) or [], new.get(kind) or []
+        for i in range(max(len(la), len(lb))):
+            a, b = (la[i] if i < len(la) else None), (lb[i] if i < len(lb) else None)
+            try:
+                wa = a and [round(_secs(a.get("start"), 0.0) - shift, 6), None if a.get("end") is None else round(_secs(a["end"], 0.0) - shift, 6)]
+                wb = b and [round(_secs(b.get("start"), 0.0), 6), None if b.get("end") is None else round(_secs(b["end"], 0.0), 6)]
+            except ValueError:
+                why.append(f"{kind}[{i}]: a start or end that is not in seconds or H:MM:SS")
+                continue
+            same = bool(a and b) and _fp({k: v for k, v in a.items() if k not in ("start", "end")}) == _fp({k: v for k, v in b.items() if k not in ("start", "end")})
+            # under a cut a layer is the same over the same frames only when it does not run on its own
+            # clock (a video layer's frames, a graphic that fills to the clip's end, a fade or slide
+            # that the cut starts part way through); a whole-clip overlay that does not fade is
+            if same and all(x.get("start") is None and x.get("end") is None for x in (a, b)):
+                same = not removed or (kind == "overlays" and not b.get("video") and not b.get("fade"))
+            elif same:
+                same = wa == wb and (not removed or (not b.get("video") and b.get("end") is not None and wa[0] >= 0))
+            if not same:
+                changed(f"{kind}[{i}]", [wa, wb])
+    return {"differences": diffs, "not_derivable": why, "removed": removed,
+            **{side: [list(w) for w in sorted({tuple(w) for w in spans[side]})] for side in spans}}
+
+
+def compare_plan(path: str, new: Dict[str, Any]) -> Dict[str, Any]:
+    """--compare-project OLD: the previous render (OLD's output) and the derived declaration, or a
+    refusal before the first stage (--dry-run too): an edit no span states is not checked on a guess."""
+    try:
+        old = read_json(path)
+    except (OSError, ValueError) as exc:
+        die(f"--compare-project: cannot read {path}: {exc}", kind="input")
+    if not isinstance(old, dict) or "plan_version" in old:
+        die(f"--compare-project {path}: not a render.py project", kind="input")
+    validate_project(old)
+    base = Path(path).resolve().parent
+    old = rebase_project_paths(old, base)
+    ref = str(old.get("output") or base / "final.mp4")  # the rebase made a relative output absolute
+    if not os.path.isfile(ref):
+        die(f"--compare-project: the previous render {absent_word(ref)}: {ref}; render {path} first, or name the project that wrote it",
+            kind="input")
+    meta = probe(ref)
+    if not meta.get("duration") or not (meta.get("video") or meta.get("audio")):
+        die(f"--compare-project: the previous render {ref} has no picture or sound of a length ffprobe can read", kind="input")
+    scope = derive_scope(old, new, round(float(meta.get("duration") or 0.0), 3))
+    if scope["not_derivable"]:
+        refuse("input", "project_diff_not_derivable",
+               f"--compare-project {path}: the change cannot be stated as spans: " + "; ".join(scope["not_derivable"]),
+               hint="render without --compare-project, or make the edit one a span states (a layer, a cue, a trim at either end)",
+               project=path, reference=ref, not_derivable=scope["not_derivable"], differences=scope["differences"])
+    flag = lambda spans: [f"{s:.3f}-{e:.3f}" for s, e in spans] or ["none"]
+    return {"project": os.path.abspath(path), "reference": ref, "differences": scope["differences"],
+            "expect_changed": flag(scope["picture"]) if meta.get("video") else None,
+            "expect_audio_changed": flag(scope["sound"]) if meta.get("audio") else None,
+            "expect_removed": flag(scope["removed"])[:len(scope["removed"])], "check": None, "ok": None}
+
+
+PREVIEW_LINES = 540  # --preview: the delivered frame's short side, never enlarged
+
+
+def preview_width(current: str, fit: Dict[str, Any], first: str) -> int:
+    """proxy.py's --width for --preview: the frame's short side at PREVIEW_LINES. The frame is the
+    written file's in a real run; a dry run's pending file has none, so it is the fit stage's frame
+    of the first clip's picture (frame_size), or that picture where nothing sizes it."""
+    w, h = display_size((probe(current) if os.path.isfile(current) else {}).get("video") or {})
+    if not (w and h):
+        w, h = display_size(probe(first).get("video") or {})
+        ratio = aspect_ratio(str(fit["aspect"])) if fit.get("aspect") else None
+        side = lambda k: int(fit[k]) if str(fit.get(k) or "").isdecimal() else None  # noqa: E731
+        if w and h and (ratio or side("width") or side("height")):
+            w, h = frame_size(ratio, side("width"), side("height"), w, h)  # the fit stage's own sizing rule
+    return 2 * round(w * min(1.0, PREVIEW_LINES / min(w, h)) / 2) if w and h else PREVIEW_LINES
+
+
+# ------------------------------------------------------------------ the one-pass render (#357)
+#
+# fit, captions and loudness are planned by their own tools (each stops at its encode and prints
+# that command: STAGE_ENV's recipe), against the frame the stage before declares; the export then
+# reads the source through their filters, so the picture and the sound are encoded once.
+def caption_argv(cap: Dict[str, Any], rel: Any) -> List[Any]:
+    """caption.py's arguments for a "captions" block, after its input and -o."""
+    for key, flag in (("text", "--text"), ("srt", "--srt"), ("ass", "--ass")):
+        if cap.get(key):
+            argv: List[Any] = [flag, rel(cap[key])]
+            break
+    else:
+        die("captions needs text, srt or ass")
+    for k, flag in (("font", "--font"), ("size", "--size"), ("color", "--color"), ("position", "--position"), ("margin", "--margin"), ("animate", "--animate"), ("highlight_color", "--highlight-color"), ("outline", "--outline"), ("lang", "--lang"), ("offset", "--offset"), ("max_lines", "--max-lines"), ("min_duration", "--min-duration"),
+                    ("fit_size", "--fit-size"), ("min_size", "--min-size"), ("fit_size_scope", "--fit-size-scope")):
+        if cap.get(k) is not None:
+            argv += option_args(flag, cap[k])
+    return argv + [flag for k, flag in (("karaoke", "--karaoke"), ("bold", "--bold"), ("box", "--box")) if cap.get(k)]
+
+
+def export_options(ex: Dict[str, Any], proj: Dict[str, Any], output: str, loudness_stage: bool) -> List[Any]:
+    """export.py's arguments for an "export" block, after its input."""
+    argv: List[Any] = ["--preset", ex["preset"], "-o", output]
+    if ex.get("fit"):
+        argv += option_args("--fit", ex["fit"])
+    if ex.get("crf") is not None:
+        argv += option_args("--crf", ex["crf"])
+    normalize = ex.get("normalize")
+    if normalize is None and resolve_platform(ex["preset"]) in PLATFORM_OF and not loudness_stage:
+        # eval 8: a reels project without the key rendered fully, failed the loudness check and
+        # was rendered again; a platform preset with no loudness stage of its own gets the
+        # one-export behaviour by default ("normalize": false opts out)
+        normalize = True
+        warn(f"export: --normalize on by default for the {ex['preset']} preset (set \"normalize\": false to skip)",
+             "normalize_on_by_default", preset=ex["preset"])
+    if normalize:
+        return argv + ["--normalize"]  # one export that meets the platform's loudness (export.py --normalize)
+    # export.py normalises a platform preset by default since 4.0.0 (#579): an opt-out, or a
+    # loudness stage of the project's own, has to say so or its level is overwritten
+    return argv + (["--no-normalize"] if resolve_platform(ex["preset"]) in PLATFORM_OF else [])  # an alias (youtube-shorts) too
+
+
+def fuse_blocker(proj: Dict[str, Any], args: Any, src: Optional[str], preset: str) -> Optional[str]:
+    """Why this project renders stage by stage; None when it renders in one pass."""
+    clip = (proj.get("clips") or [None])[0] if len(proj.get("clips") or []) == 1 else None
+    meta = probe(src) if src and isinstance(clip, dict) and os.path.isfile(src) else {}
+    video = meta.get("video") or {}
+    for reason, blocked in (("staged_requested", args.staged), ("cache", args.cache), ("stop_after", args.stop_after),
+                            ("preview", args.preview),  # a preview never writes the final, which the one-pass export does
+                            ("export_not_a_platform_preset", resolve_platform(preset) not in PLATFORM_OF),
+                            ("clips_cut_or_joined", not meta or any(clip.get(k) is not None for k in ("in", "out", "speed"))),
+                            *((f"{k}_stage", bool(proj.get(k))) for k in ("audiogram", "silence", "graphics", "overlays", "audio")),
+                            ("source_variable_frame_rate", video.get("variable_frame_rate_suspected")),
+                            ("source_rotated_or_anamorphic", video.get("rotation") or video.get("sample_aspect_ratio") not in (None, "1:1")),
+                            ("source_hdr", video.get("bt2020_or_hdr")),
+                            ("source_subtitle_or_data_streams", meta.get("subtitle_streams") or meta.get("data_streams")),
+                            ("source_several_audio_tracks", len(meta.get("audio_streams") or []) > 1)):
+        if blocked:
+            return reason
+    return None
+
+
+def stage_recipe(script: str, argv: List[Any], **spec: Any) -> Optional[Dict[str, Any]]:
+    """The stage's own planned encode, run as the stage would run but stopped before ffmpeg; None
+    when the stage refused or failed (the staged path then runs it and reports why)."""
+    cmd = [str(HERE / script)] + [str(a) for a in argv] + child_args() + ["--json"]
+    info("→ " + " ".join([script] + cmd[1:-1]) + " (planned for the one-pass render)")
+    proc = run_tool(cmd, env={**os.environ, STAGE_ENV: json.dumps(dict(spec, recipe=True))})
+    for is_command, line in stderr_records(proc.stderr):
+        if not is_command and line.strip():
+            info("    " + line)
+    try:
+        doc = json.loads(proc.stdout.strip() or "{}")
+    except ValueError:
+        doc = {}
+    if proc.returncode or doc.get("status") != "recipe":
+        return None
+    absorb_stage(Path(script).stem, doc)
+    return doc
+
+
+def _option(cmd: List[str], flag: str) -> Optional[str]:
+    return cmd[cmd.index(flag) + 1] if flag in cmd[:-1] else None
+
+
+def render_fused(src: str, work: Path, mid: str, fit: Dict[str, Any], fit_argv: List[Any], cap_argv: Optional[List[Any]],
+                 ld: Optional[Dict[str, Any]], export_argv: List[Any], output: str) -> "Tuple[Optional[str], Dict[str, Any]]":
+    """(None, the caption stage's report) after the one encode, or (the reason, {}) before any when
+    a stage's plan cannot be read into it."""
+    meta = probe(src)
+    chains: List[str] = []
+    planned: Optional[Dict[str, Any]] = None
+    if fit_argv:
+        doc = stage_recipe("fit.py", [src, "-o", str(work / f"fit{mid}")] + fit_argv, input=src, output=str(work / f"fit{mid}"))
+        cmd = (doc or {}).get("command") or []
+        if not doc:
+            return "fit_not_planned", {}  # fit refused or failed: the staged path runs it and says why
+        if any(f in cmd for f in ("-af", "-t", "-ss", "-filter_complex")) or cmd.count("-i") != 1:
+            return "fit_not_one_picture_chain", {}  # a retime, a trim, a fade or a graph of its own
+        if fit.get("fps") and abs(float(fit["fps"]) - float(meta["video"].get("fps") or 0)) > 1e-3:
+            return "fit_changes_frame_rate", {}
+        chain = _option(cmd, "-vf") or "null"
+        if _option(cmd, "-sws_flags"):  # the enlargement's Lanczos, on fit's own scale filters only
+            chain = re.sub(r"scale=([^,;\[]*)", lambda m: m.group(0) if "flags=" in m.group(1) else f"{m.group(0)}:flags={_option(cmd, '-sws_flags')}", chain)
+        chains.append(chain)
+        src_w, src_h = display_size(meta["video"])
+        aspect = aspect_ratio(str(fit["aspect"])) if fit.get("aspect") else None
+        w, h = (frame_size(aspect, *(int(fit[k]) if fit.get(k) else None for k in ("width", "height")), src_w, src_h)
+                if fit.get("aspect") or fit.get("width") or fit.get("height") else (src_w, src_h))
+        planned = {"width": w, "height": h, "sample_aspect_ratio": "1:1", "display_aspect": str(Fraction(w, h)).replace("/", ":"),
+                   **{key: _option(cmd, flag) for key, flag in (("pix_fmt", "-pix_fmt"), ("color_space", "-colorspace"),
+                                                                ("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"))
+                      if _option(cmd, flag)}}
+    report: Dict[str, Any] = {}
+    if cap_argv:
+        out = str(work / f"captioned{mid}")
+        doc = stage_recipe("caption.py", [src, "-o", out] + cap_argv, input=src, output=out, meta=planned)
+        cmd = (doc or {}).get("command") or []
+        if not doc:
+            return "captions_not_planned", {}
+        if "-filter_complex" in cmd or "-af" in cmd or cmd.count("-i") != 1:
+            return "captions_not_one_picture_chain", {}  # emoji overlays are inputs of their own
+        chains.append(_option(cmd, "-vf") or "null")
+        report = doc.get("caption") or {}
+    af = None
+    if ld and (meta.get("audio") or {}).get("codec"):
+        out = str(work / f"loudnorm{mid}")
+        argv = [src, "-o", out] + [a for k in ("lufs", "tp") if ld.get(k) is not None for a in option_args(f"--{k}", ld[k])]
+        af = _option((stage_recipe("loudness.py", argv, input=src, output=out) or {}).get("command") or [], "-af")
+        if not af:
+            return "loudness_not_planned", {}
+    sh("export.py", src, *export_argv, stage="export",
+       env={STAGE_ENV: json.dumps({"input": src, "output": output, "meta": planned, "vf": ",".join(chains) or None, "af": af})})
+    if ld and af and isinstance(_LAST_DOC.get("loudness"), dict) and not STATE.dry_run:
+        # loudness.py's own check, on the delivery the export measured: the stage wrote no file of its own
+        m, want = _LAST_DOC["loudness"], {k: float(default if ld.get(key) is None else ld[key]) for k, key, default in (("lufs", "lufs", -14.0), ("tp_max", "tp", -1.0))}
+        absorb_stage("loudness", {"status": "completed", "verification": [{
+            "step": "loudness", "property": "loudness", "stage": "loudness", "provenance": "user_specified", "measured_on": "delivery",
+            "ok": abs(m["lufs"] - want["lufs"]) <= LUFS_TOLERANCE and m["tp"] <= want["tp_max"] + TP_TOLERANCE_DB, "expected": want,
+            "measured": {"lufs": m["lufs"], "tp": m["tp"]}, "tolerance": {"lufs": LUFS_TOLERANCE, "tp": TP_TOLERANCE_DB}}]})
+    return None, report
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", nargs="?", help="project.json, or a plan.json written by <tool> --plan")
@@ -1600,9 +1983,8 @@ def main() -> int:
                     help="start at this stage, taking every earlier one from --cache; refuses if "
                          "one of them is not there")
     ap.add_argument("--export-timeline", metavar="FILE",
-                    help="write the project's cut as an editor timeline instead of rendering it: .fcpxml (Final Cut, "
-                         "Resolve), .edl (CMX 3600: Premiere, Resolve, Avid) or .otio (OpenTimelineIO); clips, speed, "
-                         "transitions, the music bed and chapter markers carry over, everything else is listed as not exported")
+                    help="export an editor timeline (.fcpxml, .xml, .edl or .otio) without rendering media. "
+                         "The result lists the project elements omitted by the format.")
     ap.add_argument("--audit-log", metavar="FILE",
                     help="append the audit records of this run (a refused plan, a lock taken over, ...) to FILE as JSON lines; "
                          "default for a refused plan: <plan>.audit.jsonl next to it. A record that cannot be written is a "
@@ -1611,6 +1993,15 @@ def main() -> int:
                     help="x264/x265 preset of the stages before an encoding export (default superfast: the export "
                          "re-encodes them, and its own preset sets the delivered quality); medium = the stages' own default. "
                          "Not used without an export stage, with --stop-after before it, with --fast, or for a copy export")
+    ap.add_argument("--compare-project", metavar="OLD.json",
+                    help="the project of the previous render (its output is the reference): the change the two projects "
+                         "differ by becomes check.py's --expect-changed/--expect-audio-changed/--expect-removed, checked "
+                         "after the render; an edit no span states is refused before the first stage")
+    ap.add_argument("--staged", action="store_true",
+                    help="one file per stage; else one uncut clip with only fit, captions and loudness before a platform export is encoded once (render_path)")
+    ap.add_argument("--preview", action="store_true",
+                    help="render the whole project as the final is laid out, then a small fast encode of it, the short side at "
+                         f"{PREVIEW_LINES} px to <output>_preview.mp4; the final output is not written, the check stage not run")
     ap.add_argument("--stop-after", choices=["clips", "join", "silence", "fit", "captions", "graphics", "overlays", "audio", "loudness", "export"], help="stop after this stage (for iterating)")
     tpl = ap.add_argument_group("delivery templates (one command per destination)")
     tpl.add_argument("--template", metavar="NAME", help="render INPUT with a shipped template: " + ", ".join(template_names())
@@ -1636,13 +2027,25 @@ def main() -> int:
     WORK_DIR["path"] = None
     DELIVERY["path"] = None
     STATE.audit_log = os.path.abspath(args.audit_log) if args.audit_log else None
+    for written in (args.work, args.cache, args.audit_log):  # written by this process itself (#572)
+        if written:
+            refuse_outside_roots(written, "output")
 
+    if args.compare_project and (args.stop_after or args.export_timeline or args.write_project or args.init or args.list_templates):
+        die("--compare-project checks a delivered render against the previous one: it does not combine with --stop-after, "
+            "--export-timeline, --write-project, --init or --list-templates, which deliver none")
+    for flag, value in (("--stop-after", args.stop_after), ("--export-timeline", args.export_timeline),
+                        ("--write-project", args.write_project), ("--init", args.init), ("--list-templates", args.list_templates),
+                        ("--compare-project", args.compare_project)):
+        if args.preview and value:  # a preview is small and unchecked: no full-size render for --compare-project's check
+            die(f"--preview renders the whole project small; {flag} " + ("checks a full-size delivered render, and a preview "
+                "is a small one no check runs on" if flag == "--compare-project" else "makes no such render"), kind="input")
     if args.list_templates:
         list_templates()
         return 0
     if args.init:
         guard_sidecar(args.init)
-        Path(args.init).write_text(json.dumps(TEMPLATE, indent=2) + "\n", encoding="utf-8")
+        write_sidecar(args.init, json.dumps(TEMPLATE, indent=2) + "\n")
         info(f"wrote {args.init}; edit clips/src and run: render.py {args.init}")
         # the path alone, or under --json the document every other mode prints (A102)
         emit(args.init, stages=[], check=None)
@@ -1655,7 +2058,7 @@ def main() -> int:
         # `render.py --template tiktok talk.mp4 ...`: the positional is the footage, not a project.
         args.input = args.project
         if not os.path.isfile(args.input):
-            die(f"input not found: {args.input}")
+            die(f"input {absent_word(args.input)}: {args.input}")
         names = expand_templates(args.template)
         if len(names) > 1:
             if args.write_project:
@@ -1663,7 +2066,9 @@ def main() -> int:
             # A85: a pack runs one full render per destination and handed none of these to them,
             # so --stop-after did not stop, --cache was not read and --work/--keep kept nothing
             for flag, value in (("--stop-after", args.stop_after), ("--cache", args.cache), ("--from", args.from_stage),
-                                ("--work", args.work), ("--keep", args.keep), ("--export-timeline", args.export_timeline)):
+                                ("--work", args.work), ("--keep", args.keep), ("--export-timeline", args.export_timeline),
+                                ("--compare-project", args.compare_project),
+                                ("--preview", args.preview)):
                 if value:
                     die(f"{flag} applies to one render, and --template {args.template} is a pack of {len(names)} "
                         f"({', '.join(names)}), each a full render of its own: name a single template to use {flag}")
@@ -1684,6 +2089,10 @@ def main() -> int:
         if not isinstance(proj, dict):
             die(f"{args.project}: not a project or plan object (top level is {type(proj).__name__})")
         if "plan_version" in proj:
+            if args.compare_project:
+                die("--compare-project compares two render.py projects; a plan runs one tool")
+            if args.preview:
+                die("--preview renders a project; a saved plan runs its own commands as written", kind="input")
             return execute_plan(proj, os.path.abspath(args.project))
         base = Path(args.project).resolve().parent
     validate_project(proj, timeline=bool(args.export_timeline), stop_after=args.stop_after)
@@ -1698,7 +2107,7 @@ def main() -> int:
         guard_sidecar(args.write_project, args.project, *[str(where / s) for s in srcs],
                       *project_input_files(proj, lambda p: p if os.path.isabs(str(p)) else str(where / str(p))))
         try:
-            Path(args.write_project).write_text(json.dumps(proj, indent=2) + "\n", encoding="utf-8")
+            write_sidecar(args.write_project, json.dumps(proj, indent=2) + "\n")
         except OSError as exc:
             die(f"cannot write {args.write_project}: {exc}", kind="output")
         info(f"wrote {args.write_project}; edit it and run: render.py {args.write_project}")
@@ -1716,22 +2125,29 @@ def main() -> int:
         return p if os.path.isabs(p) else str(base / p)
 
     if isinstance(proj.get("chapters"), str) and not os.path.exists(rel(proj["chapters"])):
-        die(f"chapters file not found: {rel(proj['chapters'])}")
+        die(f"chapters file {absent_word(rel(proj['chapters']))}: {rel(proj['chapters'])}")
 
     if args.export_timeline:
-        return export_timeline(proj, rel, args.export_timeline)
+        return export_timeline(proj, rel, args.export_timeline, args.project)
 
     clips = proj.get("clips") or []
     if not clips:
         die("project.clips is empty")
     output = rel(proj.get("output") or "final.mp4")
+    compared = compare_plan(args.compare_project, proj) if args.compare_project else None
+    side = [os.path.abspath(args.compare_project), compared["reference"]] if compared else []
+    if args.preview:
+        if Path(output).suffix.lower() in AUDIO_EXT:
+            die(f"--preview makes a small picture, and {output} delivers sound only", kind="input")
+        # the final is laid out at its own frame by every stage (veryfast), then made small: never the final's name
+        final, output, STATE.fast = output, str(Path(output).with_name(Path(output).stem + "_preview.mp4")), True
     # the final stage is a copy from the work dir, so run()'s own guard never sees the sources
     # (review 5): every file the project names is passed here, not only the clips, or --overwrite
     # replaced a music bed or a brand file named as the output
     if not args.stop_after or args.stop_after == "export":
         # only a run that ends in the final copy writes `output`; a --stop-after preview writes
         # its stage file inside the work directory and leaves `output` alone
-        refuse_output_is_input(output, *([os.path.abspath(args.project)] if args.project else []), *project_input_files(proj, rel))
+        refuse_output_is_input(output, *([os.path.abspath(args.project)] if args.project else []), *side, *project_input_files(proj, rel))
     if _reaches("overlays", args.stop_after):
         # #326: an overlay video is the caller's file, never an earlier stage's output, so a
         # missing one is refused here, under --dry-run too, not after every stage before it ran
@@ -1740,7 +2156,7 @@ def main() -> int:
                 layer = rel(ov["video"])
                 refuse_output_is_input(output, layer)
                 if not os.path.isfile(layer):
-                    die(f"overlays[{i}].video: file not found: {layer}", kind="input")
+                    die(f"overlays[{i}].video: file {absent_word(layer)}: {layer}", kind="input")
     # 2.0 refuses an existing output without --overwrite; the final place_output() would, but
     # only after every stage had run -- say so before the first one instead
     _check_existing_output(["ffmpeg", output])
@@ -1785,7 +2201,6 @@ def main() -> int:
             work = Path(args.work)
             work.mkdir(parents=True, exist_ok=True)
         else:
-            import tempfile
             Path(output).parent.mkdir(parents=True, exist_ok=True)
             work = Path(tempfile.mkdtemp(prefix=f"{Path(output).with_suffix('').name}_work_{os.getpid()}_",
                                          dir=str(Path(output).parent)))
@@ -1815,7 +2230,7 @@ def main() -> int:
     if (isinstance(cap_cfg, dict) and cap_cfg.get("text") and _reaches("captions", args.stop_after)
             and (not args.stop_after or args.stop_after == "export")):
         caption_srt = os.path.splitext(output)[0] + ".srt"
-        guard_sidecar(caption_srt, *([os.path.abspath(args.project)] if args.project else []), *project_input_files(proj, rel),
+        guard_sidecar(caption_srt, *([os.path.abspath(args.project)] if args.project else []), *side, *project_input_files(proj, rel),
                       siblings=(output,))
     frame = dict(proj.get("frame") or {})
     trans = proj.get("transition") or {}
@@ -1831,13 +2246,18 @@ def main() -> int:
     # "no encoding export", never a traceback before that refusal
     ex_preset = str(ex_cfg.get("preset") or "") if isinstance(ex_cfg, dict) else ""
     if (ex_preset and "copy" not in PRESETS.get(ex_preset, {}).get("video", [])
-            and args.stop_after in (None, "export") and args.intermediate_preset != "medium" and not STATE.fast):
+            and args.stop_after in (None, "export") and args.intermediate_preset != "medium" and not STATE.fast
+            and "preset" not in STATE.encode_policy):  # a house preset ($FFMPEG_SKILL_ENCODE) is every stage's (#576)
         INTERMEDIATE["preset"] = args.intermediate_preset
     stages_done: List[str] = []
     captioned_srt: Optional[Dict[str, Any]] = None
     # what the caption stage reported (wrapped/split counts and the fit-size keys), so a caller
     # reading render.py's JSON can see whether the type was shrunk to fit or a cue was split.
     caption_report: Optional[Dict[str, Any]] = None
+    stage_pictures: Dict[str, Any] = {}
+    # each clip's decisions as data (#581): its speed stage's factor, and the window the fit stage frames it with
+    plan_clips: List[Dict[str, Any]] = []
+    picture_fields: Dict[str, Any] = {"clips": plan_clips}
 
     CACHE.clear()
     CACHE.update(_fresh_cache())
@@ -1846,10 +2266,13 @@ def main() -> int:
     if args.cache:
         cdir = Path(args.cache)
         try:
-            cdir.mkdir(parents=True, exist_ok=True)
-            probe_file = cdir / ".writable"
-            probe_file.write_text("", encoding="utf-8")
-            probe_file.unlink()
+            if STATE.dry_run:
+                if (cdir.exists() or cdir.is_symlink()) and not cdir.is_dir():
+                    raise NotADirectoryError(cdir)
+            else:
+                cdir.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(prefix=".ffskill-cache-", dir=cdir):
+                    pass
         except OSError as exc:
             die(f"--cache {args.cache}: not a writable directory ({exc})", kind="output")
         CACHE["dir"] = str(cdir)
@@ -1875,8 +2298,8 @@ def main() -> int:
     problems: List[Dict[str, Any]] = []
     for i, c in enumerate(clips):
         src = rel(c["src"])
-        if not os.path.exists(src):  # under --dry-run too: a plan for a missing file is no plan
-            problems.append({"index": i, "path": src, "reason": "missing"})
+        if path_denied(src) or not os.path.exists(src):  # under --dry-run too: a plan for a missing file is no plan
+            problems.append({"index": i, "path": src, "reason": "permission denied" if path_denied(src) else "missing"})
         elif os.path.isdir(src):
             problems.append({"index": i, "path": src, "reason": "a directory, not a file"})
         elif os.path.getsize(src) == 0:
@@ -1902,6 +2325,7 @@ def main() -> int:
         src = rel(c["src"])
         needs_cut = c.get("in") is not None or c.get("out") is not None
         part = str(work / f"clip{i:02d}{mid}")
+        plan_clips.append({"clip": i, "src": src, "speed_factor": 1.0, "crop": None, "placed": None})
         if needs_cut:
             argv: List[Any] = [src, "-o", part, "--accurate"]
             if c.get("in") is not None:
@@ -1930,14 +2354,17 @@ def main() -> int:
                                              "run's result"})
         else:
             part = src
-        if c.get("speed"):
+        if c.get("speed") is not None:
             spd = float(c["speed"])
-            if not (spd > 0) or spd != spd or spd == float("inf"):
+            if not (0 <= spd < float("inf")):
                 die(f"clip {i}: speed must be a positive number, got {c['speed']!r}")
-            if abs(spd - 1.0) > 1e-6:  # speed 1.0 used to cost a full re-encode for nothing
+            if spd and abs(spd - 1.0) > 1e-6:  # speed 0 means no speed change; 1.0 used to cost a full re-encode for nothing
                 dur = (probe(part).get("duration") or 0.0) if not STATE.dry_run else planned_clip_length(c, src, i)
                 fitted = str(work / f"clip{i:02d}_speed{mid}")
-                sh("fit.py", part, "--duration", f"{dur / spd:.3f}", "-o", fitted, stage="clips")
+                sh("fit.py", part, "--duration", f"{dur / spd:.3f}", "--method", "speed", "-o", fitted, stage="clips")
+                # the stage's own factor; a dry run's pending cut has none, and the planned length is what it is built from
+                plan_clips[-1]["speed_factor"] = ((_LAST_DOC.get("timing") or {}).get("speed_factor")
+                                                  or round(dur / float(f"{dur / spd:.3f}"), 6))
                 part = fitted
         parts.append(part)
     stages_done.append("clips")
@@ -1970,23 +2397,41 @@ def main() -> int:
         stages_done.append("audiogram")
 
     if args.stop_after == "clips":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- join
+    join_crop_size = None
     if len(parts) > 1:
         current = str(work / f"joined{mid}")
-        argv = list(parts) + ["-o", current, "--transition", trans.get("type", "fade"), "--duration", str(trans.get("duration", 0.5))]
+        # the project's transition is fade unless it says otherwise; join.py's own default is none (#681)
+        t_type = str(trans.get("type", "fade"))
+        argv = list(parts) + ["-o", current, "--transition", t_type] + (["--duration", str(trans.get("duration", 0.5))] if t_type != "none" else [])
+        own_fit = proj.get("fit") if isinstance(proj.get("fit"), dict) else {}
+        geometry = {**frame, **{k: v for k, v in own_fit.items() if v is not None}}
         jw, jh = frame.get("width"), frame.get("height")
-        if bool(jw) != bool(jh):
+        if geometry.get("fit") == "crop":
+            # Crop each source into the delivery frame before it can acquire bars in the join.
+            # Size it from the same source and effective frame as the exported timeline.
+            aspect = geometry.get("aspect")
+            ratio = aspect_ratio(str(aspect)) if aspect else None
+            width, height = geometry.get("width"), geometry.get("height")
+            if (not aspect or ratio is not None) and all(
+                    side is None or (str(side).isdecimal() and int(side) > 0) for side in (width, height)):
+                fw, fh = display_size(probe(rel(clips[0]["src"])).get("video") or {})
+                if fw and fh:
+                    size = frame_size(ratio, int(width) if width else None, int(height) if height else None, fw, fh)
+                    if min(size) > 0:
+                        join_crop_size = jw, jh = size
+                        argv += ["--fit", "crop"]
+        if join_crop_size is None and bool(jw) != bool(jh):
             # the fit object's own value for that side wins (#526), so the join is sized from it:
             # frame {width 100} with fit {width 200} joined at 100x76 and was then fitted to
             # 200x152 (from the rounded canvas) against a 200x150 sequence (from the clip)
-            own = (proj.get("fit") or {}) if isinstance(proj.get("fit"), dict) else {}
-            if jw and own.get("width") is not None and own.get("height") is None:
-                jw = own["width"]
-            elif jh and own.get("height") is not None and own.get("width") is None:
-                jh = own["height"]
+            if jw and own_fit.get("width") is not None and own_fit.get("height") is None:
+                jw = own_fit["width"]
+            elif jh and own_fit.get("height") is not None and own_fit.get("width") is None:
+                jh = own_fit["height"]
         side = jw or jh
         if bool(jw) != bool(jh) and str(side).isdigit():
             # one side: the other follows the first clip's displayed aspect, rounded to even as
@@ -2004,14 +2449,13 @@ def main() -> int:
         # frame's and conformed again by fit.py, each clip was rounded twice: two 0.7 s clips
         # under frame 25 fps with fit 24 fps rendered 35 frames against a 34-frame sequence,
         # which rounds each clip once, at the delivered rate
-        own_fit = proj.get("fit") if isinstance(proj.get("fit"), dict) else {}
         join_fps = own_fit.get("fps") or frame.get("fps")
         if join_fps:
             argv += option_args("--fps", join_fps)
         sh("join.py", *argv, stage="join")
         stages_done.append("join")
     if args.stop_after == "join":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- silence
@@ -2027,7 +2471,7 @@ def main() -> int:
         current = nxt
         stages_done.append("silence")
     if args.stop_after == "silence":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- fit (duration and/or frame)
@@ -2053,40 +2497,62 @@ def main() -> int:
                 fit.setdefault(key, frame[key])
     if frame.get("fps") and len(parts) == 1:  # several clips: join.py has conformed them to it
         fit.setdefault("fps", frame["fps"])
-    if fit:
+    if join_crop_size is not None:
+        # Reuse the rounded canvas instead of deriving its second side from the joined file.
+        fit["width"], fit["height"] = join_crop_size
+    fit_argv = [a for k, flag in (("duration", "--duration"), ("method", "--method"), ("aspect", "--aspect"), ("fit", "--fit"), ("width", "--width"), ("height", "--height"), ("fps", "--fps"), ("smooth", "--smooth"))
+                if fit.get(k) is not None for a in option_args(flag, fit[k])]
+    cap, ld, ex = proj.get("captions"), proj.get("loudness"), proj.get("export")
+    # a "captions" that is not an object is refused where the run reads it (a --stop-after before it does not)
+    cap_argv = caption_argv(cap, rel) + brand_args + platform_args if isinstance(cap, dict) and cap else None
+    # #357: one encode where every stage's plan reads into it; `render_path` says which path ran, and why
+    render_path = {"render_path": "staged", "render_path_reason": "no_encoding_export"}
+    if ex_preset and "copy" not in PRESETS.get(resolve_platform(ex_preset), {}).get("video", ["copy"]):
+        render_path["render_path_reason"] = fuse_blocker(proj, args, rel(clips[0]["src"]) if isinstance(clips[0], dict) else None, ex_preset)
+    if render_path["render_path_reason"] is None:
+        if ld and not _has_sound(current, proj, rel):
+            record_skip("the loudness stage is not run: the video has no audio", "loudness_no_audio", stage="loudness")
+            ld = None
+        why, fused_caption = render_fused(current, work, mid, fit, fit_argv, cap_argv, ld, export_options(ex, proj, output, bool(ld)), output)
+        render_path.update(render_path="fused" if why is None else "staged", render_path_reason=why)
+    fused = render_path["render_path"] == "fused"
+    info(f"render path: {render_path['render_path']}" + (f" ({render_path['render_path_reason']})" if not fused else ""))
+    if fused:
+        stages_done += [st for st, on in (("fit", fit), ("captions", cap), ("loudness", ld), ("export", True)) if on]
+        caption_report = fused_caption or None
+        if cap and cap.get("text"):
+            captioned_srt = {"srt": str(work / "captioned.srt"), "video": str(work / f"captioned{mid}"), "cached": False}
+        if isinstance(_LAST_DOC.get("picture"), dict):
+            stage_pictures["export"] = _LAST_DOC["picture"]
+            picture_fields.update(picture=stage_pictures["export"], stage_pictures=stage_pictures)
+    if fit and not fused:
         nxt = str(work / f"fit{mid}")
-        argv = [current, "-o", nxt]
-        for k, flag in (("duration", "--duration"), ("method", "--method"), ("aspect", "--aspect"), ("fit", "--fit"), ("width", "--width"), ("height", "--height"), ("fps", "--fps"), ("smooth", "--smooth")):
-            if fit.get(k) is not None:
-                argv += option_args(flag, fit[k])
-        sh("fit.py", *argv, stage="fit")
+        sh("fit.py", current, "-o", nxt, *fit_argv, stage="fit")
+        framed = dict(_LAST_DOC)
+        shape = [a for k, flag in (("aspect", "--aspect"), ("fit", "--fit"), ("width", "--width"), ("height", "--height"))
+                 if fit.get(k) is not None for a in option_args(flag, fit[k])]
+        if STATE.dry_run and len(clips) == 1 and not ag and shape and not os.path.exists(current):
+            # the fit stage's input is a cut not written yet; the cut and the speed stage keep the
+            # clip's picture, so fit.py's own dry run of that picture states the same window
+            proc = run_tool([str(HERE / "fit.py"), rel(clips[0]["src"]), *shape, "-o", nxt, "--overwrite", *child_args(), "--json"])
+            framed = json.loads(proc.stdout or "{}") if proc.returncode == 0 else framed
+        if len(clips) == 1 and not ag:  # several clips are framed by join.py, whose window is not stated
+            plan_clips[0].update(crop=framed.get("crop"), placed=framed.get("placed"))
+        if _LAST_DOC.get("timing"):
+            picture_fields["timing"] = _LAST_DOC["timing"]
+        if isinstance(_LAST_DOC.get("picture"), dict):
+            stage_pictures["fit"] = _LAST_DOC["picture"]
+            picture_fields.update(picture=stage_pictures["fit"], stage_pictures=stage_pictures)
         current = nxt
         stages_done.append("fit")
     if args.stop_after == "fit":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- captions
-    cap = proj.get("captions")
-    if cap:
+    if cap and not fused:
         nxt = str(work / f"captioned{mid}")
-        argv = [current, "-o", nxt]
-        if cap.get("text"):
-            argv += ["--text", rel(cap["text"])]
-        elif cap.get("srt"):
-            argv += ["--srt", rel(cap["srt"])]
-        elif cap.get("ass"):
-            argv += ["--ass", rel(cap["ass"])]
-        else:
-            die("captions needs text, srt or ass")
-        for k, flag in (("font", "--font"), ("size", "--size"), ("color", "--color"), ("position", "--position"), ("margin", "--margin"), ("animate", "--animate"), ("highlight_color", "--highlight-color"), ("outline", "--outline"), ("lang", "--lang"), ("offset", "--offset"), ("max_lines", "--max-lines"), ("min_duration", "--min-duration"),
-                        ("fit_size", "--fit-size"), ("min_size", "--min-size"), ("fit_size_scope", "--fit-size-scope")):
-            if cap.get(k) is not None:
-                argv += option_args(flag, cap[k])
-        for k, flag in (("karaoke", "--karaoke"), ("bold", "--bold"), ("box", "--box")):
-            if cap.get(k):
-                argv.append(flag)
-        sh("caption.py", *(argv + brand_args + platform_args), stage="captions")
+        sh("caption.py", current, "-o", nxt, *cap_argv, stage="captions")
         # the SRT caption.py generated from the cue file, beside its intermediate (#510); a cache hit
         # places the video only, so there is none then
         captioned_srt = {"srt": os.path.splitext(nxt)[0] + ".srt", "video": nxt, "cached": bool(_LAST_DOC.get("cached"))}
@@ -2095,7 +2561,7 @@ def main() -> int:
         current = nxt
         stages_done.append("captions")
     if args.stop_after == "captions":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- graphics
@@ -2114,7 +2580,7 @@ def main() -> int:
         if "graphics" not in stages_done:
             stages_done.append("graphics")
     if args.stop_after == "graphics":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- overlays
@@ -2146,7 +2612,7 @@ def main() -> int:
         if "overlays" not in stages_done:
             stages_done.append("overlays")
     if args.stop_after == "overlays":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- audio
@@ -2183,17 +2649,16 @@ def main() -> int:
         current = nxt
         stages_done.append("audio")
     if args.stop_after == "audio":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- loudness
-    ld = proj.get("loudness")
-    if ld and not _has_sound(current, proj, rel):
+    if ld and not fused and not _has_sound(current, proj, rel):
         # a template's loudness stage on a silent source (screen recording, timelapse, drone) used
         # to fail the render after the picture stages had run, while the dry run said it would work
         record_skip("the loudness stage is not run: the video has no audio", "loudness_no_audio", stage="loudness")
         ld = None
-    if ld:
+    if ld and not fused:
         nxt = str(work / f"loudnorm{mid}")
         argv = [current, "-o", nxt]
         if ld.get("lufs") is not None:
@@ -2204,36 +2669,49 @@ def main() -> int:
         current = nxt
         stages_done.append("loudness")
     if args.stop_after == "loudness":
-        emit(current, stages=stages_done, intermediate_preset=_intermediate_used())
+        emit(current, stages=stages_done, intermediate_preset=_intermediate_used(), **picture_fields)
         return 0
 
     # ---- export
-    ex = proj.get("export")
-    if ex and ex.get("preset"):
-        argv = [current, "--preset", ex["preset"], "-o", output]
-        if ex.get("fit"):
-            argv += option_args("--fit", ex["fit"])
-        if ex.get("crf") is not None:
-            argv += option_args("--crf", ex["crf"])
-        normalize = ex.get("normalize")
-        if normalize is None and ex["preset"] in PLATFORM_OF and not proj.get("loudness"):
-            # eval 8: a reels project without the key rendered fully, failed the loudness check and
-            # was rendered again; a platform preset with no loudness stage of its own gets the
-            # one-export behaviour by default ("normalize": false opts out)
-            normalize = True
-            warn(f"export: --normalize on by default for the {ex['preset']} preset (set \"normalize\": false to skip)",
-                 "normalize_on_by_default", preset=ex["preset"])
-        if normalize:
-            argv += ["--normalize"]  # one export that meets the platform's loudness (export.py --normalize)
-        sh("export.py", *argv, stage="export")
+    if fused:
+        pass
+    elif ex and ex.get("preset"):
+        exported = str(work / ("exported" + Path(final).suffix)) if args.preview else output
+        sh("export.py", current, *export_options(ex, proj, exported, bool(proj.get("loudness"))), stage="export")
+        preset = PRESETS.get(ex["preset"]) or PRESETS[resolve_platform(ex["preset"])]
+        if preset["w"]:
+            # An older cached export (or a width-only preset) can resize without a report.
+            # Keep the fit-stage report, but never claim it measures that delivery.
+            picture_fields.pop("picture", None)
+            if isinstance(_LAST_DOC.get("picture"), dict):
+                stage_pictures["export"] = _LAST_DOC["picture"]
+                picture_fields.update(picture=stage_pictures["export"], stage_pictures=stage_pictures)
         stages_done.append("export")
-    else:
+        current = exported
+    elif not args.preview:
         if stages_done != ["clips"]:
             refuse_unwritten_output(output)  # a stage's file, not the WMA source itself (#517)
+        # A container match alone lets an MPEG-4 picture be delivered under a .m4a name.
+        # In a dry run only an original input is evidence of what the copy will contain.
+        out_ext = Path(output).suffix.lower()
+        is_original = c_only is not None and current == rel(c_only["src"])
+        if out_ext in AUDIO_MEDIA_EXT and (is_original or not STATE.dry_run):
+            video = probe(current).get("video")
+            if video:
+                refuse("input", "output_extension_audio_only",
+                       f"output {output!r}: {out_ext} holds sound only, and this render would copy "
+                       f"the picture ({video.get('codec')}) from {current}",
+                       hint="name a video file of the source's container, or extract the sound with cut.py or audio.py",
+                       output=output, extension=out_ext, encoders=[])
         refuse_copied_container(Path(current).suffix.lower(), output)  # what the copy really is (A84)
         if not STATE.dry_run:
             place_output(current, output)
         info(("[dry-run] would copy" if STATE.dry_run else "copied") + f" final stage to {output}")
+    if args.preview:
+        # the delivery as laid out, made small: proxy.py, the shared small fast encode (veryfast, quality 30)
+        sh("proxy.py", current, "--width", str(preview_width(current, fit, rel(clips[0]["src"]))), "-o", output)
+        picture_fields.pop("picture", None)  # the frame the stages sized, not this file's
+        stages_done.append("preview")
     current = output
     if not STATE.dry_run:
         mark_delivered(output)  # the chapters and check stages run on it: a stop from here keeps it, and says so (#415)
@@ -2244,7 +2722,7 @@ def main() -> int:
         if not args.keep and not args.work:
             shutil.rmtree(work, ignore_errors=True)
         emit(output, stages=stages_done, check=None, cache=cache_report(args.cache),
-             intermediate_preset=_intermediate_used(), caption_srt=caption_srt)
+             intermediate_preset=_intermediate_used(), caption_srt=caption_srt, **render_path, **picture_fields)
         return 0
 
     # ---- chapters (metadata.py on the delivered file: streams copied, markers written)
@@ -2258,7 +2736,6 @@ def main() -> int:
             # still reads the list, from a temporary directory removed at exit
             if STATE.dry_run:
                 import atexit
-                import tempfile
                 tmp_dir = tempfile.mkdtemp(prefix="ffskill_render_chapters_")
                 atexit.register(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
                 chapter_file = os.path.join(tmp_dir, "chapters.txt")
@@ -2283,7 +2760,9 @@ def main() -> int:
     # {"content": true} stage without a platform used to be skipped without a word)
     wants_check = bool(ck) and (bool(ck.get("platform")) or ck.get("content") is True)
     check_label = ck.get("platform") if ck and ck.get("platform") else "content"
-    if wants_check and STATE.dry_run:
+    if wants_check and args.preview:
+        record_skip("the check stage is not run: a preview is not the delivery", "check_preview", platform=ck.get("platform"))
+    elif wants_check and STATE.dry_run:
         record_skip("[dry-run] the check stage is not run: a dry run writes no output to check",
                     "check_dry_run", platform=ck.get("platform"), content=ck.get("content") is True)
     elif wants_check:
@@ -2311,6 +2790,25 @@ def main() -> int:
     elif "check" in proj:
         record_skip('the check stage names neither "platform" nor "content": true, so nothing was checked',
                     "check_nothing_to_check", keys=sorted(ck or {}))
+    check_failed = bool(exit_code)
+    scope_rows: List[Dict[str, Any]] = []
+    if compared and STATE.dry_run:
+        record_skip("[dry-run] the --compare-project check is not run: a dry run writes no output to compare",
+                    "check_dry_run", compare_project=compared["project"])
+    elif compared:
+        argv = ["--compare", compared["reference"], "--no-loudness"] + [
+            f"{flag}={v}" for flag, key in (("--expect-changed", "expect_changed"), ("--expect-audio-changed", "expect_audio_changed"),
+                                            ("--expect-removed", "expect_removed")) for v in compared[key] or []]
+        compared["check"] = run_check(output, None, False, argv)
+        err = compared["check"].get("error")
+        if isinstance(err, dict) and err.get("kind") in ("timeout", "interrupted"):  # stopped, not failed, as the check stage
+            die(f"check.py --compare failed: {err.get('message')} ({kept_clause()})", code=int(err.get("exit_code") or 1),
+                kind=err["kind"], stage="check.py", output=output, stages=stages_done)
+        # graded by its own two rows: the format rows of a check with no platform are not this question
+        scope_rows = [r for r in compared["check"].get("checks") or [] if r.get("check") in ("change_scope", "audio_change_scope")]
+        compared["ok"] = bool(scope_rows) and all(r.get("status") != "FAIL" for r in scope_rows)
+        info(f"compare-project: {'OK' if compared['ok'] else 'FAIL'} against {compared['reference']}")
+        exit_code = exit_code or int(not compared["ok"])
 
     if not args.keep and not args.work:
         # Also clean up on --dry-run: a dry run still creates this directory (and some steps,
@@ -2324,10 +2822,14 @@ def main() -> int:
         # spec (or the check itself could not run): a failed delivery, reported as one.
         failed_rows = [r["check"] for r in (check_result or {}).get("checks", []) if r.get("status") == "FAIL"]
         unrun = check_not_run(check_result)
-        die(f"rendered {output} but the {check_label} check "
-            + (f"could not run, so nothing was checked: {unrun}" if unrun else "failed" + (f": {', '.join(failed_rows)}" if failed_rows else "")),
+        why = [f"the {check_label} check " + (f"could not run, so nothing was checked: {unrun}" if unrun else "failed"
+                                               + (f": {', '.join(failed_rows)}" if failed_rows else ""))] if check_failed else []
+        if compared and not compared["ok"]:
+            why.append(f"the check against {compared['reference']} failed: " + ("; ".join(f"{r['check']}: {r['value']}" for r in scope_rows if r.get("status") == "FAIL")
+                                                                                  or "check.py graded no change_scope row"))
+        die(f"rendered {output} but " + " and ".join(why),
             kind="verification", output=output, dry_run=STATE.dry_run, stages=stages_done, check=check_result,
-            probe=probe(output, role="output"))
+            compare_project=compared, probe=probe(output, role="output"), **render_path)
     info(f"rendered {output} via {' → '.join(stages_done)}")
     # One entry per snapped clip, `clip` naming which. A single-clip project keeps the shape a
     # caller reads today by also carrying the first entry's keys at the top level.
@@ -2335,9 +2837,11 @@ def main() -> int:
     if snap_reports:
         snap_report = dict(snap_reports[0])
         snap_report["clips"] = snap_reports
-    emit(output, stages=stages_done, check=check_result, snap=snap_report, cache=cache_report(args.cache),
+    emit(output, stages=stages_done, check=check_result, snap=snap_report, cache=cache_report(args.cache), preview=args.preview or None,
          caption=caption_report, intermediate_preset=_intermediate_used(), caption_srt=caption_srt,
-         verification=[{"step": "check", "ok": True, "platform": ck.get("platform")}] if check_result else [])
+         verification=([{"step": "check", "ok": True, "platform": ck.get("platform")}] if check_result else [])
+         + ([{"step": "compare_project", "ok": True}] if compared and compared["ok"] else []),
+         compare_project=compared, **render_path, **picture_fields)
     return 0
 
 

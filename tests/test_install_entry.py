@@ -20,12 +20,10 @@ for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks"), str(_ROOT / "tests"))
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import winutil  # noqa: E402
-from winfakes import Runs  # noqa: E402
 
 CMD = (_ROOT / "install.cmd").read_text(encoding="utf-8") if (_ROOT / "install.cmd").exists() else ""
 PS1 = (_ROOT / "install.ps1").read_text(encoding="utf-8")
-M = json.loads((_ROOT / "installer" / "manifest.json").read_text(encoding="utf-8"))
+M = json.loads((_ROOT / "installer" / "tools.lock.json").read_text(encoding="utf-8"))
 
 
 def test_install_cmd_runs_the_ps1_with_bypass_and_forwards_every_argument():
@@ -57,12 +55,12 @@ def test_ps1_has_the_switches_forwards_them_and_exits_with_the_pythons_code():
     assert PS1.rstrip().splitlines()[-1] == "exit $LASTEXITCODE"
 
 
-def test_ps1_installs_python_only_from_the_manifest_pin_verified_twice():
-    assert r"installer\manifest.json" in PS1 and "user_space.windows.python" in PS1
-    for field in ("url", "version", "arch.x64", "sha256.x64", "signer"):
+def test_ps1_installs_python_only_from_the_lock_file_verified_twice():
+    assert r"installer\tools.lock.json" in PS1 and ").tools.python" in PS1
+    for field in ("url", "version", "files.'windows-x64'", "sha256.'windows-x64'", "signer"):
         assert f"$Pin.{field}" in PS1, field
-    py = M["user_space"]["windows"]["python"]
-    assert py["url"] and py["version"] and py["arch"]["x64"] and py["sha256"]["x64"] and py["signer"]
+    py = M["tools"]["python"]
+    assert py["url"] and py["version"] and py["files"]["windows-x64"] and py["sha256"]["windows-x64"] and py["signer"]
     assert "Get-FileHash" in PS1 and "Get-AuthenticodeSignature" in PS1 and "'Valid'" in PS1
     assert "GetNameInfo('SimpleName', $false) -ne $Pin.signer" in PS1  # exact certificate name, not a substring
 
@@ -131,7 +129,7 @@ def test_ps1_takes_every_path_literally_so_brackets_in_a_folder_name_work():
 def test_ps1_checks_it_is_the_workbench_before_unblocking_and_drops_the_policy_preference():
     """A5v2-08: no Unblock-File pass over a folder that is not the repository, and the Bypass that install.cmd
     asked for is not exported to every child process the installer starts."""
-    check = PS1.index("Test-Path -LiteralPath (Join-Path $Repo 'installer\\manifest.json')")
+    check = PS1.index("Test-Path -LiteralPath (Join-Path $Repo 'installer\\tools.lock.json')")
     assert check < PS1.index("Unblock-File -") and "Stop-Install" in PS1[check:check + 200]
     assert PS1.index("SetEnvironmentVariable('PSExecutionPolicyPreference', $null, 'Process')") < PS1.index("& $Py.Exe")
 
@@ -141,6 +139,8 @@ def test_ps1_derives_the_tools_dir_from_the_profile_in_a_sandbox_and_warns_outsi
     dir outside the profile is called out."""
     line = next(ln for ln in PS1.splitlines() if ln.startswith("$Tools ="))
     assert "AGENTIC_MERCY_SANDBOX" in line and "$env:USERPROFILE" in line
+    import winpath
+    assert rf"$env:AGENTIC_MERCY_TOOLS_DIR.TrimEnd('\') + '\{winpath.OWN_FOLDER}'" in line  # the same folder as in winpath.named_dir
     assert "AGENTIC_MERCY_TOOLS_DIR is outside" in PS1
 
 
@@ -162,31 +162,3 @@ def test_ps1_parses_without_errors():
 
 # --- pick_python: the choice install.ps1 makes in PowerShell, rehearsed here ------------------- #
 STUB = "X:\\Users\\a\\AppData\\Local\\Microsoft\\WindowsApps\\python3.exe"
-
-
-def test_pick_python_rejects_the_store_stub_even_when_it_would_run():
-    runs = Runs(out={"python3": "3.14", "python": "3.14"})
-    which = {"python": STUB, "python3": STUB}.get
-    assert winutil.pick_python(which, runs) is None
-    assert runs.calls == []  # the stub is never executed
-
-
-def test_pick_python_accepts_the_py_launcher_first():
-    runs = Runs(out={"py": "3.14"})
-    assert winutil.pick_python({"py": "/w/py.exe", "python": "/p/python.exe"}.get, runs) == ["/w/py.exe", "-3"]
-    assert runs.calls[0][:2] == ["/w/py.exe", "-3"]
-
-
-def test_pick_python_rejects_below_3_10_and_falls_through_to_the_next_candidate():
-    runs = Runs(out={"py": "3.9", "python": "3.11"})
-    got = winutil.pick_python({"py": "/w/py.exe", "python": "/p/python.exe"}.get, runs)
-    assert got == ["/p/python.exe"]
-    assert winutil.pick_python({"py": "/w/py.exe"}.get, Runs(out={"py": "3.9"})) is None
-
-
-def test_pick_python_falls_back_to_the_tools_dir_python(tmp_path):
-    exe = tmp_path / "python" / "python.exe"
-    exe.parent.mkdir()
-    exe.write_bytes(b"x")
-    assert winutil.pick_python(lambda n: None, Runs(out={"python": "3.14"}), tools=tmp_path) == [str(exe)]
-    assert winutil.pick_python(lambda n: None, Runs(rc={"python": 1}), tools=tmp_path) is None

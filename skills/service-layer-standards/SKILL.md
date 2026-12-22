@@ -1,40 +1,6 @@
 ---
 name: service-layer-standards
-description: 'Service-layer rules for backend business logic: boundaries between routes, controllers, services, and persistence; where validation and transactions live.'
-when_to_use: Use when adding or changing code under service/ or services/, or deciding where business logic lives.
-paths:
-- '**/service/**'
-- '**/services/**'
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - general
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 1028
-  triggers:
-    keywords:
-    - service layer
-    - thin controller
-    - controllers thin
-    - business logic
-    - move logic into a service
-    - controller and service
-    - service boundary
-    - transaction
-    - persistence layer
-    paths:
-    - /models/
-    - controller
-    - internal/
-    - internal/models/
-    - server/
-    - service
-    intents:
-    - general
+description: "The owner's service layer rules: what belongs in a route, controller, service and model, where validation and transactions live, how service files are split. Use when adding or changing business logic on a server, or when deciding which layer owns it."
 ---
 # Service Layer Standards
 

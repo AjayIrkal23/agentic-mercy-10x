@@ -7,24 +7,29 @@ with a short diagnostic that never echoes the file's content:
 
 - symlinked files, files over 64 KB and git-TRACKED files are refused (only the user's own untracked
   rules count); when git cannot say what is tracked, no rule loads; at most 100 files are read;
-- patterns are capped at 400 chars and screened for backreferences, lookbehind, nested quantifiers,
-  quantified alternation and `.*x.*` (Python's `re` has no timeout: this screen, the pattern cap, the
-  64 KB field cap and the 1 s deadline checked between rules are the whole defence);
+- patterns are capped at 400 chars and screened for backreferences, lookbehind, `.*x.*`, and an open repetition or
+  a choice inside a repetition, at any depth. What still takes longer than a second is ended by a timer (the main
+  thread on Linux and macOS; on Windows the screen, the pattern cap and the 64 KB field cap are the whole defence);
 - parsed rules are cached per (path, mtime_ns, size) in state/hookify-cache/<repo>.json.
 
 Stdlib only; never raises out of `load_rules` / `evaluate`.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
-import shutil
+import signal
 import stat
-import subprocess
+import threading
 import time
 from pathlib import Path
 
+try:
+    from re import _parser
+except ImportError:  # Python before 3.11
+    import sre_parse as _parser
 try:
     from lib import platform as plat
 except Exception:  # noqa: BLE001
@@ -48,11 +53,26 @@ _KNOWN_FIELDS = frozenset(f for fs in FIELDS.values() for f in fs) | {"tool_name
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")
 _KV = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?:[ \t]+(.*))?$")
 
-_UNSAFE = (re.compile(r"\\[1-9]"), re.compile(r"\(\?<[=!]"),                      # backrefs, lookbehind
-           re.compile(r"\((?:[^()\\]|\\.)*(?:[*+]|\{\d+,?\d*\})(?:[^()\\]|\\.)*\)\s*(?:[*+]|\{\d+,?\d*\})"),  # (a+)+
-           re.compile(r"\((?:[^()\\]|\\.)*\|(?:[^()\\]|\\.)*\)\s*(?:[*+]|\{\d+,?\d*\})"),                      # (a|b)+
-           re.compile(r"(?:\.\*|\.\+)[^|)]{0,32}(?:\.\*|\.\+)"))                                                # .*x.*
+_UNSAFE = (re.compile(r"\\[1-9]"), re.compile(r"\(\?<[=!]"),        # backrefs, lookbehind
+           re.compile(r"(?:\.\*|\.\+)[^|)]{0,32}(?:\.\*|\.\+)"))  # .*x.*
 _RX: dict = {}  # compiled patterns, per process only
+
+
+def _runs_away(parsed, inside: bool = False) -> bool:
+    """`((a+)b?)+`: a repetition of open length, or a choice, inside another repetition. The time doubles with every character."""
+    for op, arg in parsed:
+        name = str(op)
+        if name.endswith("_REPEAT"):
+            low, high, body = arg
+            if inside and high > 1 and low != high or _runs_away(body, inside or high > 1):
+                return True
+        elif name == "BRANCH":
+            if inside or any(_runs_away(way) for way in arg[1]):
+                return True
+        elif name in ("SUBPATTERN", "ASSERT", "ASSERT_NOT", "ATOMIC_GROUP"):
+            if _runs_away(arg if name == "ATOMIC_GROUP" else arg[-1], inside):
+                return True
+    return False
 
 
 def is_safe_regex(p) -> bool:
@@ -60,9 +80,32 @@ def is_safe_regex(p) -> bool:
         return False
     try:
         re.compile(p, re.IGNORECASE)
-    except re.error:
+        return not _runs_away(_parser.parse(p))
+    except (re.error, RecursionError, OverflowError):
         return False
-    return True
+
+
+class _TooLong(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _within(seconds: float):
+    """Raises _TooLong when the time is up, also in the middle of one search: the engine looks for signals while it works."""
+    if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(*_):
+        raise _TooLong
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, max(seconds, 0.001))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGALRM, signal.SIG_IGN)
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)  # the next link runs in this process too
 
 
 def _rx(p: str):
@@ -230,18 +273,9 @@ def candidates(root) -> list:
 
 
 def _tracked_paths(root):
-    git = shutil.which("git")
-    if not git:
-        return None
-    kw = plat.no_window_kwargs() if plat is not None else {}
-    try:
-        out = subprocess.run([git, "-C", str(root), "ls-files", "-z", "--", ".claude/"],
-                             capture_output=True, timeout=2, **kw)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0:
-        return None
-    return {p.replace("\\", "/") for p in out.stdout.decode("utf-8", "replace").split("\0") if p}
+    from lib import safe_git
+    out = safe_git.run(root, "ls-files", "-z", "--", ".claude/", timeout=2)
+    return None if out.returncode else {p.replace("\\", "/") for p in out.stdout.split("\0") if p}
 
 
 def _cache_path(root) -> Path | None:
@@ -322,27 +356,16 @@ def load_rules(root, *, now=None) -> tuple:
 
 # --- evaluation ---------------------------------------------------------------------------------------
 def _tool(payload) -> str:
-    return str(payload.get("tool_name") or payload.get("tool") or "")
+    return str(payload.get("tool_name") or "")
 
 
 def event_alias(payload):
     """'bash' | 'file' | 'prompt' | 'stop' | None."""
-    ev = str(payload.get("hook_event_name") or "")
-    if ev == "UserPromptSubmit":
-        return "prompt"
-    if ev == "Stop":
-        return "stop"
-    if ev == "PreToolUse":
-        try:
-            from tool_compat import is_shell_tool, is_write_tool
-        except Exception:  # noqa: BLE001
-            return None
-        tool = _tool(payload)
-        if is_shell_tool(tool):
-            return "bash"
-        if is_write_tool(tool) or tool == "NotebookEdit":
-            return "file"
-    return None
+    from tool_compat import is_shell_tool, is_write_tool
+    event, tool = payload.get("hook_event_name"), _tool(payload)
+    if event == "PreToolUse":
+        return "bash" if is_shell_tool(tool) else "file" if is_write_tool(tool) else None
+    return {"UserPromptSubmit": "prompt", "Stop": "stop"}.get(str(event))
 
 
 def _clip(v) -> str:
@@ -398,13 +421,17 @@ def evaluate(rules, alias, payload, *, deadline) -> tuple:
         if not rule.get("enabled", True) or rule.get("event") not in (alias, "all"):
             continue
         try:
-            tm = rule.get("tool_matcher")
-            if tm and not _rx(tm).fullmatch(tool):
-                continue
-            if rule.get("pattern"):
-                hit = any(_rx(rule["pattern"]).search(t) for t in texts)
-            else:
-                hit = all(_cond_holds(c, values) for c in rule.get("conditions") or [])
+            with _within(deadline - time.monotonic()):
+                tm = rule.get("tool_matcher")
+                if tm and not _rx(tm).fullmatch(tool):
+                    continue
+                if rule.get("pattern"):
+                    hit = any(_rx(rule["pattern"]).search(t) for t in texts)
+                else:
+                    hit = all(_cond_holds(c, values) for c in rule.get("conditions") or [])
+        except _TooLong:
+            diags.append(f"deadline: {rule.get('name')} took too long")
+            continue
         except (re.error, KeyError, TypeError, AttributeError):
             diags.append(f"{rule.get('name')}: not evaluated (bad rule)")
             continue

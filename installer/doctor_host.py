@@ -1,26 +1,14 @@
-"""Doctor rows about THIS machine's state (skipped or empty under ``--ci``).
+"""doctor_host.py: files that can hold keys are readable by their owner only (doctor row ``secret-files``).
 
-  plugins-installed  every manifest plugin is installed AND enabled, read from
-                     `claude plugin list --json` (audit I-10). A ``mandatory`` plugin
-                     missing/disabled -> FAIL; any other -> WARN; no CLI -> SKIP.
-  secret-perms       secret-adjacent files in ~/.claude, and ~/.claude.json, are not group/world
-                     readable (J-06). POSIX: WARN with the exact chmod. Windows: the DACL from
-                     `icacls <file> /save` (SDDL, SIDs, no locale) must grant read only to the
-                     user, SYSTEM and Administrators. The doctor never chmods or changes ACLs.
-  lean-ctx floor     ZERO_INJECTION: the keys that keep lean-ctx from injecting into
-                     ~/.claude are asserted even if the manifest ever drops one (G-13).
-  lean-ctx-runtime   a running `lean-ctx serve` daemon or a lean-ctx other than the pin -> WARN (F2);
-                     drift of the installer-owned lean-ctx-bin binary -> FAIL (the deps step replaces it).
-Pure stdlib; all external calls injectable.
+POSIX: the mode bits; the install and the daily run take group and others off (``make_private``). Windows: the access list from
+``icacls <file> /save`` (SDDL and SIDs, no translated names) must grant read only to the user, SYSTEM and Administrators; it is
+reported, never changed. Pure standard library; all external calls can be replaced in a test.
 """
 from __future__ import annotations
 
 import codecs
-import copy
-import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,174 +22,31 @@ from lib import platform as plat  # noqa: E402
 
 PASS, WARN, FAIL, SKIP = "PASS", "WARN", "FAIL", "SKIP"
 
-# settings.json and its copies can hold provider keys (env, apiKeyHelper): the live file, the permanent
-# first-install copy, the rotating backups and the user overlay.
-SECRET_GLOBS = (".env", ".env.*", "CLAUDE.machines.local.md", ".credentials.json", "settings.json",
-                "settings.json.pre-install", "settings.json.bak-*", "settings.user.json",
-                # SP-5: the machines journal, local settings, the private grep terms and the askpass
-                "CLAUDE.machines.journal.local.md", "settings.local.json",
+# settings.json and its copies can hold keys of a provider; .claude.json lies here when CLAUDE_CONFIG_DIR names another folder
+SECRET_GLOBS = (".env", ".env.*", ".credentials.json", ".claude.json", "settings.json", "settings.json.pre-install", "settings.json.bak-*",
+                "settings.user.json", "settings.local.json", "CLAUDE.machines.local.md", "CLAUDE.machines.journal.local.md",
                 "scripts/grep_gates.machine_terms.json", "scripts/sudo-askpass.sh")
 
-ZERO_INJECTION = {
-    "top": {"shadow_mode": False, "rules_injection": "off", "shell_hook_disabled": True,
-            "read_redirect": "off", "read_dedup": "off"},
-    "setup": {"auto_inject_skills": False, "auto_inject_rules": False},
-}
+
+def secret_files(root: Path, home: Path | None = None) -> list[Path]:
+    """Files of ``root`` that can hold a key, plus ``~/.claude.json`` (the ``env`` of servers)."""
+    store = (Path(home) if home else Path.home()) / ".claude.json"
+    return sorted({p for g in SECRET_GLOBS for p in Path(root).glob(g) if p.is_file()} | ({store} if store.is_file() else set()))
 
 
-def leanctx_required_with_floor(required: dict) -> dict:
-    out = copy.deepcopy(required)
-    for table, keys in ZERO_INJECTION.items():
-        out.setdefault(table, {}).update(keys)
-    return out
-
-
-def leanctx_unmanaged_note(path: Path, required: dict) -> str:
-    """Root ``shell_*`` keys the manifest does not manage (audit G-13: shell_security
-    off, a leftover allowlist). Info only: their policy is the user's call."""
-    try:
-        import tomllib
-        data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    except (ImportError, OSError, ValueError):
-        return ""
-    managed = set((required.get("top") or {}))
-    out = []
-    for k, v in sorted(data.items()):
-        if not k.startswith("shell_") or k in managed or isinstance(v, dict):
+def make_private(root: Path, *, dry_run: bool = False) -> list[tuple[str, str]]:
+    rows = []
+    for p in secret_files(root):
+        mode = p.stat().st_mode & 0o777
+        if not mode & 0o077:
             continue
-        out.append(f"{k}({len(v)})" if isinstance(v, list) else f"{k}={v}")
-    return ", ".join(out)
-
-
-def leanctx_daemons(proc_root="/proc") -> list[int]:
-    """pids whose argv is `<…/>lean-ctx serve …`: the daemon `lean-ctx onboard` starts; [] without /proc.
-    argv[0] must be lean-ctx itself, so `bash -c "lean-ctx serve"` (or a grep for it) never counts."""
-    pids: list[int] = []
-    try:
-        names = [n for n in os.listdir(proc_root) if n.isdigit()]
-    except OSError:
-        return pids
-    for n in names:
         try:
-            with open(os.path.join(proc_root, n, "cmdline"), "rb") as fh:
-                argv = fh.read(1024).split(b"\0")
-        except OSError:
-            continue
-        if len(argv) > 1 and os.path.basename(argv[0]) == b"lean-ctx" and argv[1] == b"serve":
-            pids.append(int(n))
-    return sorted(pids)
-
-
-def _leanctx_version() -> str:
-    exe = shutil.which("lean-ctx")
-    if not exe:
-        return ""
-    m = re.search(r"\d+\.\d+\.\d+", plat.run([exe, "--version"], timeout=15).stdout or "")
-    return m.group(0) if m else ""
-
-
-def _leanctx_owned() -> bool:
-    """The installer's own lean-ctx: the release binary inside the global lean-ctx-bin npm package."""
-    try:
-        import deps  # type: ignore
-        root = deps.npm_root_g()
-    except Exception:  # noqa: BLE001
-        return False
-    exe = "lean-ctx" + (".exe" if plat.IS_WINDOWS else "")
-    return bool(root and (root / "lean-ctx-bin" / "bin" / exe).is_file())
-
-
-def check_leanctx_runtime(manifest: dict, ci: bool, *, proc_root="/proc",
-                          version: Callable[[], str] = _leanctx_version,
-                          owned: Callable[[], bool] = _leanctx_owned) -> tuple[str, str]:
-    """Row ``lean-ctx-runtime`` (F2): WARN on a running `lean-ctx serve` daemon (only the npm postinstall's
-    `onboard` starts one; the workbench runs lean-ctx as a stdio MCP) and on a lean-ctx other than the
-    manifest pin. Version drift of the installer-owned binary (lean-ctx-bin's bin/) is a FAIL: the self-heal
-    repairs it through the deps step (release_bin replaces it); a hand-installed lean-ctx stays a WARN.
-    Telemetry / cloud keys stay the lean-ctx-config row's FAIL, which the self-heal repairs."""
-    if ci:
-        return SKIP, "ci"
-    pinned = str(((manifest.get("user_space") or {}).get("lean_ctx") or {}).get("version") or "")
-    notes = []
-    pids = [] if plat.IS_WINDOWS else leanctx_daemons(proc_root)
-    if pids:
-        notes.append(f"`lean-ctx serve` daemon running (pid {', '.join(map(str, pids))}): `lean-ctx stop`")
-    have = version()
-    drift = bool(pinned and have and have != pinned)
-    if drift:
-        notes.append(f"lean-ctx {have} is not the pinned {pinned}")
-    if drift and owned():
-        return FAIL, "; ".join(notes) + " (installer-owned: the deps step replaces it)"
-    if notes:
-        return WARN, "; ".join(notes)
-    return PASS, f"no lean-ctx daemon; lean-ctx {have or 'not on PATH'}"
-
-
-def plugins_status(declared: list[dict], listed: list[dict] | None) -> tuple[str, str]:
-    if listed is None:
-        return SKIP, "claude CLI absent or `claude plugin list --json` unreadable"
-    state = {p.get("id"): bool(p.get("enabled")) for p in listed if isinstance(p, dict)}
-    bad_hard, bad_soft = [], []
-    for p in declared:
-        pid = p["id"]
-        if state.get(pid):
-            continue
-        why = f"{pid} ({'disabled' if pid in state else 'not installed'})"
-        (bad_hard if p.get("mandatory") else bad_soft).append(why)
-    if bad_hard:
-        return FAIL, f"mandatory plugin off: {bad_hard}" + (f"; also {bad_soft}" if bad_soft else "")
-    if bad_soft:
-        return WARN, f"declared but off: {bad_soft} (claude plugin install <id> --scope user)"
-    return PASS, f"{len(declared)} declared plugins installed + enabled"
-
-
-def _plugin_list(which: Callable, run: Callable) -> list[dict] | None:
-    claude = which("claude")
-    if not claude:
-        return None
-    try:
-        data = json.loads(run([claude, "plugin", "list", "--json"]) or "null")
-    except ValueError:
-        return None
-    return data if isinstance(data, list) else None
-
-
-def _stdout(argv: list[str]) -> str:
-    try:
-        return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=60, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def check_plugins_installed(manifest: dict, ci: bool, which: Callable | None = None,
-                            run: Callable = _stdout) -> tuple[str, str]:
-    if ci:
-        return SKIP, "--ci (no claude CLI)"
-    declared = (manifest.get("plugins") or {}).get("install") or []
-    return plugins_status(declared, _plugin_list(which or shutil.which, run))
-
-
-def check_ollama(manifest: dict, ci: bool) -> tuple[str, str]:
-    """Semantic search needs an ollama (local, or ``OLLAMA_HOST``) + the embedding model — WARN only."""
-    probe = (manifest.get("doctor_probes") or {}).get("ollama") or {}
-    if ci or not probe:
-        return SKIP, "--ci" if ci else "no probe declared"
-    import urllib.request
-
-    import ollama_setup  # type: ignore
-    url = probe.get("url") or ollama_setup.tags_url()
-    try:
-        with urllib.request.urlopen(url, timeout=3) as resp:  # noqa: S310 (127.0.0.1 or OLLAMA_HOST)
-            full = {m.get("name", "") for m in json.load(resp).get("models", [])}
-    except Exception as exc:  # noqa: BLE001
-        return WARN, f"ollama unreachable at {url} ({type(exc).__name__}) — {probe.get('note', '')}"
-    base = {n.split(":")[0] for n in full}
-    # a tagged probe entry (qwen2.5-coder:3b) needs that exact tag; an untagged one any tag
-    missing = [m for m in probe.get("models", []) if (m not in full if ":" in m else m not in base)]
-    if missing:
-        return WARN, f"missing models {missing}: ollama pull {' '.join(missing)}"
-    return PASS, f"models ok: {probe['models']}"
+            if not dry_run:
+                p.chmod(mode & 0o700)
+            rows.append((p.name, "WOULD-MAKE private" if dry_run else "MADE private (only you can read it now)"))
+        except OSError as exc:
+            rows.append((p.name, f"WARN(others can read it: {exc.strerror})"))
+    return rows
 
 
 # --- Windows: the DACL as SDDL from `icacls <file> /save` (SIDs and aliases, never a localized name) --- #
@@ -304,11 +149,8 @@ def _secret_acls(files: list[Path], save: Callable, user_sid: Callable) -> tuple
 
 def check_secret_perms(root: Path, *, is_windows: bool | None = None, icacls_save: Callable = _icacls_save,
                        user_sid: Callable = _user_sid, home: Path | None = None) -> tuple[str, str]:
-    """Secret-adjacent files of ``root`` plus ``~/.claude.json`` (MCP ``env`` holds API keys).
-    ``is_windows`` defaults to ``platform.IS_WINDOWS``; the runners are injectable."""
-    claude_json = (Path(home) if home else Path.home()) / ".claude.json"
-    seen = sorted({p for g in SECRET_GLOBS for p in Path(root).glob(g) if p.is_file()}
-                  | ({claude_json} if claude_json.is_file() else set()))
+    """``is_windows`` defaults to ``platform.IS_WINDOWS``; the runners are injectable."""
+    seen = secret_files(root, home)
     if not seen:  # nothing checked is not a pass (a fresh profile, a CI runner)
         return SKIP, "no secret files found"
     if plat.IS_WINDOWS if is_windows is None else is_windows:

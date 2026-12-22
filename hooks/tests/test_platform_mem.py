@@ -1,10 +1,11 @@
 """test_platform_mem.py — hooks/lib/platform.py memory and cgroup probes (OOM guard).
 
-``fake_proc`` builds a minimal /proc tree; test_memwatch.py imports it from here.
+``fake_proc`` builds a minimal /proc tree; other tests import it from here.
 """
 from __future__ import annotations
 
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -18,8 +19,7 @@ APP = "/user.slice/user-1000.slice/user@1000.service/app.slice/"
 
 @pytest.fixture(autouse=True)
 def _linux_probes(monkeypatch):
-    """The probes read a fake /proc tree and env vars, which works on any OS; only their
-    Windows short-circuit is OS-bound (covered by test_windows_probes_are_none)."""
+    """The probes read a fake /proc tree and environment variables, which works on any system."""
     monkeypatch.setattr(plat, "IS_WINDOWS", False)
 
 
@@ -77,16 +77,53 @@ def test_no_swap_is_not_swap_full(tmp_path):
     assert got["swap_free_pct"] == 100.0
 
 
-def test_windows_probes_are_none(tmp_path, monkeypatch):
+def test_windows_has_no_units_and_no_tmux(tmp_path, monkeypatch):
     root = fake_proc(tmp_path / "p", procs=[{"pid": 5, "name": "x", "rss_kb": 10}])
     monkeypatch.setattr(plat, "IS_WINDOWS", True)
     monkeypatch.setenv("TMUX_PANE", "%1")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     (tmp_path / "bus").write_text("", encoding="utf-8")
-    assert plat.mem_probe(root) is None
     assert plat.cgroup_of(5, root) is None and plat.scope_of(5, root) is None
-    assert plat.proc_chain(5, root) is None
     assert plat.systemd_user_bus() is None and plat.tmux_pane() is None
+
+
+def test_memory_on_windows(monkeypatch):
+    import ctypes
+    gb = 1 << 30
+
+    def fill(ref):
+        now = ref._obj
+        assert now.length == ctypes.sizeof(now)
+        now.total, now.free, now.all_total, now.all_free = 16 * gb, 5 * gb, 24 * gb, 7 * gb
+        return 1
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_: types.SimpleNamespace(GlobalMemoryStatusEx=fill), raising=False)
+    monkeypatch.setattr(plat, "IS_WINDOWS", True)
+    assert plat.mem_probe() == {"mem_available_mb": 5120, "mem_total_mb": 16384, "swap_total_mb": 8192, "swap_free_mb": 2048,
+                                "swap_free_pct": 25.0, "psi_some_avg10": None}
+
+
+VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               65536.
+Pages active:                            400000.
+Pages inactive:                          131072.
+Pages speculative:                        65536.
+Pages purgeable:                              0.
+"""
+
+
+def test_memory_and_notification_on_a_mac(monkeypatch):
+    answers = {"hw.memsize": "17179869184", "vm.swapusage": "total = 2048.00M  used = 512.00M  free = 1536.00M  (encrypted)"}
+    calls = []
+
+    def fake_run(cmd, timeout=None, **_):
+        calls.append(cmd)
+        return types.SimpleNamespace(returncode=0, stdout=VM_STAT if cmd == ["vm_stat"] else answers.get(cmd[-1], ""))
+    monkeypatch.setattr(plat, "run", fake_run)
+    monkeypatch.setattr(plat.sys, "platform", "darwin")
+    assert plat.mem_probe() == {"mem_available_mb": 4096, "mem_total_mb": 16384, "swap_total_mb": 2048, "swap_free_mb": 1536,
+                                "swap_free_pct": 75.0, "psi_some_avg10": None}
+    assert plat.notify('say "hi"', "b", which=lambda n: "osascript")
+    assert calls[-1] == ["osascript", "-e", 'display notification "b" with title "say \\"hi\\""']
 
 
 def test_cgroup_of_last_segment(tmp_path):
@@ -94,16 +131,6 @@ def test_cgroup_of_last_segment(tmp_path):
     assert plat.cgroup_of(7, root) == "ptyxis-spawn-abc.scope"
     assert plat.scope_of(7, root) == "ptyxis-spawn-abc.scope"
     assert plat.cgroup_of(99, root) is None
-
-
-def test_proc_chain_walks_ppid_and_stops_on_cycle(tmp_path):
-    root = fake_proc(tmp_path / "p", procs=[
-        {"pid": 30, "name": "a", "ppid": 20, "rss_kb": 1}, {"pid": 20, "name": "b", "ppid": 10, "rss_kb": 1},
-        {"pid": 10, "name": "c", "ppid": 1, "rss_kb": 1},
-        {"pid": 40, "name": "d", "ppid": 41, "rss_kb": 1}, {"pid": 41, "name": "e", "ppid": 40, "rss_kb": 1}])
-    assert plat.proc_chain(30, root) == [30, 20, 10]
-    assert plat.proc_chain(40, root) == [40, 41]
-    assert plat.proc_chain(77, root) == [77]
 
 
 def test_systemd_user_bus(tmp_path, monkeypatch):

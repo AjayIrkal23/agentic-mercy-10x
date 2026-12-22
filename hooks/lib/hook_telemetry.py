@@ -1,118 +1,24 @@
-"""hook_telemetry.py — always-on, append-only jsonl fire logger.
+"""hook_telemetry.py: the log of the hooks, `telemetry/hook-fires-<day>.jsonl`. One row per call, appended whole. Never raises.
 
-Charter §3/§7: every hook link is telemetry-logged from day 1. This is the one
-appender. It goes through ``platform.append_line`` (``O_APPEND`` + a single
-``os.write``; on Windows, where that is not atomic, under the ``<file>.lock`` lock)
-so concurrent links (parallel advisory ThreadPool, sibling sessions) never
-interleave or drop a line. Never raises; telemetry must never break a hook.
-
-Record shape (Spec B §2 link telemetry):
-  {ts, session, event, link_id, ms, exit, chars_out, decision, budget_hit, error, ...}
-
-Files: ~/.claude/telemetry/hook-fires-YYYYMMDD.jsonl (daily rotation by name).
-Debug dump: when ~/.claude/state/hook-debug exists, records are also echoed to
-stderr so a live session can watch fires.
+`record(event, link_id, **fields)` adds the time. Usual fields: ms, session, agent, tool, decision, chars_out, error.
+A refused command or an error text can hold a password, so every text goes through `scrub` first.
 """
-
 from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
-from typing import Any
 
-try:  # tolerate being imported before the package is on sys.path
-    from lib import platform as _plat
-except Exception:  # noqa: BLE001 - the stdlib `platform` module is NOT a substitute
-    _plat = None  # type: ignore
+from lib import platform as plat
 
 
-def _today_file() -> Path:
-    day = time.strftime("%Y%m%d")
-    return _plat.telemetry_dir() / f"hook-fires-{day}.jsonl"
-
-
-def _debug_enabled() -> bool:
+def record(event: str, link_id: str, **fields) -> None:
+    from lib.scrub import scrub
+    row = {"ts": round(time.time(), 3), "event": event, "link_id": link_id, **{k: scrub(v) if isinstance(v, str) else v for k, v in fields.items()}}
     try:
-        return _plat is not None and (_plat.state_dir() / "hook-debug").exists()
-    except OSError:
-        return False
+        line = json.dumps(row, ensure_ascii=False, default=str) + "\n"
+        plat.append_line(plat.telemetry_dir() / f"hook-fires-{time.strftime('%Y%m%d')}.jsonl", line.encode("utf-8", "replace"))
+    except (OSError, TypeError, ValueError):
+        pass
 
 
-def record(event: str, link_id: str, **fields: Any) -> None:
-    """Append one telemetry record. Never raises.
-
-    ``event`` — hook event (UserPromptSubmit, PreToolUse, Stop, ...).
-    ``link_id`` — the specific hook/link/module id that fired.
-    ``**fields`` — ms, exit, chars_out, decision, budget_hit, error, session, tool, etc.
-    No-op when the platform helper could not be imported (never raises).
-    """
-    if _plat is None:
-        return
-    rec: dict[str, Any] = {
-        "ts": round(time.time(), 3),
-        "event": event,
-        "link_id": link_id,
-    }
-    rec.update(fields)
-    try:
-        line = json.dumps(rec, ensure_ascii=False, default=str) + "\n"
-    except (TypeError, ValueError):
-        line = json.dumps({"ts": rec["ts"], "event": event, "link_id": link_id,
-                           "error": "unserializable-telemetry"}) + "\n"
-    data = line.encode("utf-8", "replace")
-    try:
-        _plat.append_line(_today_file(), data)  # locked + binary on Windows (A4-05)
-    except OSError:
-        pass  # telemetry is best-effort — never break the hook
-
-    if _debug_enabled():
-        try:
-            import sys
-
-            sys.stderr.write("[hook-telemetry] " + line)
-        except Exception:  # noqa: BLE001
-            pass
-
-
-class Timer:
-    """Context manager measuring elapsed ms and auto-recording on exit.
-
-    Usage:
-        with Timer("UserPromptSubmit", "prompt_router", session=sid) as t:
-            ...            # do work
-            t.set(decision="emit", chars_out=812)
-    On an exception inside the block the timer records exit=1 + the error string
-    and re-raises nothing (fail-open) unless ``reraise=True``.
-    """
-
-    def __init__(self, event: str, link_id: str, *, reraise: bool = False, **base: Any):
-        self.event = event
-        self.link_id = link_id
-        self.reraise = reraise
-        self.base = base
-        self.extra: dict[str, Any] = {}
-        self._t0 = 0.0
-
-    def set(self, **fields: Any) -> None:
-        self.extra.update(fields)
-
-    def __enter__(self) -> "Timer":
-        self._t0 = time.perf_counter()
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        ms = round((time.perf_counter() - self._t0) * 1000, 2)
-        fields = dict(self.base)
-        fields.update(self.extra)
-        fields["ms"] = ms
-        if exc is not None:
-            fields.setdefault("exit", 1)
-            fields["error"] = f"{exc_type.__name__}: {exc}"[:500]
-        else:
-            fields.setdefault("exit", 0)
-        record(self.event, self.link_id, **fields)
-        return not self.reraise and exc is not None
-
-
-__all__ = ["record", "Timer"]
+__all__ = ["record"]

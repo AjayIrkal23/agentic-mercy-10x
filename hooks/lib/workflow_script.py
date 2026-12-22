@@ -1,101 +1,107 @@
-"""workflow_script.py — pure script surgery for hooks/workflow-model-guard.py.
+"""workflow_script.py: puts the model rules into a workflow script, for hooks/workflow-model-guard.py.
 
-meta_end_index: where the `export const meta = {...}` declaration ends, or None.
-build_wrapper:  the injected `__wfAgent` JS wrapper that pins agent() models per role and tier.
-No I/O, no policy reads: the guard passes precomputed tables in (cfg).
+wrap(script, cfg, saved) runs the script's body as a function whose `agent` and `workflow` are ours. `agent` looks the model and
+effort up in a table that the guard made with lib/model_mode.choose(). `workflow('name')` runs the text of that saved workflow the
+same way, because Claude Code would start it from its file, without these rules. None when nothing can be changed safely.
+
+`cfg`: {"roles": {agent type: role}, "table": {"role|asked model|!": "model/effort"} (`!` = critical; the role is empty for an agent
+type that the policy does not list, and an empty answer leaves its own file alone), "effort": the level he set or None, "pin": the one
+of a project that he pinned with an effort, "least": the one that only he goes below on this plan (lib/model_mode.effort()), "critical":
+rules, "task": whether his task is critical}. A script that already holds these rules, for example one that Claude Code kept from an
+earlier run, gets the new `cfg` and is otherwise left as it is.
 """
 from __future__ import annotations
 
 import json
 import re
+from typing import Callable
 
-META_RE = re.compile(r"export\s+const\s+meta\s*=\s*\{")
+_META = re.compile(r"export\s+const\s+meta\s*=\s*\{")
+_CALL = re.compile(r"(?<![\w.])(?:agent\s*[(),]|workflow\s*\()")  # the globals, called or handed on; not `obj.agent(` or `myagent(`
+_CHILD = re.compile(r"(?<![\w.])workflow\s*\(\s*(['\"])([\w-]+)\1")
+_CFG = re.compile(r"^const __wfCfg = \{.*\};$", re.M)
+
+# The same test as lib/task_score.critical(), in the script's own language.
+_RULES = """
+/* injected by workflow-model-guard */
+const __wfCfg = %s;
+const __wfCritical = (role, title, brief) => {
+  const c = __wfCfg.critical, hit = (n, t) => new RegExp(c[n], 'i').test(t);
+  const ascii = (t) => String(t || '').replace(/[^\\x21-\\x7e\\n]+/g, ' ');
+  const head = ascii(title).replace(/^\\s*\\[\\w+\\]\\s*/, ''), body = ascii(brief), reads = c.readers.includes(role);
+  if (!reads && hit('no_change', head)) return false;
+  if (hit('always', head)) return true;
+  if (!reads && hit('surface', head)) return false;
+  if (hit('subject', head)) return true;
+  const told = body.slice(0, 4000).replace(/```[\\s\\S]*?(?:```|$)/g, ' ').split('\\n')
+    .map((l) => l.split(' ').filter((w) => !/[\\\\/]/.test(w)).join(' ')).join('\\n').slice(0, c.opening);
+  if (told.split(/[.!?;:\\n]+/).some((l) => (reads || hit('verb', l)) && !hit('skip', l) && hit('always', l))) return true;
+  const files = [...new Set(body.slice(0, 60000).split(/[\\s`"'(),;|<>]+/))]
+    .filter((w) => w.length < 300 && hit('file', w) && !hit('ignore_file', w));
+  const named = files.filter((f) => hit('critical_file', f));
+  return named.length >= 2 && named.length * 2 >= files.length;
+};
+const __wfAgent = (p, opts, ...rest) => {
+  if (opts !== undefined && (opts === null || typeof opts !== 'object' || Array.isArray(opts))) return agent(p, opts, ...rest);
+  const o = { ...opts }, type = String(o.agentType || '').toLowerCase(), role = type in __wfCfg.roles ? __wfCfg.roles[type] : type ? '' : 'default';
+  const asked = String(o.model || '').toLowerCase().replace('inherit', '');
+  const known = ['haiku', 'sonnet', 'opus', 'fable'].find((m) => asked.includes(m)) || '';
+  const grave = __wfCritical(role || 'default', o.label, p) || (__wfCfg.task && __wfCfg.critical.judges_task.includes(role));
+  const [model, effort] = ((!asked || known) && __wfCfg.table[[role, known, grave ? '!' : ''].join('|')] || '/').split('/');
+  if (model && known !== model) o.model = model;
+  const { pin, least } = __wfCfg, rank = (e) => ['low', 'medium', 'high', 'xhigh', 'max'].indexOf(e), higher = (a, b) => (rank(a) < rank(b) ? b : a);
+  const level = __wfCfg.effort || (least ? higher(o.effort, pin || higher(effort, least)) : o.effort || higher(effort, pin));
+  if (level) o.effort = level;
+  return agent(p, o, ...rest);
+};
+const __wfSaved = { %s };
+const __wfWorkflow = (ref, args) => (typeof ref === 'string' && Object.hasOwn(__wfSaved, ref) ? __wfSaved[ref](args, __wfAgent) : workflow(ref, args));
+return await (async (agent, workflow) => {%s
+})(__wfAgent, __wfWorkflow);
+"""
 
 
 def meta_end_index(script: str) -> int | None:
-    """Index just past the meta declaration (closing brace + optional `;`), or None
-    when it can't be located safely. Brace-matches from the meta object's `{`, skipping
-    braces inside string literals (', ", `); meta is a pure literal."""
-    m = META_RE.search(script)
+    """Index just past `export const meta = {...}` (and its `;`), 0 without one, None when its end is unclear."""
+    m = _META.search(script)
     if not m:
-        return None
-    i = m.end() - 1  # position of the opening '{'
-    depth = 0
-    n = len(script)
-    quote: str | None = None
-    while i < n:
+        return 0
+    i, depth, quote = m.end() - 1, 0, ""
+    while i < len(script):
         c = script[i]
-        if quote is not None:
+        if quote:
             if c == "\\":
-                i += 2
-                continue
-            if c == quote:
-                quote = None
-            i += 1
-            continue
-        if c in ("'", '"', "`"):
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "'\"`":
             quote = c
         elif c == "{":
             depth += 1
         elif c == "}":
             depth -= 1
-            if depth == 0:
-                j = i + 1
-                while j < n and script[j] in " \t":
-                    j += 1
-                if j < n and script[j] == ";":
-                    j += 1
-                return j
+            if not depth:
+                rest = re.match(r"[ \t]*;?", script[i + 1:])
+                return i + 1 + (rest.end() if rest and rest.group(0).endswith(";") else 0)
         i += 1
     return None
 
 
-def build_wrapper(cfg: dict) -> str:
-    """The `__wfAgent` wrapper. The guard precomputes every table; the JS only looks up.
+def wrap(script: str, cfg: dict, saved: Callable[[str], str | None] = lambda name: None) -> str | None:
+    """`saved` gives the text of a saved workflow by its name, None when there is none."""
+    rules = json.dumps(cfg)
+    if _CFG.search(script):
+        return _CFG.sub(lambda _: f"const __wfCfg = {rules};", script, count=1)
+    end = meta_end_index(script)
+    if end is None or not _CALL.search(script, end):
+        return None
+    children = []
+    for name in dict.fromkeys(m[2] for m in _CHILD.finditer(script, end)):
+        text = saved(name)
+        at = meta_end_index(text) if text else None
+        if text and at is not None:
+            children.append(f"{json.dumps(name)}: async (args, agent) => {{{text[at:]}\n}}")
+    return script[:end] + _RULES % (rules, ",\n".join(children), script[end:])
 
-    cfg = {"forced": str|None, "roles": {agent: role}, "labels": {prefix: role}, "default_role": str,
-           "models": {role: model}, "models_up": {role: model}, "escalated": bool,
-           "retry_markers": [regex], "explicit": {model: model}, "tier": str, "usage": bool}.
-    models/models_up already include the usage step-down and the tier ceiling; explicit maps an
-    opts.model the script passes to what it may run as. A label matches a labels key when one of its
-    word tokens equals or starts with that key (`review:pkg`, `integrator`; not `preview`). A call
-    whose prompt matches a retry marker takes models_up (per call; `escalated` lifts every call). A
-    marker JS cannot compile is skipped. Arg-drop safe: every trailing arg is forwarded via `...rest`,
-    and a 2nd arg that is not a plain object passes through untouched."""
-    j = json.dumps
-    return (
-        "\n/* injected by workflow-model-guard: plan-tier " + str(cfg.get("tier"))
-        + (" (usage-guard)" if cfg.get("usage") else "") + " */\n"
-        "const __wfOrigAgent = agent;\n"
-        f"const __wfForce = {j(cfg.get('forced'))};\n"
-        f"const __wfRoles = {j(cfg.get('roles') or {})};\n"
-        f"const __wfLabels = {j(cfg.get('labels') or {})};\n"
-        f"const __wfModels = {j(cfg.get('models') or {})};\n"
-        f"const __wfModelsUp = {j(cfg.get('models_up') or {})};\n"
-        f"const __wfEscalated = {j(bool(cfg.get('escalated')))};\n"
-        f"const __wfRetry = {j([str(s) for s in cfg.get('retry_markers') or []])}"
-        ".flatMap((s) => { try { return [new RegExp(s, 'i')]; } catch (e) { return []; } });\n"
-        f"const __wfExplicit = {j(cfg.get('explicit') or {})};\n"
-        f"const __wfDefaultRole = {j(cfg.get('default_role') or 'default')};\n"
-        "const __wfRole = (o) => {\n"
-        "  const at = String(o.agentType || '').toLowerCase();\n"
-        "  if (at && __wfRoles[at]) return __wfRoles[at];\n"
-        "  const toks = String(o.label || '').toLowerCase().split(/[^a-z]+/).filter(Boolean);\n"
-        "  for (const k in __wfLabels) { if (toks.some((t) => t.startsWith(k))) return __wfLabels[k]; }\n"
-        "  return __wfDefaultRole;\n"
-        "};\n"
-        "const __wfAgent = (p, opts, ...rest) => {\n"
-        "  if (opts !== undefined && (typeof opts !== 'object' || Array.isArray(opts))) {\n"
-        "    return __wfOrigAgent(p, opts, ...rest);\n"
-        "  }\n"
-        "  const o = opts ? { ...opts } : {};\n"
-        "  if (__wfForce) { o.model = __wfForce; return __wfOrigAgent(p, o, ...rest); }\n"
-        "  const role = __wfRole(o);\n"
-        "  if (o.model) { o.model = __wfExplicit[String(o.model).toLowerCase()] || __wfModels[role] || 'sonnet'; }\n"
-        "  else {\n"
-        "    const esc = __wfEscalated || __wfRetry.some((r) => r.test(String(p)));\n"
-        "    o.model = (esc && __wfModelsUp[role]) || __wfModels[role] || 'sonnet';\n"
-        "  }\n"
-        "  return __wfOrigAgent(p, o, ...rest);\n"
-        "};\n"
-    )
+
+__all__ = ["meta_end_index", "wrap"]

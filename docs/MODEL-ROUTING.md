@@ -1,196 +1,107 @@
-# Model routing
+# Which model does the work
 
-`hooks/model-policy.json` is the only source of truth. `rules/04-model-routing.md` is the short
-pointer that loads every session; this page is the full reference.
+Opus leads, designs and judges, and the main session builds what fits into one go. Most agents run on Sonnet. A hook picks for every agent, and
+your word wins.
 
-## 1. What decides a subagent's model
+Handing work over is no saving by itself: the same feature over server and client took the main session 7 minutes and $3.39, and with two Sonnet
+agents and their reviews 16 minutes and $6.26, with the same result (one run each, 2026-12-22, list price). Both sides read the same code. Agents
+pay off for work beside the main task, for wide reading, for a second pair of eyes and for packages that do not touch each other.
 
-Every `Agent` call passes through `hooks/opus-guard.py` and every `Workflow` call through
-`hooks/workflow-model-guard.py`. Both use one resolver, `lib/model_mode.resolve()`. First match wins:
+## What you can say
 
-```
-session flag > per-project pin > explicit model/[label] with your phrase > role x tier
-  > escalation > usage step-down > tier ceiling (always last)
-```
+| You write | What happens | How long |
+|---|---|---|
+| "opus only", "strictly sonnet", "from now on fable", "sonnet only for today" | every agent runs on it, workflow agents and resumed ones included | this session, until you change it, also when you add "for this task" or a time; `/clear` and `/branch` take it along |
+| "use opus for this project" | the same in this project: subfolders, worktrees and later sessions included | until "back to normal" there |
+| "all agents on opus with extra effort in this project" | the same, and every agent there thinks at `xhigh`, whatever the plan; another level that the lead puts on a call or a workflow names counts (on Ultra only a higher one), and the main session keeps its own | until "back to normal in this project" |
+| "use opus", "do it with sonnet" | every agent of this task | until you start another task, see below |
+| "fable for the plan, opus for the rest" | each part on its model | the same |
+| "dont use sonnet", "never use haiku again" | only the work that would have run on that model moves: to the next stronger one, or down when there is none above it | this session, until you change it |
+| "dont use opus for the readme" | the same for all agents of this task, because the hook cannot tell which of them writes the readme | this task |
+| "back to normal", "no more opus only", "dont use opus for everything", "use sonnet and opus smartly" | the automatic choice again | |
+| "max effort", "use high effort now", "go to medium" | the main session and every agent that starts or is continued from then on think at that level | this session, until you change it |
+| "turn off max effort", "normal effort", "remove that max" | the usual levels again, on Ultra `xhigh` | |
 
-Your `/model` and your per-turn phrase always win **within the plan ceiling**: on Pro "use opus"
-cannot lift (the ceiling is Sonnet), "use sonnet" does, on every tier, usage guard on or off. A plan
-cannot run a model it does not include.
+A new task starts with a longer request of its own. Up to twelve words, a sentence that opens with "also", a question, "continue" and "still not
+fixed" belong to the task that is running. A sentence alone does not tell whether a longer request is another task: 20 of 27 models that the owner had
+chosen for a task were dropped by a word about the same page. So a model for a task stays in doubt. Opus and Fable end with a longer request that comes
+after an hour without a word from you, or twelve hours after you chose them; Sonnet and Haiku, which would hold critical work down, after ten minutes.
+What you say while Claude is still at work, and "once these changes are done, deploy it", end nothing. A weaker model than the one you want for the
+whole session ("use sonnet for this" under "opus only" or "dont use sonnet") ends with the first longer request. A new window and `/clear` start
+without a model for a task.
 
-## 2. Plan tiers
+The newest word wins: under "opus only", a "use sonnet for this" switches one task, then "opus only" is back. Pasted text, quotes, questions, the
+models of your own products and prompts that Claude scheduled for itself are not your instructions, nor are the effort of people ("with max effort we
+can finish it by friday"), the workers of your programs and opus as a sound format. The rules are patterns and miss some sentences. When you name a
+model or an effort and the hook cannot tell what for ("fable only for the start page"), it tells the lead, and the `model` or `effort` the lead then
+sets counts. The short forms above are safest. A pin of a project falls only with clear words: "make it back to normal" may be about your page.
 
-`hooks/plan-tier-detect.py` runs at every SessionStart (and from `installer/render.py`); a detected
-change spawns `installer/render.py` so `model`/`fallbackModel`/`CLAUDE_CODE_SUBAGENT_MODEL` follow the tier
-without waiting for the daily self-heal. It calls
-`lib/plan_tier.detect()`, the only code in the workbench that opens `~/.claude/.credentials.json`.
-It reads two keys, `claudeAiOauth.subscriptionType` and `claudeAiOauth.rateLimitTier`, falling back
-to `oauthAccount.organizationRateLimitTier` in `~/.claude.json`. It never iterates the file and never
-reads, copies, hashes or logs a token; `tests/test_plan_tier.py` checks the state file, stdout,
-stderr and telemetry against fixture tokens.
+The status line shows what holds, for example `agents: opus only, max effort` or `agents: no sonnet`, and behind the main model the level that goes
+out. Claude Code's own small display on the right goes on to show the level of `/effort`. None of this changes the model of the main session; that is
+`/model`.
 
-| Login | Tier |
-|---|---|
-| `pro` | `pro` |
-| `max` + `..._5x` | `max5` |
-| `max` + `..._20x` | `max20` |
-| `max` + an unknown tier string | `max5` |
-| team, enterprise, API key, macOS keychain, no file | `api` (uses the `max5` rules) |
+About effort:
 
-The result lands in `state/plan-tier.json`. When the tier differs from the previous file, the state
-carries a one-line notice that the session-start notices show once. If the file is missing, every
-reader falls back to `max20` (the behaviour before tiers existed). A file older than 24 h is still
-trusted and marked `stale`; the next session start refreshes it.
+- On the Ultra plan every agent thinks at `xhigh`: `Explore`, the agents of workflows, those of projects and plugins, critical work and second tries, too.
+  The owner chose that on 22 December 2026. Only your words go below it. A level that the lead puts on a call or a workflow script names can only
+  raise it (`least_effort` in `hooks/model-policy.json`). The other plans keep the lower levels of the table.
+- It costs more of the limit and takes longer than Anthropic's own advice, which is `medium` for daily work and a higher level where the gain is worth it.
+- `/effort` counts as a word of yours, too. Pick another level after "max effort", and the words are over, also for the agents. `ultrathink` and
+  a skill that you type change one turn and end nothing.
+- `/effort max` does the same as "max effort". Any lower level you save is for the main session only; the agents keep the effort of the table below.
+- An agent that is at work already finishes at the level it started with: Claude Code sends another level only with new words, not with the results of
+  tools. Let the lead stop it and start it again when the level matters.
+- Without the mercy mod, the words reach the agents but not the main session: use `/effort` there.
+- "Set the effort to medium" counts once you have set an effort in this session. Before that it is taken as a sentence about your product.
+- An effort for one part of the work ("max effort for the review") is left to the lead, who can set it on that agent. The session stays as it is.
+- Claude Code saves an effort level per model version. After a new version comes out, look at the level in the status line once.
 
-## 3. The matrix
+## What decides, first match wins
 
-Rows are roles (`roles.agents` maps each `subagent_type`); columns are tiers (`tiers.<tier>.roles`).
+1. Your words, as above.
+2. The `model` the lead put on the call. It has read the code. A model you do not want is replaced here, too.
+3. Critical work: money, login and access, tenant separation, data migration or deletion, concurrency, cryptography, production data. Judged
+   from the title, the first lines of the brief and the files it names. When your own words made the task critical, its reviews,
+   verification and release count as critical too.
+4. A failed attempt at the same thing: a verifier or reviewer said fail, block or changes needed, or you wrote "still same". The next agent for it
+   runs on Opus.
+5. The table below. An agent type that `hooks/model-policy.json` does not list, such as one of a project or a plugin, keeps the model and effort of
+   its own file, unless points 1 to 4 name a model for it. On Ultra it thinks at `xhigh` like the others.
+6. The usage guard: from 80 % of the 5-hour window or 90 % of the weekly one, automatic Opus choices, those of the lead included, run on Sonnet,
+   until it resets or falls under 70 % / 85 %. It leaves your words, critical work and retries alone. Another account's reading does not count.
+7. The plan's strongest model. On Pro that is Opus; Fable would cost credits there. Fable runs only when you name it.
 
-| Role | Agents | pro | max5 / api | max20 |
-|---|---|---|---|---|
-| explore | explore, claude-code-guide | haiku | haiku | sonnet |
-| docs | docs-sync-agent, deadcode-reaper, memory-codex | haiku | haiku | sonnet |
-| verify | qa-verifier | haiku | haiku | opus |
-| test | test-author | haiku (sonnet on escalation) | sonnet | opus |
-| impl | implementation-engineer, BE/FE implementors, refactor-specialist | haiku (sonnet on escalation) | sonnet; haiku with a plan marker at size S/M | opus |
-| integrate, security | integrator-specialist, security-sentinel | haiku (sonnet on escalation) | sonnet | opus |
-| judge | santa-reviewer, frontend-uiux-designer, planning-director, spec-architect, debug-detective, audit-specialist, Plan | sonnet | sonnet; opus when your turn says "use opus" | opus |
-| judge (EGM plugin) | `egm:egm-zoom-out`, `egm:egm-comprehension`, `egm:egm-design`, `egm:egm-structural`, `egm:egm-style`, `egm:egm-implementation-readiness`, `egm:egm-codebase-details`, `egm:egm-synthesizer` | sonnet | sonnet; opus when your turn says "use opus" | opus |
-| default | general-purpose (the plain `Agent` type), `egm:egm-bootstrap-orchestrator` and any other agent type | haiku | sonnet | sonnet |
-
-A per-turn phrase ("use haiku/sonnet/opus/fable") overrides the row for that turn, up to the ceiling.
-
-**max20 since 2026-10-31** (owner: "smartest agents, tokens do not matter"): Sonnet is the floor (no
-Haiku role), and executors, tests and verify run Opus outright, so escalation changes nothing there
-(`tiers.max20.escalate` still names Opus; `size_bumps` is empty). `agent_pins.opus` lists every judge,
-executor, qa-verifier and the eight EGM judges. pro, max5 and api are unchanged. The usage guard still
-steps max20 down to Sonnet near the 5-hour limit (§5).
-
-| Tier setting | pro | max5 / api | max20 |
+| Work | Ultra | Max, team, API | Pro |
 |---|---|---|---|
-| ceiling | sonnet | opus | fable |
-| main session `model` | sonnet | sonnet | opus |
-| `CLAUDE_CODE_SUBAGENT_MODEL` | haiku | sonnet | sonnet |
-| `fallbackModel` | haiku | haiku | sonnet, haiku |
+| building, research, media, verifying, everything else | Sonnet xhigh | Sonnet medium | Sonnet medium |
+| design, plan | Opus xhigh | Opus medium | Opus medium |
+| finding a bug | Opus xhigh | Opus medium | Sonnet medium |
+| audit, security, release, the readers of `spec` | Sonnet xhigh | Sonnet medium | Sonnet medium |
+| review | Sonnet xhigh | Sonnet medium | Sonnet low |
+| looking around (`Explore`) | Sonnet xhigh | Haiku medium | Haiku medium |
+| critical building, review, security, release | Opus xhigh | Opus high | Opus medium |
+| after a failure | Opus xhigh | Opus medium | Opus medium |
+| main session | Opus, your own `/effort` | Opus | Sonnet |
 
-Fable appears in no column. It runs only on max20 and only when your turn says "use fable".
-Agent frontmatter `model:` mirrors the max20 column.
-A general-purpose call that only reads runs on Haiku when its description starts with `[haiku]` or
-your turn says "use haiku": general-purpose is unguarded, so the label is honoured within the ceiling.
+`hooks/model-policy.json` holds this table and is the place to change it.
 
-## 4. Escalation
+## Where it happens
 
-Triggers: a retry marker in the prompt ("previous attempt failed"), or no plan marker and
-`prompt_router.classify` rates the work size L with risk 2 or more. Only executor roles (those with a
-`tiers.<tier>.escalate` entry: test, impl, integrate, security) escalate, and only to the model in
-that entry, inside the ceiling. A very complex task on pro therefore gets Sonnet, never Opus. On max5
-a planned small impl task drops to Haiku. On max20 executors already run Opus, so escalation is a no-op.
-`escalation.plan_markers` also count `docs/designs/<name>.md` and `design_draft.md` (EGM design docs).
+- `hooks/prompt_hook.py` reads your words and stores them (`hooks/lib/model_state.py`). `hooks/opus-guard.py` applies them to agents.
+- With the mercy mod, `mods/mercy/hooks/features/model-caps.ts` covers workflow agents too, and skills that run in an agent of their own
+  (`/santa-review`). It also reaches agents that run already: "use opus" and "dont use sonnet" count from their next request, an effort when they are
+  continued. What you say about one thing ("for the readme") leaves them alone. An effort that a workflow script names for an agent stays, on Ultra when
+  it is above `xhigh`. The levels in our own workflows are for the smaller plans.
+- Without the mod, `hooks/workflow-model-guard.py` writes the rules into the workflow script, also into saved workflows that it starts by name and
+  into a script that runs a second time. It does not learn of a failed attempt inside a workflow, and a workflow that a plugin brings along keeps its own choice. An agent
+  that runs or is resumed keeps the model it started with, and a skill that runs in an agent of its own the model and effort of that agent's file.
+- A fork always keeps its parent's model. With the mod it follows the effort you set.
+- The mod and the hooks follow the same rule and pass the same cases (`hooks/tests/fixtures/model_cases.json`), so change `hooks/lib/model_mode.py` and
+  `mods/mercy/hooks/lib/modelcaps.ts` together.
+- The plan is read from the login at session start (`hooks/lib/plan_tier.py`; it reads the plan's name, never a token).
 
-## 5. Usage guard
+## Looking at it
 
-`lib/usage_guard.state()` reads the newest `state/session-bridge/<sid>.json` younger than 10 minutes
-(`five_hour_pct`, `five_hour_resets_at`, written by the statusline). It turns on at 80 % of the
-5-hour window and off below 70 % or once `resets_at` has passed. While it is on:
-
-| | pro | max5 / api | max20 |
-|---|---|---|---|
-| executors | haiku | one step down, at most sonnet | one step down, at most sonnet |
-| judges | haiku | sonnet | sonnet |
-| fable | - | - | paused, runs as sonnet |
-
-A flip rewrites `state/usage-guard.json` and regenerates the saved workflows in the background.
-The statusline shows a down arrow while the guard is on. The guard never raises a model (a judge
-pinned to haiku stays haiku). Explicit models you asked for in your own turn, any role your per-turn
-phrase names (inside the ceiling), and a global `<model>-only-mode` flag are not stepped down (fable still
-pauses); a per-project pin is, in opus-guard and in Workflow scripts alike. API-key logins have no 5-hour window, so the guard
-never activates for them.
-
-## 6. Forcing a model
-
-**Main session.** `bin/claude` (the launcher on PATH) starts an interactive session with
-`--model <tier main>` (Sonnet on Pro / Max 5x / API, Opus on Max 20x; `main` in
-`state/plan-tier.json`) only when nothing else chose one: no `--model` on the command line, no
-`ANTHROPIC_MODEL`, and no `"model"` key in `~/.claude/settings.json` (a saved `/model` pick wins across
-launches; when Claude Code's org-default sync deletes it, the tier default returns). `-p`, `--bare`,
-nested launches and subcommands (`claude mcp ...`, `claude logs <id>`, every name in `claude --help`
-Commands) get nothing added. The launcher re-detects the tier when `.credentials.json` is newer than
-`state/plan-tier.json` (a login since the last session). Doctor row `launcher-model`
-shows which rule applied. The Windows replica has no launcher yet: its main session keeps the account
-default.
-
-- **This turn:** say "use opus", "use haiku", "use sonnet" or "use fable". An explicit `model` on a
-  call (or a `[model]` label) moves any agent to a tier's ask-only model (Sonnet and Opus on pro, Opus
-  on max5/api, Fable on max20) or moves a judge, executor or pin only when your turn carries that
-  phrase; otherwise it is honoured within the ceiling and the usage guard still applies. On pro a
-  `[opus]` or `[sonnet]` label alone keeps the Haiku worker (RT-10); a `[fable]` label lands on Sonnet
-  on max5/max20 (the "fable floor", named in the routing log) and stays on the role model on pro.
-- **This project:** "use opus for this project" or `scripts/model-mode.py opus|haiku|sonnet|fable|clear`.
-  A pin above the ceiling is stored capped (`opus` on pro is stored as `sonnet`, with a one-line
-  reason) and capped again on read if the tier drops later.
-- **Everywhere:** `touch ~/.claude/state/<model>-only-mode` (haiku > sonnet > opus > fable). The
-  flag is capped to the ceiling too.
-
-Refused per tier: pro never runs Opus or Fable; max5 never runs Fable and lifts judges or
-executors to Opus only on your phrase (or a pin or flag); max20 runs Fable only on your phrase.
-
-## 7. Workflows
-
-Inline scripts get an injected `__wfAgent` wrapper. It finds the role by `agentType`, then by an
-`opts.label` word token that equals or starts with a `roles.labels` key (`review:pkg`, `integrator`
-match; `preview-pages`, `inspect-logs`, `redesign` do not), then `default`, and applies the tier
-model with the usage step-down and ceiling already computed. Escalation lifts executor roles only:
-a retry marker in `args.task`/`args.brief` lifts every call; a retry marker in one call's prompt
-lifts that call at run time (a fix-loop template in the script does not lift its first call); the
-size/risk rule reads the script text plus task and brief once. An explicit `opts.model` is honoured
-within the ceiling except a tier's ask-only model (Sonnet/Opus on pro, Opus on max5/api, Fable on max20), which needs your
-phrase this turn; fable always needs it, and the usage guard steps a bare literal down.
-
-Saved scripts (`scriptPath`, `name`) are never rewritten. They were rendered per tier by
-`scripts/build_workflows.py`, which records `workflows/.rendered.json`. When `args.task` or
-`args.brief` escalates, the guard adds `args.tier_hint = "escalate"` and the script uses its `:up`
-models. The guard says something only when `.rendered.json` is missing or disagrees with the current
-tier or usage state; then it regenerates the library in the background.
-
-Turn caps live in the same policy file: `turn_caps.agents` is the per-agent table that frontmatter
-`maxTurns` must equal (the only cap a Workflow agent runs under), `turn_caps.schema_floor` the minimum
-per role for every agentType a saved template calls, and `turn_caps.report_reserve` (6) the turns kept
-for the report. `hooks/subagent-context.py` renders them as the SubagentStart line
-`TURN CAP n: by turn d …` with `d = max(n - reserve, n // 2)`.
-
-## 8. State files and telemetry
-
-```
-state/plan-tier.json      {"schema":1,"tier":"max20","source":"credentials","detected_at":<epoch s>,
-                           "detail":"max/default_claude_max_20x","main":"opus","notice":"<line>"}   (no token, ever)
-state/usage-guard.json    {"schema":1,"active":true,"five_hour_pct":83.0,"resets_at":<epoch s>,
-                           "since":<epoch s>,"tier":"max20"}
-state/session-bridge/<sid>.json   statusline output; read for five_hour_pct / five_hour_resets_at
-state/model-modes/<repo_key>      per-project pin (one word)
-```
-
-`model` in settings.json is rendered from the tier on first render. If you remove it with `/model` →
-Default, the installer keeps it removed (not drift); a tier change re-adds it only while the key is present.
-Claude Code itself deletes a user-settings `model` when the org default-model record changes, so the
-main session's tier model rides on the launcher instead (§6); `main` in `plan-tier.json` is what it reads.
-
-Every decision appends a row to `hooks/.telemetry/<sid>.model-routing.jsonl`:
-`{ts, agent, model, reason, tier, usage_guard, fallback}` from opus-guard and
-`{ts, agent: "workflow:<name>", model, reason, tier, usage_guard, escalated, drift}` from the
-workflow guard. The reason names `tier-cap`, `usage-guard`, `escalated` or `ignored` when they
-applied. `plan-tier-detect` logs `{tier, source, changed, ok}` to the hook telemetry.
-
-## 9. Cost notes
-
-Haiku is the default worker on pro, max5 and api; max20 has no Haiku role since 2026-10-31 (§3). The opus-guard note is one short sentence per Agent call; the
-workflow guard says nothing on saved scripts unless something drifted.
-
-## 10. Tests
-
-```
-python3 -m pytest hooks/tests/test_opus_guard.py hooks/tests/test_opus_guard_explicit.py \
-  hooks/tests/test_model_policy_consistency.py hooks/tests/test_workflow_model_guard.py \
-  hooks/tests/test_model_mode.py hooks/tests/test_model_advice.py hooks/tests/test_usage_guard.py \
-  tests/test_plan_tier.py -q -p no:cacheprovider
-```
-
-Tests pin the tier with `tests/fixtures/plan-tier/tier_fixture.py` and never read real credentials.
+- `python3 scripts/model-mode.py` shows the pin, what you set in open sessions, the plan and the usage guard; `… opus xhigh` pins the project you are in.
+- `python3 scripts/agent_costs.py --days 7` shows which model really answered, per day and agent, with tokens and list price.
+- `hooks/.telemetry/<session>.model-routing.jsonl` holds what was asked for each agent, why, and what answered.

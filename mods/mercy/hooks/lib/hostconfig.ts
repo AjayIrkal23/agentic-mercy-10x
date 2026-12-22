@@ -1,6 +1,5 @@
-// Pure readers of the workbench's own files at session start: the rendered settings
-// (which interpreter runs dispatch.py), skills-index.json (skills hidden from the model)
-// and where `hooks/` sits relative to the mod.
+// Pure: where `hooks/` sits relative to the mod, and which interpreter the rendered
+// settings use to run its scripts.
 
 /** `~/.claude/mods/mercy` → `~/.claude/hooks`, keeping the platform's separator. */
 export function hooksDirFrom(pluginRoot: string): string {
@@ -31,10 +30,4 @@ export function pythonFrom(settings: unknown): string[] | undefined {
     }
   }
   return undefined
-}
-
-/** Skill names flagged `hidden` in skills-index.json. */
-export function hiddenFrom(text: string): Set<string> {
-  const skills = (JSON.parse(text) as { skills?: Record<string, { hidden?: boolean }> }).skills ?? {}
-  return new Set(Object.entries(skills).filter(([, v]) => v && v.hidden).map(([k]) => k))
 }

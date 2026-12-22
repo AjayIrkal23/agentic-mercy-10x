@@ -105,4 +105,4 @@ def test_the_default_opener_is_https_only_and_fetch_keeps_http_for_localhost():
     with pytest.raises(ValueError):
         safe_fetch._open_https("http://h/a", 1)
     with pytest.raises(ValueError):
-        safe_fetch._open("ftp://h/a", 1)  # fetch(): http(s) only, the ollama probe is http://127.0.0.1
+        safe_fetch.fetch("ftp://h/a", 1)  # http(s) only: the ollama server is http://127.0.0.1

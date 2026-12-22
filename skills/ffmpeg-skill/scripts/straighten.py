@@ -22,7 +22,7 @@ import argparse
 import math
 import sys
 
-from _common import add_common, apply_common, aac_args, cfr_args, with_cfr, default_output, die, drawn_chain, emit, ffmpeg_base, info, probe, run_keeping_subtitles, validate_color, video_args, X264_PRESETS, fmt_secs
+from _common import add_common, apply_common, refuse_unread, aac_args, cfr_args, with_cfr, default_output, die, drawn_chain, emit, ffmpeg_base, info, probe, run_keeping_subtitles, validate_color, video_args, X264_PRESETS, fmt_secs, fps_value
 from _common.emit import note
 from _common.probe import display_size, square_pixels, square_pixels_note
 
@@ -31,26 +31,23 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input")
     ap.add_argument("-o", "--output", help="output file (default: <name>_straighten.<ext>)")
-    ap.add_argument("--degrees", type=float, required=True, help="rotation angle in degrees, -45..45, positive = clockwise")
+    ap.add_argument("--angle", "--degrees", dest="degrees", type=float, required=True, help="rotation angle in degrees, -45..45, positive = clockwise")
     ap.add_argument("--fit", choices=["crop", "pad"], default="crop",
-                     help="crop (default): scale up to fill the frame, no visible corner gap; pad: keep the full picture, fill the corner gaps with --fill-color")
-    ap.add_argument("--fill-color", default="black", help="corner fill colour with --fit pad (default black)")
+                     help="crop (default): scale up to fill the frame, no visible corner gap; pad: keep the full picture (no crop), fill the corner gaps with --fill-color")
+    ap.add_argument("--pad-color", "--fill-color", dest="fill_color", default="black", help="corner fill colour with --fit pad (default black)")
     ap.add_argument("--audio-stream", type=int, default=0,
                      help="which audio stream of the input to keep, 0-based in file order (default 0)")
     ap.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
     ap.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
-    ap.add_argument("--fps", type=float, help="force a constant output frame rate (recommended for VFR sources)")
+    ap.add_argument("--fps", type=fps_value, help="force a constant output frame rate (recommended for VFR sources)")
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
-    if args.fps is not None and args.fps <= 0:
-        die(f"--fps must be positive, got {args.fps:g}")
 
-    if not -45 <= args.degrees <= 45:
-        die(f"--degrees must be -45..45, got {args.degrees:g}")
     if args.degrees == 0:
         die("--degrees must be nonzero (nothing to straighten)")
     validate_color(args.fill_color, "--fill-color")
+    refuse_unread(ap, args, [("fill_color", args.fit == "pad", "with --fit pad")])
 
     meta = probe(args.input)
     if not meta.get("video"):

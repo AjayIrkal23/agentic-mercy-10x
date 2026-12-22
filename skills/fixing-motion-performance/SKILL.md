@@ -1,30 +1,9 @@
 ---
 name: fixing-motion-performance
-description: Audit and fix animation performance issues including layout thrashing, compositor properties,
-  scroll-linked motion, and blur effects. Use when animations stutter, transitions jank, or reviewing
-  CSS/JS animation performance.
-when_to_use: Animation jank / stutter, layout thrash, will-change, compositor-only properties, scroll-linked
-  motion perf.
+description: 'Find why an animation stutters and repair it: layout reads and writes in turn, animated size or position, large blurs, scroll listeners, too many layers. Use when motion or scrolling is not smooth, or when CSS and JavaScript animation is reviewed.'
 paths:
 - '**/*.{css,scss}'
 - '**/{animations,motion}/**'
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - jank
-    - stutter
-    - animation performance
-    - layout thrash
-    - will-change
-    - compositor
-    - scroll perf
-    - 60fps
-    intents:
-    - REVIEW
-    - DEBUG
 ---
 
 # fixing-motion-performance

@@ -1,110 +1,54 @@
 ---
 name: update-docs
-description: 'Documentation lifecycle: read repo docs before substantive coding (Phase A) and sync Markdown/MDX, changelogs, READMEs, and PR docs after implementation (Phase B). Stack-neutral; Next.js monorepo mapping in references/.'
-when_to_use: Use when asked what docs a change affects, to sync docs with code, to scaffold docs for a feature, or when editing docs/, *_docs/, or README files.
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 1216
-  triggers:
-    keywords:
-    - update docs
-    - update the docs
-    - sync docs
-    - docs affected
-    - which docs
-    - document this change
-    - readme
-    - changelog
-    - server_docs
-    - frontend_docs
-    - mdx
-    paths: []
-    intents:
-    - backend
+description: "Which documents a change makes wrong and how to correct them: README, frontend_docs, server_docs, PROJECT_LINKAGES, CODEX.md entries, decision records. Use after a change to routes, contracts, settings or behaviour, before a commit in a repository with doc folders, or for \"update the docs\"."
 ---
-# Update documentation
+# Documents that stay true
 
-Guides updating project documentation to match code changes. This skill is **generic**; repo-specific mappings live under `references/` and in your own repository.
+Whoever makes the change corrects the documents, in the same piece of work. The question is not "what can I write" but "which sentence is
+wrong now".
 
-## Two-phase workflow (read first, sync after)
+## Find it
 
-Many repositories expect **documentation before implementation** plus **explicit doc sync before handoff**.
+1. List what changed in behaviour: routes, request and response, fields, settings, environment names, permissions, commands, screens. A
+   refactor or a style fix usually changes no document.
+2. Search the documents for each name, old and new. jdocmunch searches large doc folders by section.
+3. The repository says where things live (root `CLAUDE.md` or `AGENTS.md`). The usual places:
 
-### Phase A — Read (pre-implementation)
+| Place | Holds |
+|---|---|
+| `server_docs/` | endpoints, contracts, models, jobs, one numbered file per feature |
+| `frontend_docs/` | routes, screens, state, data access |
+| `PROJECT_LINKAGES.md` | what belongs together across client and server |
+| `README.md` | commands, setup, environment names |
+| `infra/`, `docs/RUNBOOK.md` | deploy, servers, backup |
+| `CODEX.md` | decisions, traps, things that failed |
+| a folder's `CLAUDE.md` | rules and traps of that folder: `dox-doc-tree` |
 
-- Open the repo **`AGENTS.md`** / root **`CLAUDE.md`** (or equivalent onboarding doc) whenever it exists at the workspace root; a repo's own `.claude/` may carry a documentation-lifecycle checklist with its mandatory reading order — follow it when present.
-- Narrow scope to the playbook + domain READMEs for the stacks you touch (server vs client); do not read the entire tree blindly—follow the project's mandatory reading order.
+In a repository with `server_docs/` or `frontend_docs/`, a commit that changes server or client code without a change there is held back,
+because the documents drifted before. If the change really needs none, say why in one line.
 
-### Phase B — Sync (post-change)
+## Write it
 
-Continue with **Workflow §1–§5** below. Map each behavioral diff to the doc tree that owns it (server docs for contracts/routes/domain behavior, client docs for routing/state/API layering, a cross-layer linkage doc when paths or domains change, and any audit/action taxonomy the repo keeps next to its routes).
+- Change the sentence that is wrong. Keep the file's structure, its numbering and the owner's own words. Do not rewrite a page for one fact.
+- Present tense, what is true now. The history is in git.
+- Every path, name and command you write exists: check it. Never a secret, not even a shortened one.
+- A new feature gets the next free number in the folder and a line in its index.
+- Repair links to anything you moved or renamed.
 
-**Handoff:** (**1**) Plan before substantive multi-file work (`plan-mode-gate`). (**2**) After behavioral edits, **`dead-code-and-change-audit`** and **`fix-lint-format`** on touched surfaces where applicable. (**3**) Before handoff: Superpowers **`verification-before-completion`**, skim **`code-review-and-quality`**; then **`using-agent-skills`** for any leftover relevant skills.
+## CODEX.md
 
-Hooks and `.claude/rules` may remind you at session start/stop but **cannot replace** Phase A/B.
+One entry in the fitting section, added with a small edit: `- [YYYY-MM-DD] <what>. <why, and what breaks otherwise>.` The usual sections
+are Architecture Decisions, Patterns We Use (and WHY), Things We Tried That Failed, Known Fragile Areas, Naming Conventions; follow the
+file if it has others. Write one when the code alone would lead the next person wrong, not for status or ticket numbers. If the file is
+over its own limit, move the oldest entries to an archive section instead of deleting them.
 
-## When to use
+## Decision record
 
-- Docs-impact questions: "what docs need updating?", "does this need a README change?"
-- Editing or adding Markdown/MDX, changelogs, API docs, architecture notes
-- After features that change public APIs, routes, config, or user-visible behavior
+`docs/adr/NNNN-<slug>.md`, or where the repository keeps them. Only when all three hold: hard to undo, surprising to a reader, and a real
+choice between alternatives. One paragraph is enough: the situation, the decision, the reason. Add the rejected option when someone would
+propose it again.
 
-## Workflow
+## Are the documents good enough to work from?
 
-### 1. Understand the change set
-
-```bash
-git status
-git diff
-git diff --staged
-# Optional: compare to integration branch
-# git diff main...HEAD --stat
-```
-
-Identify **behavioral** changes (APIs, routes, errors, config) — those almost always need doc updates.
-
-### 2. Map code → docs
-
-- **This repository:** use project `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, CI config, or a local doc index for where docs live.
-- **Next.js upstream layout:** if you are in the Next.js repo, use [references/upstream-nextjs/CODE-TO-DOCS-MAPPING.md](references/upstream-nextjs/CODE-TO-DOCS-MAPPING.md) and [references/upstream-nextjs/DOC-CONVENTIONS.md](references/upstream-nextjs/DOC-CONVENTIONS.md).
-- **Split monorepos (client + server packages):** see the **optional** illustrative map [references/examples/sample-monorepo-docs-map.md](references/examples/sample-monorepo-docs-map.md); adapt paths to your tree.
-
-### 3. Edit with confirmation
-
-For non-trivial doc changes:
-
-1. Show what you plan to change
-2. Apply edits preserving existing tone and structure
-3. Keep examples and code fences accurate and runnable where applicable
-
-### 4. Validate
-
-Run checks documented for **this** repo (`AGENTS.md`, `README`, or CI). Typical patterns:
-
-- **Node:** `npm run lint`, `pnpm lint`, `yarn lint`, and/or `npm run build` from the **package root** that owns the change
-- **Go:** `make lint`, `go test ./...`, or equivalents from the **module root** that owns the change
-
-If multiple packages exist (e.g. `client/` and `server/`), run the relevant commands **per package** as documented.
-
-### 5. Checklist before commit
-
-- [ ] User-facing behavior matches what the doc claims
-- [ ] Links and paths are valid
-- [ ] New options / routes / errors are documented
-- [ ] Cross-links updated when navigation or filenames changed
-- [ ] Lint/format passes for the doc toolchain in this repo
-- [ ] Repo-specific lifecycle checklist (if the repo ships one under `.claude/`) — Phase B + Handoff complete
-
-## References
-
-- [examples/sample-monorepo-docs-map.md](references/examples/sample-monorepo-docs-map.md) — optional placeholder pattern for split layouts (project-specific trees belong in that repo's `.claude/`; see `~/.claude/docs/project-templates/`)
-- [upstream-nextjs/](references/upstream-nextjs/) — Next.js maintainer-oriented conventions (vendored)
-
-ECC graft: `references/ecc-living-docs.md` — four doc roles: reference, how-to, explanation, tutorial.
+Before larger work in an area, compare dates (`git log -1 --format=%cs -- <code folder>` against its document) and look up three to five
+names the document mentions. Missing or stale: say so in one line, trust the code, and correct the part you touch.

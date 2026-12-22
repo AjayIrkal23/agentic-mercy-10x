@@ -1,22 +1,6 @@
 ---
 name: frontend-server-data-patterns
-description: "Frontend query state for server-backed screens: the query object as source of truth, server-driven filtering/sorting/pagination/search, and the loading/empty/error/success states for API-backed tables, lists, and search pages."
-when_to_use: Use when building or changing an API-backed table, list, or search screen, a use*-data hook, or a queries/ module with server-driven filter, sort, or pagination.
-paths:
-  - "**/hooks/use*.{ts,tsx}"
-  - "**/*Table*.tsx"
-  - "**/*List*.tsx"
-  - "**/queries/**"
-metadata:
-  schema: 1
-  category: frontend
-  surfaces: [frontend]
-  platforms: [linux, darwin, windows]
-  token-cost: 468
-  triggers:
-    keywords: [table, list, search screen, query state, query object, server-driven, filtering, sorting, pagination, async ui, loading state, empty state, api-backed]
-    paths: [/hooks/use, /src/hooks/, /queries/, Table, List, use-]
-    intents: [frontend, implement]
+description: "The owner's pattern for tables, lists and search screens fed by an API: one query object, server-side filter, sort and pagination, loading, empty and error states. Use when building or fixing a data table, list, filter bar or search page."
 ---
 # Frontend Server Data Patterns
 

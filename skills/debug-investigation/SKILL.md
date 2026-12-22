@@ -1,106 +1,49 @@
 ---
 name: debug-investigation
-description: 'Evidence-first debugging: reproduce, classify the failing surface, form hypotheses, and demonstrate the root cause before proposing a fix.'
-when_to_use: Use when the cause of a bug, regression, crash, or unexpected behavior is unknown.
-metadata:
-  schema: 1
-  category: debug
-  surfaces:
-  - backend
-  - frontend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 860
-  triggers:
-    keywords:
-    - debug
-    - debugging
-    - bug
-    - crash
-    - crashes
-    - root cause
-    - stack trace
-    - regression
-    - not working
-    - doesn't work
-    - broken
-    - flaky
-    - fails randomly
-    - unexpected behavior
-    - reproduce
-    - diagnose
-    - figure out why
-    paths: []
-    intents:
-    - debug
+description: "Finding the real cause before changing code: reproduce, compare with what works, test one idea at a time, measure slow things. Use for \"not working\", \"still same\", \"it broke again\", a crash, a flaky test, wrong data, or something slow or laggy whose cause nobody has shown."
 ---
-# Debug Investigation
+# Finding the cause
 
-## Overview
+A fix without a shown cause usually moves the problem. The cause is shown when you can name the input, the state and the line, and
+when changing that one thing makes the failure appear and disappear.
 
-This is the debugging shell.
+"Still same" means the last fix missed. Go back to the reproduction; do not add a second fix on top of the first. Undo what did not help.
 
-It does not assume frontend and backend both matter. It classifies the failing surface first, then uses the matching domain skills to trace the problem.
+## The way that works
 
-## Use When
+1. **Get a failure you can run.** A failing test, a request against the running app, the CLI with a fixture, a captured payload replayed
+   through the function. Seconds, not minutes. Check that it is his failure and not a neighbour of it. For something that fails
+   sometimes, run it in a loop and raise the rate until it fails often.
+2. **Read the whole error,** then what changed: `git log -p` on the files, new versions, environment names, data.
+3. **Find where it breaks.** Across several parts (browser, API, worker, database) look at what goes in and out at each border once,
+   and let that show the part. Then follow the wrong value backwards to where it was made. Fix it there, not where it surfaced.
+4. **Compare with something that works:** a sibling screen, another company, the previous version. List every difference, also the ones
+   that "cannot matter".
+5. **One idea at a time.** "If X is the cause, then Y will happen." Test it with the smallest change. If it is wrong, take the change
+   out again.
+6. **Fix, with the reproduction as a test.** Then run it, the neighbours and the package's tests. Search for the same mistake elsewhere
+   and report it.
 
-- The failure source is unclear.
-- A regression, crash, or unexpected behavior needs evidence.
-- You need root cause before choosing the fix.
+After three fixes that did not hold, the design is the suspect. Say so, with what each attempt showed.
 
-## Do Not Use
+## Where his bugs usually sit
 
-- Straightforward implementation work.
-- Design-first tasks.
-- Documentation lookup without an actual failure to investigate.
+- Works on the PC, not on the server: environment name missing in Coolify, build-time variable baked into the bundle, an old image, a
+  service worker serving the old page.
+- Empty list or missing field: the response schema dropped the field (Fastify), a string id in a Mongo `$match`, the wrong tenant, a soft
+  delete filter, an envelope parsed twice.
+- Wrong time: India time on the server against UTC in the database or the browser.
+- Works after a reload only: stale cache, an effect without its dependency, a listener added twice.
+- Data that is already wrong stays wrong after the code fix: say whether it needs a repair.
 
-## Surface Selection Rule
+## Slow, laggy, high memory
 
-Choose the failing surface first:
+Measure before you change anything, on data the size of his real data: the endpoint's time and its queries (`explain`), a browser
+performance trace, the render count, memory over time. Name the largest part. Change that one thing, measure again the same way, several
+runs, and give both numbers. Limits and tools: `performance-optimization`.
 
-- Backend-only: load the mandatory Backend Core Compliance Set before forming hypotheses: `backend-standards-always-follow`, `service-layer-standards`, `backend-api-standards`, `backend-error-handling`, and `backend-performance-standards`. Preserve `api-contract-standards` for envelope/contract work and `scaffold-standards` for domain or skeleton creation.
-- Frontend-only: load the Frontend Core Compliance Set before forming hypotheses: `vite-react-best-practices` for React/Vite/UI/code failures (`expo-react-native` for React Native / Expo; `debug-broken-ui` when the app is running), plus `frontend-standards-always-follow`, `frontend-structure-standards`, `frontend-response-handling`, `frontend-server-data-patterns`, and `react-hooks-patterns`.
-- Cross-surface: load the Frontend Core Compliance Set and Backend Core Compliance Set, then narrow to the actual failing handoff.
+## Clean up and report
 
-Use `project-reference-linkage` when tracing linked layers.
-Use `mcp-usage-standards` when repo, DB, logs, or external system truth must be verified.
-
-## Workflow
-
-### Phase 1 — Reproduce
-1. Confirm the bug is reproducible in a minimal isolated case.
-2. Write a failing test or script that demonstrates the defect before touching any source code.
-3. Record the exact input, environment, and output that causes the failure.
-4. Verify the reproduction is deterministic (fails every time, not flakily).
-
-### Phase 2 — Minimise
-1. Strip the reproduction case to the smallest set of files, inputs, and dependencies.
-2. Remove unrelated code paths, environment noise, and network dependencies.
-3. If the minimal case no longer fails, add back pieces until it fails again — that is the root cause scope.
-
-### Phase 3 — Hypothesise
-1. List all plausible root causes (do not commit to one yet).
-2. Order by likelihood based on evidence: recent changes, error messages, stack traces, logs.
-3. For each hypothesis, define a concrete observable that would confirm or refute it.
-4. Do not fix anything yet — hypothesis must precede instrumentation.
-
-### Phase 4 — Instrument
-1. Add targeted logging or assertions to the narrowed scope — no broad logging.
-2. Run the minimal reproduction case with instrumentation.
-3. Observe which hypothesis the evidence supports.
-4. If no hypothesis is confirmed, add one more instrument and repeat from Phase 3.
-5. Once root cause confirmed: implement the fix in the narrowest scope possible, run the reproduction test (it must now pass), then run the full test suite.
-
-## Output Contract
-
-- Failure summary.
-- Touched surfaces and trace path.
-- Evidence-backed root cause or smallest suspect area.
-- Minimal safe fix.
-- Verification steps.
-
-## References
-
-- Use `references/full-guide.md` if you need the previous full strict guide.
+Tag temporary logs (`[DEBUG-a4f2]`) so that one search removes them. Report the cause with file and line, the evidence, the fix, what
+you ran, and what is still unproven. If you could not reproduce it, say that first, list what you tried and what would settle it (a log,
+a HAR file, access). In production only read; a change there needs his word.

@@ -1,56 +1,32 @@
 ---
 name: docker-compose
-description: 'Docker Compose files for local dev and small deployments: services, named volumes, env files, healthchecks with depends_on conditions, and validation with docker compose config without bringing a stack up.'
-when_to_use: Use when writing or reviewing compose.yaml / docker-compose.yml, Dockerfiles for those services, healthchecks or local dev databases.
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  triggers:
-    keywords:
-    - docker compose
-    - docker-compose
-    - compose file
-    - compose.yaml
-    - docker-compose.yml
-    - healthcheck
-    - service_healthy
-    - depends_on
-    - dockerfile
-    - named volume
-    - container
-    intents: []
+description: "Compose files and Dockerfiles the owner's way: named volumes, health checks that work, start order, hardening, and checking a file without starting it. Use when writing or reviewing compose.yaml, a Dockerfile, a health check or a local database container."
 ---
 # Docker Compose
 
-**Never run `docker compose up` (or `start`, `run`, `restart`) unless the user asks.**
-Bringing a stack up starts servers, binds ports and can write into volumes; validation
-does not need it.
+`docker compose up`, `start`, `run` and `restart` start servers, bind ports and write into volumes, so they are the owner's step
+unless he asked for it. Checking a file does not need them:
+
+```bash
+docker compose config --quiet      # schema and interpolation, exits non-zero on an error
+docker compose config --services
+docker compose build               # when he wants the image checked; starts nothing
+```
+
+Say what still needs a real start: health checks passing, ports reachable.
 
 ## File shape
 
-- Name it `compose.yaml` (or keep the repo's existing `docker-compose.yml`); no top-level
-  `version:` key (obsolete in Compose v2).
-- One service per process; build app images from a Dockerfile, pin third-party images to
-  a major.minor tag (`mongo:7.0`), never `latest`.
-- Data in **named volumes** (`volumes: { mongo-data: {} }`), source code in bind mounts
-  only for dev hot-reload.
-- Config through `env_file: .env` plus `environment:` for non-secret values; commit a
-  `.env.example`, never the `.env`. Secrets do not go into the compose file or the image.
-- Publish only the ports a person needs from the host; services talk over the default
-  network by service name (`mongodb://mongo:27017/app`).
-
-## Healthchecks and start order
+- `compose.yaml`, or the repository's existing `docker-compose.yml`. No top-level `version:`.
+- Pin third-party images to a major.minor tag (`mongo:8.0`), never `latest`. MongoDB 7.0 ends in August 2027.
+- Data in named volumes; source code in bind mounts only for hot reload.
+- `env_file: .env` plus `environment:` for values that are not secret. Commit `.env.example`, never `.env`.
+- Publish only the ports a person needs. Services reach each other by service name (`mongodb://mongo:27017/app`).
 
 ```yaml
 services:
   mongo:
-    image: mongo:7.0
+    image: mongo:8.0
     volumes: [mongo-data:/data/db]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
@@ -62,8 +38,7 @@ services:
     build: ./server
     env_file: .env
     depends_on:
-      mongo:
-        condition: service_healthy
+      mongo: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
       interval: 15s
@@ -73,33 +48,22 @@ volumes:
   mongo-data: {}
 ```
 
-- `depends_on` without `condition: service_healthy` only orders container start, not
-  readiness.
-- The healthcheck command must exist inside the image (`wget` is in Alpine/BusyBox,
-  `curl` often is not); the app exposes a cheap health route that does not hit every
-  dependency.
+## Traps
 
-## Dockerfile for the app service
+- `depends_on` without `condition: service_healthy` orders the start, not the readiness.
+- The health check command must exist inside the image: `wget` is in Alpine and BusyBox, `curl` often is not. The health route is
+  cheap and does not touch every dependency.
+- Never mount `/var/run/docker.sock` into a service.
 
-Multi-stage: install with the lockfile (`npm ci`), build, then copy only the runtime
-output and production deps into a slim final stage; run as a non-root user; a
-`.dockerignore` excludes `node_modules`, `.env`, `.git`, build output.
+## Images and hardening
 
-## Validate without starting anything
+Multi-stage: copy `package.json` and the lockfile, install, then copy the source and build, so that a code change does not install
+again; last, copy only the runtime output and production dependencies into a slim final stage. A cache mount keeps npm's downloads
+between builds even when the lockfile changes (BuildKit; Coolify uses it too):
 
-```bash
-docker compose config --quiet          # schema + interpolation check, exits non-zero on error
-docker compose config --services       # the services it will create
-hadolint Dockerfile                     # if installed
+```dockerfile
+RUN --mount=type=cache,target=/root/.npm npm ci
 ```
 
-`docker compose build` is acceptable when the user wants the image checked; it starts no
-containers. Report what still needs a real `up` (healthchecks passing, ports reachable)
-as the user's step.
-
-## Not this skill
-
-CI pipelines (`ci-cd-and-automation`), production rollout and rollback
-(`shipping-and-launch`), Kubernetes manifests.
-
-ECC graft: `references/ecc-docker.md` — internal networks, non-root user, read-only filesystem, no docker socket.
+Run as a non-root `USER`. `.dockerignore` excludes `node_modules`, `.env`, `.git` and build output. For anything public:
+databases on a network with `internal: true`, `read_only: true` with explicit writable mounts, `cap_drop: [ALL]`.

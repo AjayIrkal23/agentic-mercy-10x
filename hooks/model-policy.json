@@ -1,165 +1,91 @@
 {
-  "version": 2,
-  "_about": "Single routing truth (2026-10-29, plan tiers around Haiku 5.5). state/plan-tier.json picks a column of `tiers`, the agent's role the row; escalation, usage guard and ceiling adjust it; the user's /model and per-turn phrases win. Haiku is the default worker; above 100K prompt tokens it costs 5x, so Haiku roles keep autoCompactWindow at 120000. Merged from ECC the-longform-guide.md#model-routing-table, commands/model-route.md, rules/common/performance.md (the hooks enforce it). model_ids are Agent-tool aliases. Doc: docs/MODEL-ROUTING.md.",
-  "model_ids": {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "fable"},
-  "model_order": ["haiku", "sonnet", "opus", "fable"],
-  "default": "sonnet",
+  "version": 3,
+  "_about": "Which model and effort a subagent runs on. A cell is \"model/effort\". Explained in docs/MODEL-ROUTING.md; read by hooks/lib/model_mode.py and mods/mercy/hooks/lib/modelcaps.ts, which give the same answer.",
+  "_owner_only": "Runs only when the owner names it. An agent that asks for it on its own gets the next model below.",
+  "owner_only": "fable",
+  "_guard_model": "The strongest model an automatic choice gets while a usage window is nearly full.",
+  "guard_model": "sonnet",
+  "_roles": "Agent type (lower case) -> role. `workflow-subagent` is a workflow agent without a type. A type that is not listed, such as an agent of a project or a plugin, keeps the model and effort of its own file, unless the owner's words, critical work, a retry or the call name a model; then it counts as `default`.",
   "roles": {
-    "_comment": "subagent_type (lowercased) -> role; unknown -> `default`. `labels`: Workflow opts.label substring -> role when agentType is absent. `guarded`: an explicit model moves these only with the user's phrase (E-04).",
-    "agents": {
-      "explore": "explore", "claude-code-guide": "explore",
-      "docs-sync-agent": "docs", "deadcode-reaper": "docs", "memory-codex": "docs",
-      "qa-verifier": "verify",
-      "test-author": "test",
-      "implementation-engineer": "impl", "backend-implementor-specialist": "impl",
-      "frontend-implementor-specialist": "impl", "refactor-specialist": "impl",
-      "integrator-specialist": "integrate",
-      "security-sentinel": "security",
-      "santa-reviewer": "judge", "frontend-uiux-designer": "judge", "planning-director": "judge",
-      "spec-architect": "judge", "debug-detective": "judge", "audit-specialist": "judge", "plan": "judge",
-      "egm:egm-zoom-out": "judge", "egm:egm-comprehension": "judge", "egm:egm-design": "judge",
-      "egm:egm-structural": "judge", "egm:egm-style": "judge", "egm:egm-implementation-readiness": "judge",
-      "egm:egm-codebase-details": "judge", "egm:egm-synthesizer": "judge",
-      "egm:egm-bootstrap-orchestrator": "default"
-    },
-    "labels": {"spec": "judge", "plan": "judge", "review": "judge", "santa": "judge", "design": "judge", "debug": "judge",
-               "audit": "judge", "backend": "impl", "frontend": "impl", "impl": "impl", "refactor": "impl",
-               "integrat": "integrate", "security": "security", "docs": "docs", "clean": "docs", "memory": "docs",
-               "qa": "verify", "verify": "verify", "test": "test", "explore": "explore", "research": "explore"},
-    "default": "default",
-    "guarded": ["judge", "impl", "integrate", "security", "test"]
+    "general-purpose": "default",
+    "claude": "default",
+    "workflow-subagent": "default",
+    "backend-implementor-specialist": "impl",
+    "frontend-implementor-specialist": "impl",
+    "implementation-engineer": "impl",
+    "frontend-uiux-designer": "design",
+    "debug-detective": "debug",
+    "planning-director": "plan",
+    "plan": "plan",
+    "researcher": "research",
+    "audit-specialist": "audit",
+    "santa-reviewer": "review",
+    "security-sentinel": "security",
+    "qa-verifier": "verify",
+    "release-engineer": "release",
+    "media-producer": "media",
+    "egm:egm-zoom-out": "audit",
+    "egm:egm-comprehension": "audit",
+    "egm:egm-design": "audit",
+    "egm:egm-structural": "audit",
+    "egm:egm-style": "audit",
+    "egm:egm-implementation-readiness": "audit",
+    "egm:egm-codebase-details": "audit",
+    "explore": "explore",
+    "claude-code-guide": "explore",
+    "statusline-setup": "explore",
+    "web-fetch": "explore"
   },
-  "tiers_comment": "Kept outside `tiers`. ceiling = hardest model any path yields; main = settings `model`; subagent_env = CLAUDE_CODE_SUBAGENT_MODEL; fallback = fallbackModel; escalate = role's model on escalation; usage_guard = executor ceiling after one step down + fixed judge model while >= 80 %; judge_phrase_lift = judge model when the user's turn says that model's phrase; impl_planned_small = impl model with a plan marker and size <= M; size_bumps = role -> {size: model}; ask_only = models above the tier's routed set that need the user's own phrase this turn for ANY role (an explicit param or label alone is not the user's words). `api` copies `max5`. max20 since 2026-10-31 (owner: smartest agents, tokens do not matter): executors, tests and verify run Opus, Sonnet is the floor (no Haiku role), the usage guard still steps down near the 5-hour limit.",
+  "_tiers": "ceiling: the strongest model of the plan, also for the owner's words. main: settings.json `model`. subagent_env: CLAUDE_CODE_SUBAGENT_MODEL. critical and retry list the roles that change (`*`: all others); when both apply, the stronger one counts. least_effort: on this plan every agent thinks at least that hard, also a type that is not listed; a level on a call or in a workflow only raises it, and only the owner's words go below. The agent files repeat the ultra roles. A string is another tier's name.",
   "tiers": {
-    "pro": {"ceiling": "sonnet", "main": "sonnet", "subagent_env": "haiku", "fallback": ["haiku"],
-            "roles": {"explore": "haiku", "docs": "haiku", "verify": "haiku", "test": "haiku", "impl": "haiku",
-                      "integrate": "haiku", "security": "haiku", "judge": "sonnet", "default": "haiku"},
-            "escalate": {"test": "sonnet", "impl": "sonnet", "integrate": "sonnet", "security": "sonnet"},
-            "usage_guard": {"ceiling": "haiku", "judge": "haiku"},
-            "judge_phrase_lift": null, "impl_planned_small": null, "size_bumps": {}, "ask_only": ["sonnet", "opus"]},
-    "max5": {"ceiling": "opus", "main": "sonnet", "subagent_env": "sonnet", "fallback": ["haiku"],
-             "roles": {"explore": "haiku", "docs": "haiku", "verify": "haiku", "test": "sonnet", "impl": "sonnet",
-                       "integrate": "sonnet", "security": "sonnet", "judge": "sonnet", "default": "sonnet"},
-             "escalate": {"test": "sonnet", "impl": "sonnet", "integrate": "sonnet", "security": "sonnet"},
-             "usage_guard": {"ceiling": "sonnet", "judge": "sonnet"},
-             "judge_phrase_lift": "opus", "impl_planned_small": "haiku", "size_bumps": {}, "ask_only": ["opus"]},
-    "max20": {"ceiling": "fable", "main": "opus", "subagent_env": "sonnet", "fallback": ["sonnet", "haiku"],
-              "roles": {"explore": "sonnet", "docs": "sonnet", "verify": "opus", "test": "opus", "impl": "opus",
-                        "integrate": "opus", "security": "opus", "judge": "opus", "default": "sonnet"},
-              "escalate": {"test": "opus", "impl": "opus", "integrate": "opus", "security": "opus"},
-              "usage_guard": {"ceiling": "sonnet", "judge": "sonnet"},
-              "judge_phrase_lift": null, "impl_planned_small": null, "size_bumps": {},
-              "ask_only": ["fable"]},
-    "api": {"ceiling": "opus", "main": "sonnet", "subagent_env": "sonnet", "fallback": ["haiku"],
-            "roles": {"explore": "haiku", "docs": "haiku", "verify": "haiku", "test": "sonnet", "impl": "sonnet",
-                      "integrate": "sonnet", "security": "sonnet", "judge": "sonnet", "default": "sonnet"},
-            "escalate": {"test": "sonnet", "impl": "sonnet", "integrate": "sonnet", "security": "sonnet"},
-            "usage_guard": {"ceiling": "sonnet", "judge": "sonnet"},
-            "judge_phrase_lift": "opus", "impl_planned_small": "haiku", "size_bumps": {}, "ask_only": ["opus"]}
-  },
-  "agent_pins": {
-    "_comment": "Legacy view of tiers.max20 (doctor_checks, docs). The guards read roles+tiers; the consistency test pins this to max20.",
-    "opus": ["audit-specialist", "backend-implementor-specialist", "debug-detective", "egm:egm-codebase-details",
-             "egm:egm-comprehension", "egm:egm-design", "egm:egm-implementation-readiness", "egm:egm-structural",
-             "egm:egm-style", "egm:egm-synthesizer", "egm:egm-zoom-out", "frontend-implementor-specialist",
-             "frontend-uiux-designer", "implementation-engineer", "integrator-specialist", "plan", "planning-director",
-             "qa-verifier", "refactor-specialist", "santa-reviewer", "security-sentinel", "spec-architect", "test-author"],
-    "haiku": [],
-    "sonnet": [],
-    "fable": []
-  },
-  "task_matrix": {
-    "_comment": "TaskProfile intent -> model named by the main-session advice, per tier (api uses max5). Read by model_advice.py only.",
-    "pro": {"DESIGN": "sonnet", "HEAVY_ARCHITECTURE": "sonnet", "DEEP_DEBUG": "sonnet", "IMPLEMENT_SUITE": "sonnet"},
-    "max5": {"DESIGN": "sonnet", "HEAVY_ARCHITECTURE": "sonnet", "DEEP_DEBUG": "sonnet", "IMPLEMENT_SUITE": "sonnet"},
-    "max20": {"DESIGN": "opus", "HEAVY_ARCHITECTURE": "opus", "DEEP_DEBUG": "opus", "IMPLEMENT_SUITE": "opus"}
-  },
-  "heavy_qualifiers": {
-    "_comment": "HEAVY_ARCHITECTURE / DEEP_DEBUG main-session advice and the escalation size rule fire only when size:L AND risk>=2 in the TaskProfile — a keyword alone never promotes.",
-    "min_size": "L",
-    "min_risk": 2
-  },
-  "invoke_categories": {
-    "_comment": "max20 wording in the generated /invoke skills; the guards' tier routing still applies at dispatch.",
-    "REVIEW": "opus",
-    "DESIGN": "opus",
-    "PLAN": "opus",
-    "SPEC": "opus",
-    "DEBUG": "opus"
-  },
-  "escalation": {
-    "_comment": "Triggers: a retry_marker, or no plan_marker AND classify size>=min_size AND risk>=min_risk. Target per tier: tiers.<tier>.escalate.<role>. `to`/`agents` = max20 legacy view (doctor_checks). Case-insensitive; any error -> no escalation.",
-    "enabled": true,
-    "to": "opus",
-    "agents": ["implementation-engineer", "backend-implementor-specialist", "frontend-implementor-specialist",
-               "integrator-specialist", "refactor-specialist", "security-sentinel", "test-author"],
-    "retry_markers": [
-      "\\b(previous|prior|last|earlier|first)\\s+(attempt|run|try|pass)\\s+(failed|did not work|didn't work|was rejected|broke)"
-    ],
-    "plan_markers": [
-      "plan-\\d{4}-\\d{2}-\\d{2}",
-      "\\bplan\\.md\\b",
-      "\\bspec-[\\w.-]+\\.md\\b",
-      "\\bimpl-report-be\\.md\\b",
-      "\\brootcause\\.md\\b",
-      "\\btest-report\\.md\\b",
-      "docs/superpowers/(plans|specs)/",
-      "docs/designs/[\\w.-]+\\.md",
-      "\\bdesign_draft\\.md\\b"
-    ]
-  },
-  "usage_guard": {
-    "_comment": "5-hour window from the statusline bridge (state/session-bridge/*.json, newest, < max_age_s). Active when pct >= on_pct; clears when pct < off_pct or now >= resets_at. Per-tier step-down models: tiers.<tier>.usage_guard.",
-    "on_pct": 80,
-    "off_pct": 70,
-    "max_age_s": 600
-  },
-  "effort_defaults": {
-    "_comment": "Documentation only: agent `effort:` frontmatter is the one lever (Claude Code reads no subagent-effort env var). `max` is banned.",
-    "executors": "high",
-    "judges": "high (santa-reviewer, frontend-uiux-designer, debug-detective: xhigh)",
-    "closers": "medium (deadcode-reaper, docs-sync-agent, qa-verifier); santa-reviewer xhigh and security-sentinel high",
-    "banned": ["max"]
-  },
-  "turn_caps": {
-    "_comment": "Agent frontmatter `maxTurns` (the ONLY cap a Workflow agent runs under: agent() has no maxTurns opt). `agents` is the table the frontmatter must equal; `schema_floor` is the minimum per role for every agentType a saved workflow template calls (judges/verifiers/security write a report AND spend one turn on StructuredOutput); `report_reserve` = turns kept for the artifact + StructuredOutput: subagent-context.py tells each agent `deliver by turn max(cap - reserve, cap // 2)`. Sized 2026-10-30 from wf_47c4310f: 8/9 santa-reviewer runs died at exactly 40 turns; the one that returned used 35.",
-    "report_reserve": 6,
-    "schema_floor": {"judge": 60, "verify": 50, "security": 50, "impl": 40, "integrate": 40, "test": 40, "docs": 30, "default": 30},
-    "agents": {
-      "santa-reviewer": 80, "debug-detective": 80,
-      "spec-architect": 60, "planning-director": 60, "audit-specialist": 60, "qa-verifier": 60, "frontend-uiux-designer": 60,
-      "implementation-engineer": 60, "backend-implementor-specialist": 60, "frontend-implementor-specialist": 60,
-      "security-sentinel": 50,
-      "refactor-specialist": 40, "test-author": 40, "integrator-specialist": 40,
-      "docs-sync-agent": 30, "deadcode-reaper": 30,
-      "memory-codex": 10
+    "ultra": {
+      "ceiling": "fable", "main": "opus", "subagent_env": "sonnet", "fallback": ["sonnet", "haiku"], "least_effort": "xhigh",
+      "roles": {"impl": "sonnet/xhigh", "design": "opus/xhigh", "debug": "opus/xhigh", "plan": "opus/xhigh",
+                "research": "sonnet/xhigh", "audit": "sonnet/xhigh", "review": "sonnet/xhigh", "security": "sonnet/xhigh",
+                "verify": "sonnet/xhigh", "release": "sonnet/xhigh", "media": "sonnet/xhigh",
+                "default": "sonnet/xhigh", "explore": "sonnet/xhigh"},
+      "critical": {"impl": "opus/xhigh", "default": "opus/xhigh", "debug": "opus/xhigh", "review": "opus/xhigh",
+                   "security": "opus/xhigh", "release": "opus/xhigh"},
+      "retry": {"*": "opus/xhigh", "explore": "sonnet/xhigh"}
+    },
+    "max5": {
+      "ceiling": "fable", "main": "opus", "subagent_env": "sonnet", "fallback": ["sonnet", "haiku"],
+      "roles": {"impl": "sonnet/medium", "design": "opus/medium", "debug": "opus/medium", "plan": "opus/medium",
+                "research": "sonnet/medium", "audit": "sonnet/medium", "review": "sonnet/medium",
+                "security": "sonnet/medium", "verify": "sonnet/medium", "release": "sonnet/medium",
+                "media": "sonnet/medium", "default": "sonnet/medium", "explore": "haiku/medium"},
+      "critical": {"impl": "opus/high", "default": "opus/high", "design": "opus/high", "plan": "opus/high",
+                   "debug": "opus/high", "review": "opus/high", "security": "opus/high", "release": "opus/high",
+                   "verify": "sonnet/high"},
+      "retry": {"*": "opus/medium", "explore": "sonnet/medium"}
+    },
+    "api": "max5",
+    "pro": {
+      "ceiling": "opus", "main": "sonnet", "subagent_env": "sonnet", "fallback": ["haiku"],
+      "roles": {"impl": "sonnet/medium", "design": "opus/medium", "debug": "sonnet/medium", "plan": "opus/medium",
+                "research": "sonnet/medium", "audit": "sonnet/medium", "review": "sonnet/low", "security": "sonnet/medium",
+                "verify": "sonnet/medium", "release": "sonnet/medium", "media": "sonnet/medium",
+                "default": "sonnet/medium", "explore": "haiku/medium"},
+      "critical": {"impl": "opus/medium", "default": "opus/medium", "debug": "opus/medium", "review": "opus/medium",
+                   "security": "opus/medium", "release": "opus/medium"},
+      "retry": {"*": "opus/medium", "explore": "sonnet/medium"}
     }
   },
-  "override_phrases": {
-    "_comment": "User phrases (last real prompt, lib/model_mode.user_phrase) that let an explicit model move a guarded agent, select fable, or (max5) lift a judge. model_advice stays silent on them.",
-    "haiku": ["use haiku", "on haiku", "haiku for this"],
-    "opus": ["use opus", "on opus", "opus for this"],
-    "sonnet": ["use sonnet", "on sonnet", "cheap mode"],
-    "fable": ["use fable", "on fable", "fable for this"]
+  "_critical": "hooks/lib/task_score.py. Work that changes money, access, stored data, concurrency, cryptography or production data. JavaScript and Python read these expressions: ASCII, no look-behind, no named groups. judges_task: the roles that judge his whole task; for them the mark that his own words gave the task (state/<session>.turn.json) counts when the brief names nothing. For a builder of one part it was wrong nine times out of ten.",
+  "critical": {
+    "readers": ["review", "security"],
+    "judges_task": ["review", "security", "verify", "release"],
+    "opening": 400,
+    "always": "\\b(?:double[- ](?:charg\\w*|spend\\w*|submit\\w*|booking|payments?)|refunds?|payouts?|payroll|billing|payment (?:flow|logic|webhooks?|capture|status|ledger|retr\\w+|processing)|ledger (?:entr\\w+|balance|logic|rewrite)|race conditions?|idempoten\\w+|deadlocks?|exactly[- ]once|data loss|(?:data|schema|database|db|signup|production|table) migrations?|(?:release|deploy|run|and|with|fix) migrations?|migrations? (?:and|on|for|of|to)|migrat\\w+ (?:the |all |existing )*(?:data|tables?|collections?|rows|users|orders|records|documents)|backfill\\w*|(?:drop|truncat\\w+) (?:the |all |old )*(?:tables?|columns?|collections?|database)|(?:delet\\w+|remov\\w+|purg\\w+) (?:the |all |old |existing |orphan\\w* |\\d+ )*(?:data|rows|records|documents|collections?|users|accounts|customers)|hard[- ]delet\\w+|data clean-?up|tenant (?:isolation|scop\\w+|guards?|filter\\w*|leaks?)|multi-?tenan\\w+|cross-tenant|row[- ]level security|access control|(?:auth|access|permission|role)s? (?:rules?|checks?|guards?|fix\\w*|bugs?|leaks?|bypass|middleware|build)|auth\\w* and access|privilege\\w*|password (?:reset|hash\\w*|storage)|session tokens?|token (?:refresh|rotation|revocation)|encrypt\\w*|decrypt\\w*|cryptograph\\w*|private keys?|key rotation|signature verif\\w+|(?:to|on|in|into) prod(?:uction)? (?:data\\w*|db|records)|prod(?:uction)? (?:data\\w*|db|records|users?|customers?|collections?|roles))\\b",
+    "subject": "\\b(?:payments?|payroll|overtime|salar(?:y|ies)|bills?|split[- ]bills?|invoic(?:e|es|ing)|ledger|wallets?|settle\\w*|auth|authenticat\\w*|authori[sz]\\w*|jwt|oauth|sso|passwords?|rbac|permissions?|project-scope access|access|roles?|privacy|sees (?:everything|all|uploads)|tenants?|csrf|sign-?up|identity|migrations?|migrat\\w+|cleanup (?:engine|kinds?|junk|review)|(?:copy|move|import|restore)\\b.* to prod(?:uction)?|production release)\\b",
+    "no_change": "^\\W*(?:re-?)?(?:review|research|audit|map|verify|check|read|re-?check|read-only|label|analy[sz]e|investigate|debug|root cause|explain|summari[sz]e|compare|list|find|write (?:chapters?|docs?)|docs?|document|test|label|(?:sonnet|opus|builder|final|round|cross)[- ](?:\\S+ )?(?:re-?)?(?:verify|check|review))\\b|\\b(?:docs?|documentation|readme|changelog|tests? only|only tests?|test files?|stale \\S* ?tests?|eval \\w+)\\b",
+    "surface": "\\b(?:pages?|screens?|badges?|cards?|look|design|redesign|header|footer|layout|typography|type sweep|styl\\w+|copy (?:text|issues?|fix\\w*)|texts?|wording|typos?|labels?|colou?rs?|icons?|spacing|animations?|sidebar|strip|dialogs?)\\b",
+    "verb": "\\b(?:implement|build|add|creat|chang|modif|updat|fix|rewrit|refactor|replac|remov|delet|drop|migrat|introduc|enforc|port|convert|extend|patch|repair|harden|rework|integrat|encrypt|backfill|correct|mak|prevent|guard|split|rebuild|run|apply|move|copy)\\w*\\b",
+    "skip": "\\b(?:do not|don't|never|not|no|without|avoid|unchanged|leave|keep|already|except|out of scope|untouched|read[- ]only|styl\\w+|typos?|wording|docs?|readme|tests?|pages?)\\b",
+    "file": "^[\\w.@:-]*(?:[\\\\/][\\w.@-]+)+\\.(?:ts|tsx|js|jsx|mjs|py|go|java|kt|rb|php|cs|rs|sql|prisma)(?::\\d+(?:-\\d+)?)?[.:*]*$",
+    "ignore_file": "(?:^|[\\\\/])(?:\\.claude|__tests__|tests?|e2e|node_modules|docs?)[\\\\/]|\\.(?:test|spec)\\.|_test\\.",
+    "critical_file": "(?:^|[\\\\/._-])(?:auth|payments?|billing|tenants?|tenancy|permissions?|rbac|migrations?|ledgers?|payroll|payouts?|refunds?|wallets?|backfill)(?:$|[\\\\/._-])"
   },
-  "session_flags": {
-    "_comment": "~/.claude/<dir>/<flag> forces that model on every subagent, capped to the tier ceiling. Cheapest flag wins.",
-    "dir": "state",
-    "haiku": "haiku-only-mode",
-    "sonnet": "sonnet-only-mode",
-    "opus": "opus-only-mode",
-    "fable": "fable-only-mode",
-    "precedence": ["haiku", "sonnet", "opus", "fable"]
-  },
-  "main_session_advice": {
-    "enabled": true,
-    "_comment": "Heavy-task line for the main model: a task_matrix row of the tier's column + heavy_qualifiers -> dispatch the judge agent in `agents` (pro sonnet; max5 sonnet, 'use opus' lifts; max20 Opus). Else silent. Read by model_advice.py.",
-    "agents": {
-      "DESIGN": "frontend-uiux-designer",
-      "HEAVY_ARCHITECTURE": "planning-director",
-      "HEAVY_ARCHITECTURE_SPEC": "spec-architect",
-      "DEEP_DEBUG": "debug-detective",
-      "IMPLEMENT_SUITE": "planning-director"
-    }
-  }
+  "_usage_guard": "hooks/lib/usage_guard.py. Percent of a rate window that switches the guard on and off again, and how old a reading may be.",
+  "usage_guard": {"on_pct": 80, "off_pct": 70, "week_on_pct": 90, "week_off_pct": 85, "max_age_s": 600}
 }

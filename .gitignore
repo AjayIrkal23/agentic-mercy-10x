@@ -13,6 +13,7 @@
 mcp-needs-auth-cache.json
 *.pem
 *.key
+/keys/
 **/.env
 **/.env.*
 !**/.env.example
@@ -81,6 +82,9 @@ plugins/plugin-catalog-cache.json
 plugins/store/
 # Claude Code rewrites this timestamp at runtime (kept every tree dirty on both machines)
 /plugins/.last_inuse_sweep
+/plugins/up-to-date-pins.json
+/cc-plugin-buddy/
+/rm-guard/
 # Claude Code keeps removed skills / plugins here (~1024 entries): runtime, never committed
 /skills/.trash/
 /plugins/.trash/
@@ -99,10 +103,10 @@ image-cache/
 # --- machine-specific state (per-user; regenerated on the target machine) ---
 # Local settings override (Claude Code convention: never shared)
 settings.local.json
-# Private per-machine doctrine (hosts, SSH, sudo) imported by CLAUDE.md §10 — public repo
-/CLAUDE.machines.local.md
-# its journal (split_machines_file.py --apply: moved tails, never imported) and machine-data terms for G7
-/CLAUDE.machines.journal.local.md
+# Private per-machine notes: the short part CLAUDE.md imports, the hosts file read on demand, older journals; and the
+# machine-data terms for grep gate G7
+/CLAUDE.machines*.local.md
+/CLAUDE.machines*.local.md.*
 /scripts/grep_gates.machine_terms.json
 # per-machine OOM guard opt-out / overrides (hooks/lib/oomguard_config.py)
 /oomguard.local.json
@@ -116,12 +120,6 @@ settings.local.json
 settings.json
 settings.user.json
 settings.json.lock
-# the saved-workflow library is rendered per machine for its plan tier (FIX-r3 I10):
-# scripts/build_workflows.py writes these from workflows/src/ (tracked) on install,
-# the render post step and self-heal; `build_workflows.py --check` proves the render
-/workflows/*.js
-/workflows/index.json
-/workflows/.rendered.json
 # Plugin manifests point at this machine's absolute cache paths + list private
 # project roots; the target reinstalls via `claude plugin install` (see install.sh)
 plugins/installed_plugins.json
@@ -160,6 +158,7 @@ node_modules/
 # (R10 hashes them — an unanchored rule breaks R10 on every fresh clone)
 /package-lock.json
 .pytest_cache/
+.ruff_cache/
 memory/*.jsonl
 bridge-spawn/
 .codex/

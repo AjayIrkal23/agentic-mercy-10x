@@ -1,62 +1,59 @@
-<!-- dox:child v1 -->
-# `hooks/lib/` — local rules (dox)
+# `hooks/lib/`
 
-> Local doc for this directory only. Read after the root `CLAUDE.md`. Update it whenever
-> you add, remove, or rename files here, or change a local convention.
+What several hooks need. Standard library only, no work at import time.
 
-## What lives here
+| Module | What it knows |
+|---|---|
+| `platform.py` | everything that differs between systems: folders, processes, file writes, locks, memory, notifications |
+| `repo_context.py`, `code_files.py` | the repository of a path; what counts as code, and which folders are never indexed |
+| `safe_git.py` | how our own code starts git: none of the programs that a repository's own settings name |
+| `turns.py` | the owner's messages and the current turn, from the transcript |
+| `typed_text.py`, `prompt_text.py` | what he typed and what he only pasted; his own words in normal spelling, without quotes and lines of Claude |
+| `live_words.py`, `order_words.py`, `owner_word.py` | is a sentence about something that runs or keeps data, or about a page; what it orders; did he order this kind of change for the running task, with his words or a click. Together they open the gates |
+| `live_change.py`, `admin_tools.py`, `databases.py`, `dev_target.py`, `push_target.py`, `run_files.py`, `shell_steps.py` | what a command changes elsewhere, and which level it is; programs that manage a machine or an account, and which of their calls only read; where a database is, by the project's `.env`; whether every target of a deploy is named dev; which branch a push lands on; the script files a line runs; the steps of a line, and where a statement is over |
+| `shell_writes.py`, `scripted_writes.py` | the files that a shell command names itself as the ones it writes, read as its shell reads it; the same for a Python or JavaScript program in it |
+| `critical_words.py`, `agent_hint.py` | an order that is hard to undo; the optional agent line, off by default |
+| `model_*.py`, `effort_words.py`, `task_score.py`, `workflow_script.py` | model and effort: the rule (`model_mode.py`), the stored modes and their way into the session id that comes after `/clear` (`model_carry.py`), what his words say, critical briefs, workflow scripts |
+| `spawn_ledger.py`, `plan_tier.py`, `usage_guard.py` | whose work failed; the plan of this login; is a rate window nearly used up |
+| `turn_evidence.py`, `turn_checks.py`, `turn_env.py`, `task_items.py` | finish check: what the turn changed and ran; the project's own checks; the room, tools and containment for them; the open items of a task |
+| `gate_state.py`, `breadcrumb.py`, `hook_telemetry.py` | small files per session; the line about the last session; the log |
+| `hookify_rules.py`, `secret_text.py`, `scrub.py` | rules of a repository, untrusted input with hard limits; what a live key looks like, the one list of shapes; keys out of a log, by the same list |
+| `coverage.py`, `shards.py`, `mcp_ids.py` | what the indexes hold and how far they reach; which files count and how a large repository is cut; the repository of a path |
+| `index_build.py`, `index_run.py`, `index_symbols.py`, `index_docs.py`, `index_summaries.py`, `tool_env.py` | the background worker; how an engine is started, capped and ended; its steps; the Python inside an installed tool |
+| `codesearch.py`, `importers.py`, `import_paths.py`, `package_map.py`, `dox.py` | search without an index; what leads to a file; what an import path can mean; which package depends on which; folder notes that are too long |
+| `memwatch_sample.py`, `memwatch_levels.py`, `memwatch_victims.py`, `memwatch_sessions.py`, `memwatch_ladder.py`, `memwatch_journal.py`, `memwatch_actions.py`, `memwatch_clerk.py` | the memory guard, in the order it works: look, level, who may go, which session is idle, the next step, what others killed, doing it, writing it down. The service is `../tools/memwatch.py` |
+| `memwatch_state.py`, `oomguard_config.py`, `session_notices.py`, `limit_resume.py` | its state file and local settings; what background work did; when a stopped session may go on |
+| `impeccable_engine.py` | the installed page detector; it never downloads |
 
-Shared foundation modules imported by the hooks in `../`. Pure, dependency-light helpers
-only — no hook entry points, no import-time I/O. Every helper fails soft.
+## Traps
 
-## Local conventions
-
-- Import as `from lib.<mod> import ...`, guarded by `try/except` so a hook stays fail-open.
-- One concern per module; add a module rather than overloading one.
-- Do not re-implement these elsewhere (extension lists, `.git` walkers, alias maps).
-
-## Key files
-
-| File | Role |
-|------|------|
-| `repo_context.py` | the ONE active-repo resolver (`active_repo`, `is_inside`) + git identity (`git_root`, `git_remote_identity`, `sanitize_name`) |
-| `code_files.py` | the ONE "is this a code file?" classifier + HOME-guarded root, used by every gate; `is_infra_root` = the never-indexed roots (`$HOME`, `~/.claude`, `~/.codex`, this checkout), mirroring `../index-lifecycle.py` `NEVER_INDEX`, asked by the router, graphify-enforce and the jcodemunch read gate |
-| `skill_aliases.py` | runtime alias → canonical skill resolution (sole reader of `../skill-aliases.json`) |
-| `model_mode.py` | per-project model mode (`<state_dir>/model-modes/<repo_key>`; `modes_dir()` honours `CLAUDE_HOOK_STATE_DIR` without creating it, RQ-9; on max5/max20 an unauthorised `[fable]` lands on Sonnet and the reason says `fable floor -> sonnet`, never on pro), read by opus-guard, workflow-model-guard, router; also `global_flags`, `user_phrase` (the user's "use opus/sonnet/fable" override phrase) and `escalation_reason` |
-| `invoke_templates.py` | (`DESIGN_TRIO`: the design act's automatic UI UX Pro Max / Hallmark / Impeccable line, in `/invoke` and `/invoke-design`) text templates + the one `run.json` schema used by `../gen-invoke-skills.py` |
-| `workflow_script.py` | meta/wrapper surgery on workflow scripts, used by `../workflow-model-guard.py` |
-| `turns.py` | turn-boundary helpers for once-per-turn Stop gates; only human prompts (and slash-command rows) start a turn — `isMeta` (Stop feedback, skill bodies), `<task-notification>`, peer `<cross-session-message>` and interrupt rows do not; `turn_bash_commands` lists this turn's shell (Bash and PowerShell) commands (suite gate counts a `cat`/`sed` of a SKILL.md as loading it); `tail_entries` / `iter_tail` = the one transcript tail reader (`memory_gate` uses it); `prompt_names` = "the last human turn names one of these files or phrases" (settings-protection-gate escape, `PERMISSION_PHRASES`) |
-| `memory_gate.py` | Stop gate 7 for `hard-completion-gate.py`: `prompt_cue` (the router's memory-route regex from `tool-intelligence.json` + bare "remember" outside a question + `always/never <verb>`; code fences ignored) and `turn_saved_memory` (this turn's tool_use rows: Memory MCP `add_observations`/`create_entities`, mercy `remember`, a `memory-codex` dispatch, or a Write/Edit under `projects/*/memory/` or of a `CODEX.md`); `gate7_memory(transcript, prompt)` fails open |
-| `session_notices.py` | SessionStart one-liners for `session-start-aggregator.py`: `mod_off_notice()` (mods enabled in `installer/manifest.json`, no `MERCY_MOD_SESSION`, `~/.claude.json` `cachedGrowthBookFeatures.tengu_plugin_hooks_modules` is false — that one boolean only) and `selfheal_line()` (`state/selfheal-daily.json` with `reported:false` → one line from `changed`/`errors`, then `reported:true` via `locked_update`; a `CLAUDE_HOOK_DOCTOR` dry-fire never consumes it); + `memwatch_line`, `mod_active` (fresh per-session `state/mercy-mod.active.d/<sid>.json`), `worktree_line`, `instinct_lines` |
-| `persist_common.py` | per-session dedup ledger + CODEX append (used by `codex-capture.py`) |
-| `platform.py` | OS detection, interpreter/token resolution; `ollama_url()` = the one reader of `OLLAMA_HOST`; `telemetry_dir()` / `state_dir()` honour the test-isolation env; process helpers (`run`, `passes_cmd_exe`, `spawn_worker`, `spawn_detached`, `kill_tree`, `pid_alive`) and file helpers (`atomic_write`, `replace_file`, `append_line`, `locked_update`); OOM guard probes `mem_probe`, `cgroup_of`, `scope_of`, `proc_chain`, `systemd_user_bus`, `notify`, `tmux_pane`. history: `docs/CHANGELOG.md` v4.3.0 § platform.py |
-| `blast_radius.py` | the one importer counter + sensitive/secret classifier behind gateguard and bash-write-gate |
-| `gate_mode.py` | directive 31: `decide` (ask, or a logged advisory when the session is unattended) and `once_per_file` |
-| `gate_state.py` | the ONE per-session JSON state helper for gates (safe_cid, paths, locked RMW through `locked_update`; dotstate dir resolved at call time) |
-| `hookify_rules.py` | parse, load and evaluate repo-local `.claude/hookify.*.local.md` rules; untrusted input, hard limits, fail-open |
-| `memwatch_state.py` | the OOM guard state, events and cursor files; stale reads as ok |
-| `oomguard_config.py` | `~/.claude/oomguard.local.json` readers (`memory_high` "" = RAM-derived; `linger_wanted`; `tiers_override` = absolute int `tiers.warn/crit` numbers) + RAM scaling for a smaller box: `mem_total_mb()`, `ram_factor(total)` = min(1, MemTotal/30000) and `scale_mb(value, floor, factor)` (index-lifecycle only now); `memory_cap_mb(total)` = max(MemTotal − 4096, MemTotal // 2), the one cap rule (scope MemoryHigh, tool memory limit; F7) |
-| `session_notices.py` `tier_line()` | `plan tier <tier> · main <model>` from `state/plan-tier.json` ("" without it) |
-| `ollama.py` | the ONE ollama client for the learning package: `host()` (= `platform.ollama_url()`), `alive(timeout_s=1.5)`, `chat(model, messages, timeout_s)` -> content or None (one telemetry row per failure, never the prompt), `models()`; stdlib urllib; never the Claude quota |
-| `scrub.py` | `scrub(text)` / `scrub_obj(obj)`: credential values -> `[REDACTED]` (key list, token shapes, URL creds, private-key blocks); bounded regexes; `index-lifecycle.py` keeps its private twin |
-| `plan_tier.py` | `detect` / `read` / `update_state` (state carries `main` = `main_model(tier)`, read by `bin/claude`), `render_overrides(tier)` for `installer/render.py`, `cap` / `ceiling`; never logs token material |
-| `usage_guard.py` | `state()` / `step_down(model, role)`; `state/usage-guard.json` (on at 80 %, off under 70 % of the 5-hour window) |
-| `skills_index.py` | the one skills-index reader: `load()` / `skills()` merge the tracked `../skills-index.json` (local skills only) with the gitignored per-machine plugin sidecar `<root>/state/skills-index.plugins.json` |
-| `hook_telemetry.py` | per-link telemetry records (appended through `plat.append_line`) |
-| `mcp_ids.py` | the exact MCP arguments for a repo: `ids(root)` = jcodemunch `repo` (db `meta.repo`, found by `index-lifecycle._index_db_for`), graphify `project_path` (root with `graphify-out/graph.json`), jdocmunch `local/<name>` (`_doc_name_for`); `project_root(path)` refuses `$HOME`/infra/non-repos; `call_lines(root)`. Read by jcodemunch-enforce, jdocmunch-enforce, subagent-context, session-start-aggregator |
-| `shell_reads.py` | `code_target(cmd, cwd)` -> (file or `<dir>/x[.<ext>]`, hint) for `grep/rg/ag/ack/cat/head/tail/sed -n/find/fd` and the PowerShell / cmd readers `Get-Content`/`gc`/`type`, `Select-String`/`sls`, `findstr` (case-insensitive, backslash paths kept; bash's `type cmd` is not a read); only a pipeline's first stage reads files, a plain `grep x` with no path reads stdin, `cd` followed; git, package managers, `sed -i` skipped; the jcodemunch shell gate's target (B-02) |
-| `impeccable_engine.py` | the ONE Impeccable engine lookup (design trio, 2026-11-03): `version()` (skills/impeccable/scripts/VERSION), `cached_binary()` (`$IMPECCABLE_BIN`, else `${IMPECCABLE_HOME:-~/.impeccable}/bin/<version>/impeccable[.exe]` only with the launcher's `.verified` stamp; never downloads), `launcher_argv()` (`sh <launcher>` / the `.cmd` on Windows); read by `../ui-quality-autorun.py`, `../../scripts/impeccable_engine.py` and the doctor's `design-trio` row |
-| `agent_kinds.py` | `GOLDFISH` / `EGM_LEAN` agent-type sets, `is_goldfish`, `is_egm_lean` (EGM plan Step 6; bootstrap orchestrator excluded) |
-
-## Gotchas / fragile spots
-
-- `$HOME` is a walk-up ceiling, not a repo (`~/.git` exists on this machine). `active_repo`
-  and `git_root` stop at `$HOME`; `git_root` must `.resolve()` its input.
-- `git_remote_identity` has a private twin in `../jcodemunch-enforce.py`; change both.
-- `repo_context.py` has a parallel copy in `~/.codex/hooks/lib/`; port changes, never copy
-  the file wholesale.
-
-## Up / down
-
-- Parent: [`../CLAUDE.md`](../CLAUDE.md)
-- Children: none
+- `~` is a ceiling for the walk up to `.git`, not a repository: some machines have a stray `~/.git`.
+- `turn_evidence.py`: Claude Code lists every file that changed while a shell command ran, and four of five were another session's work. A command that went to
+  the background has no result in the transcript, and an exit code may belong to another step: unknown, not failed.
+- `turn_env.room()`: two lock files can be one file under two names, and a process that locks both blocks itself.
+- `prompt_text.py`: his long prompts wrap with an indent, so an indent alone does not make a line Claude's. `critical_words.py`: "what you have to do is" and
+  "once X is done" are orders. After a change to either, run `scripts/prompt_replay.py`.
+- `owner_word.py`: his answer to a form is a message of his, and the question before it is Claude's: it can say what "yes" means, never give the order. After a change replay real
+  sessions: a word too wide opens a server, one too narrow stops his work with a question.
+- `typed_text.py`: a gate that asks what he said reads this, never the raw message: a mail he pasted opened a deletion on production. The two tags of a paste carry the
+  same random id, so only that closing tag ends it.
+- `turns.py`: Claude Code writes the transcript a moment after a hook has started. A gate that asks what he said takes `turns.transcript(payload)`, not the path in the payload: with
+  the real program and a fast answer his "deploy it" was missing, and so was his "don't deploy it yet".
+- `live_change.py`: what looks like a command may be a text, and the other way round (`ssh h 'bash -s' < x.sh`). `sudo`, `timeout`, `docker exec` and the like stand in front of the
+  program, which is why it works on steps. A `python3 - <<'E'` that rewrites a source file may hold any statement as a text: `run_files.without_edits` takes it out, but only when
+  it loads nothing beside the file and text parts of the standard library.
+- `shell_writes.py`: with patterns over the whole text two of three first stops were wrong, because a file that is only read, imported or checked stands beside the one that
+  is written, and a scratch folder is made by the same command. So it reads step by step, and what it cannot tell passes.
+- The rule in `model_mode.py` exists again in the mod (`modelcaps.ts`): change both, and `../tests/fixtures/model_cases.json`.
+- `gate_state.py` takes no lock, so two calls at one moment may both be "first". What has to be counted goes through `platform.locked_update`.
+- `platform.atomic_write` protects readers from half a file, not from a power cut.
+- The memory guard judges by what a process really is: a number in a session entry may belong to another program after a restart, a pattern is compared with the program and its script
+  only, and `seen` in an entry is no sign of work (the status line writes it every ten seconds).
+- The loop of the guard never waits: a file, a notice or a call of systemd goes through `self.clerk.do(...)`. Only the mark of a session that is about to be stopped is
+  written by the loop itself, because it has to be there before the signal.
+- `memwatch_levels.level_of()`: free memory decides, pressure and swap only count while there is little of it. Replay `../tests/fixtures/memory-curves.json` before you change it.
+- `importers.importers()` with `complete=False` means "unknown", never "nobody". A file it calls unused gets deleted, so a new way to load a file goes into
+  `../tests/test_importers.py`, and a change is compared with TypeScript's own resolver over a large repository.
+- `codesearch.py`: a searched repository can bring settings for the tools. `ast-grep` would load a program that its `sgconfig.yml` names, which is why it gets our
+  empty `ast-grep.yml`; `--no-ignore-dot` keeps an `.ignore` file from hiding code.
+- `index_symbols.py`: the engine says "success" for an index file it can never read again. Whether an index is there is asked of the file, not of the exit code.

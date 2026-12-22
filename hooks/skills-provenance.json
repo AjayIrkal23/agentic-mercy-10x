@@ -1,424 +1,201 @@
 {
   "_meta": {
-    "purpose": "R10 provenance + baseline registry for vendored-git skills",
-    "count": 32,
-    "source_of_truth": "hooks/skills-sources.json (+ skills/<name>/.vendored.json)",
-    "note": "Vendored skills are never hand-edited: change skills-sources.json (frontmatter_overrides/patches) and re-run vendor_skill.py. R10 (validate_skills.py / doctor / CI) re-hashes and FAILS on any local edit."
+    "written_by": "scripts/vendor_skill.py",
+    "checked_by": "scripts/validate_skills.py"
   },
-  "baseline-ui": {
-    "family": "vendored-git",
-    "source": "https://github.com/ibelick/ui-skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/baseline-ui",
-    "pinnedRef": "v0.2.3",
-    "ref": "v0.2.3",
-    "sha": "4d766c65fc3c63c611ecbc375882231152dea8c4",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py baseline-ui",
-    "hashBasis": "content-hash",
-    "baselineHash": "ad83a4a0025ba24df2c7b5170e15b1d9c010b688a4e344693fdfbddc05080125",
-    "capturedAt": "2026-09-28"
+  "brand": {
+    "ref": "fc9f19d99ec868c690267eb457d82c90693ea998",
+    "sha": "fc9f19d99ec868c690267eb457d82c90693ea998",
+    "baselineHash": "53843a1fe025bab23f8a6a3dbdad2308001debc0c88c5bbcc9a729b8b61a4500"
+  },
+  "composition-patterns": {
+    "ref": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "sha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "baselineHash": "44bc2affd9f2d986b1a6cfac0d584064f896366428acee686aabbce7cbfbfb8c"
   },
   "create-design-md": {
-    "family": "vendored-git",
-    "source": "https://github.com/ibelick/ui-skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/create-design-md",
-    "pinnedRef": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "ref": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "sha": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py create-design-md",
-    "hashBasis": "content-hash",
-    "baselineHash": "c8205457e343675e35295c608d39e90bb18d343c46c3ec60e4cda262b809ff88",
-    "capturedAt": "2026-09-28"
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "sha": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "baselineHash": "1a66fdddd4097e1b941041dc1a51e73a48254ca9e6abb42e2d43194d33ea1d20"
+  },
+  "data-integrity": {
+    "ref": "f1e2139bb8ba98c6534b6af3fb63d1240dc9bfac",
+    "sha": "f1e2139bb8ba98c6534b6af3fb63d1240dc9bfac",
+    "baselineHash": "1bde9c0271b12c7774a8f41204361123bd617c6b30fe812501a653fbdcba3d07"
   },
   "debug-broken-ui": {
-    "family": "vendored-git",
-    "source": "https://github.com/reticlehq/reticle.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/debug-broken-ui",
-    "pinnedRef": "v3.3.0",
-    "ref": "v3.3.0",
-    "sha": "0b8afcc0e81050f79a850d30d0fc774ab53dcc54",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py debug-broken-ui",
-    "hashBasis": "content-hash",
-    "baselineHash": "083535d8fa31726ae1f53b88ae78fa443e5ce563d2610b428eb49c0714cb5760",
-    "capturedAt": "2026-10-29"
+    "ref": "v4.3.0",
+    "sha": "54e888a556642beb548f2510c7d0d735760b3c11",
+    "baselineHash": "b9024e64c2553eb8ca7d9ee8ea975e403acfc3491b4bfa49aeeb6bf93d2332ce"
+  },
+  "deployment-watch/scripts": {
+    "ref": "eaf7bc5f5f09a58de7e82e350ba6fefb64ee332d",
+    "sha": "eaf7bc5f5f09a58de7e82e350ba6fefb64ee332d",
+    "baselineHash": "2884b232a9c6f7c0280ab7cf42155c93c62d4e7df77a071ed21de8018659329b"
   },
   "design-system-compliance": {
-    "family": "vendored-git",
-    "source": "https://github.com/reticlehq/reticle.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/design-system-compliance",
-    "pinnedRef": "v3.3.0",
-    "ref": "v3.3.0",
-    "sha": "0b8afcc0e81050f79a850d30d0fc774ab53dcc54",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py design-system-compliance",
-    "hashBasis": "content-hash",
-    "baselineHash": "9fa8256db1c70bdcf61d7a45e832bcdc1839b1c8c7e412046c09ba9bcb72eca0",
-    "capturedAt": "2026-10-29"
-  },
-  "design-taste-frontend": {
-    "family": "vendored-git",
-    "source": "https://github.com/Leonxlnx/taste-skill.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/taste-skill",
-    "pinnedRef": "ce26fc25c0e5e8cab638f883de62d9a86ee5e45b",
-    "ref": "ce26fc25c0e5e8cab638f883de62d9a86ee5e45b",
-    "sha": "ce26fc25c0e5e8cab638f883de62d9a86ee5e45b",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py design-taste-frontend",
-    "hashBasis": "content-hash",
-    "baselineHash": "9eb4535e2ed67d5db9abf3751572696a30c446a14013aa27bee967ff8e3cd665",
-    "capturedAt": "2026-10-29"
+    "ref": "v4.3.0",
+    "sha": "54e888a556642beb548f2510c7d0d735760b3c11",
+    "baselineHash": "5839696563daaa58c4c95b445713f2189983ac284821aa4d76531c62dd7f8ec9"
   },
   "false-green-tests": {
-    "family": "vendored-git",
-    "source": "https://github.com/reticlehq/reticle.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/false-green-tests",
-    "pinnedRef": "v3.3.0",
-    "ref": "v3.3.0",
-    "sha": "0b8afcc0e81050f79a850d30d0fc774ab53dcc54",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py false-green-tests",
-    "hashBasis": "content-hash",
-    "baselineHash": "92704ff9d5620b2531e03ad4faa915e99c18be9ba14ac9ae85fd5e234c74f931",
-    "capturedAt": "2026-10-29"
+    "ref": "v4.3.0",
+    "sha": "54e888a556642beb548f2510c7d0d735760b3c11",
+    "baselineHash": "b458ca083ec47f415751dc29b4792822d0e5d3826d59a78444f8bec91d3b90ee"
   },
   "ffmpeg-skill": {
-    "family": "vendored-git",
-    "source": "https://github.com/kajisho5/ffmpeg-skill.git",
-    "sourceType": "vendored-git",
-    "subpath": ".",
-    "pinnedRef": "f1c97cbffeac71b8fdfca2f790ceb00db3bcce65",
-    "ref": "f1c97cbffeac71b8fdfca2f790ceb00db3bcce65",
-    "sha": "f1c97cbffeac71b8fdfca2f790ceb00db3bcce65",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py ffmpeg-skill",
-    "hashBasis": "content-hash",
-    "baselineHash": "8d6bf2465835c61faf93d7778fc926b1beff9aede6995262f7e4fce106e7849f",
-    "capturedAt": "2026-11-16"
-  },
-  "find-skills": {
-    "family": "vendored-git",
-    "source": "https://github.com/vercel-labs/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/find-skills",
-    "pinnedRef": "7407f3893ad4dceab546ac002c3ef806e4000c73",
-    "ref": "7407f3893ad4dceab546ac002c3ef806e4000c73",
-    "sha": "7407f3893ad4dceab546ac002c3ef806e4000c73",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py find-skills",
-    "hashBasis": "content-hash",
-    "baselineHash": "7687f0fb25755a78d745aa62b1ed1240d9f1699529d076645ff7c75743007c5f",
-    "capturedAt": "2026-10-29"
+    "ref": "v4.40.16",
+    "sha": "b94e605d6ed5deb0d89113c92dad1248013f6793",
+    "baselineHash": "9a935a96350c8cf9847e14f212913200c75054a8f8c21c01f90c04e7e00fedcf"
   },
   "fixing-accessibility": {
-    "family": "vendored-git",
-    "source": "https://github.com/ibelick/ui-skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/fixing-accessibility",
-    "pinnedRef": "v0.2.3",
-    "ref": "v0.2.3",
-    "sha": "4d766c65fc3c63c611ecbc375882231152dea8c4",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py fixing-accessibility",
-    "hashBasis": "content-hash",
-    "baselineHash": "350c5b4ae1b5bfa7cc836f49d543cc500b332c7ab797337f16b13609586a7a4f",
-    "capturedAt": "2026-10-29"
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "sha": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "baselineHash": "631ad06dcfaca4eb8fa84345c84fdcaa9f0bae4e2bbfbcdebd1a5b3915acda79"
   },
   "fixing-metadata": {
-    "family": "vendored-git",
-    "source": "https://github.com/ibelick/ui-skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/fixing-metadata",
-    "pinnedRef": "v0.2.3",
-    "ref": "v0.2.3",
-    "sha": "4d766c65fc3c63c611ecbc375882231152dea8c4",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py fixing-metadata",
-    "hashBasis": "content-hash",
-    "baselineHash": "638e239823e946b57ac3f42c9494b51f1f3c902a4f73e313e8fb56247e390d46",
-    "capturedAt": "2026-09-28"
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "sha": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "baselineHash": "e95ac7a144ea980ba7b572ab62f9e0a41480c5b5c1cf083219cabc183faa57b1"
   },
   "fixing-motion-performance": {
-    "family": "vendored-git",
-    "source": "https://github.com/ibelick/ui-skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/fixing-motion-performance",
-    "pinnedRef": "v0.2.3",
-    "ref": "v0.2.3",
-    "sha": "4d766c65fc3c63c611ecbc375882231152dea8c4",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py fixing-motion-performance",
-    "hashBasis": "content-hash",
-    "baselineHash": "895ddf5e4b9800e0652c4be98dd972b7672dd73f1fe756a485f7b8f37de023e6",
-    "capturedAt": "2026-09-28"
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "sha": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "baselineHash": "51c630e64fbccabfe9ba43acf8d463694e3bc1dae30cb5b47c97f9818e90e5d4"
   },
   "ghost-editor": {
-    "family": "vendored-git",
-    "source": "https://github.com/kurbaitaev/ghost-editor.git",
-    "sourceType": "vendored-git",
-    "subpath": ".",
-    "pinnedRef": "ce172726c36293722b08eb57b5b307d4f06389e8",
     "ref": "ce172726c36293722b08eb57b5b307d4f06389e8",
     "sha": "ce172726c36293722b08eb57b5b307d4f06389e8",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py ghost-editor",
-    "hashBasis": "content-hash",
-    "baselineHash": "4a147845462efd33133b403c8963fb2bc0200ccd3da7abf6c5a7f49bba31e10a",
-    "capturedAt": "2026-11-16"
+    "baselineHash": "4026a39e65dd6888f2403a337bc4e3051d59ae1d702a7104da6ce65edd509fac"
+  },
+  "gsap-react": {
+    "ref": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "sha": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "baselineHash": "104dbc0e40450236a3d142837eb065e50f6fc0ce74da46607e0b8b601e0104d2"
+  },
+  "gsap-scrolltrigger": {
+    "ref": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "sha": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "baselineHash": "f88f593a24430876f3d42e61462b679c36e4ee61d944bf1cfc1eedf798b87dd0"
   },
   "hallmark": {
-    "family": "vendored-git",
-    "source": "https://github.com/Nutlope/hallmark.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/hallmark",
-    "pinnedRef": "52328cb3129135499e4e178d4864ee90029dea2b",
-    "ref": "52328cb3129135499e4e178d4864ee90029dea2b",
-    "sha": "52328cb3129135499e4e178d4864ee90029dea2b",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py hallmark",
-    "hashBasis": "content-hash",
-    "baselineHash": "cd43efb1c85176c87f42f37895bd2a6bd829683bb437c6741699cc78686d835a",
-    "capturedAt": "2026-11-03"
+    "ref": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+    "sha": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+    "baselineHash": "a395da6a0d566602f9809fdc5a0208c74301ce91ee5368de036ca67ed15c3a3e"
   },
   "higgsfield-brandkit": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-brandkit",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-brandkit",
-    "hashBasis": "content-hash",
-    "baselineHash": "bdb776373c99e9a271478e2c5c0c404f72bbf9a33e2a5fba738597ce6b95fbeb",
-    "capturedAt": "2026-10-29"
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "65edca94d53d6a28a708fe75c8cb574d1ea3bdd23e8001be9ab8d159d44361a1"
+  },
+  "higgsfield-faceless-video": {
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "c6537b6192a331f517c707afbce2eaa7753844d43b77e017c5a643208d52a5c7"
   },
   "higgsfield-generate": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-generate",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-generate",
-    "hashBasis": "content-hash",
-    "baselineHash": "f8b0d99dc38e0c3508ae34fef3789e939f669726205d3322910e08a14f8d3bcb",
-    "capturedAt": "2026-10-29"
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "82ce34fe2b9dd536657a015f5182f9f70dd014849d7d733b855bf57f16bdf0fc"
   },
   "higgsfield-marketplace-cards": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-marketplace-cards",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-marketplace-cards",
-    "hashBasis": "content-hash",
-    "baselineHash": "cbbada9b4b7eee6af7be35a96070f4661dedaf0ed4b953cb49ff8bc6a9ade4f2",
-    "capturedAt": "2026-10-29"
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "bdc5fd1838767ef29df25ea03e98613e6737d95cfa7edbe1e64cd94596a65f8d"
   },
   "higgsfield-product-photoshoot": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-product-photoshoot",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-product-photoshoot",
-    "hashBasis": "content-hash",
-    "baselineHash": "1e812837e9369d5a190bc2862b4bd56933bc9010af073bea5fc1533ad0918271",
-    "capturedAt": "2026-10-29"
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "a918b800db116fb3ed6cfddec03103fb85f61d354bf57fb980f4a854e42284d9"
   },
   "higgsfield-soul-id": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-soul-id",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-soul-id",
-    "hashBasis": "content-hash",
-    "baselineHash": "74d85fa56695203111162fe300d61c8b977bd875a8a65e4e82058672db2ccdc4",
-    "capturedAt": "2026-10-29"
-  },
-  "higgsfield-video-explainer": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-video-explainer",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-video-explainer",
-    "hashBasis": "content-hash",
-    "baselineHash": "2af497a3739e067b7ac555f5db01064b14e9b5a8a56d90281d4936e9d5225c81",
-    "capturedAt": "2026-10-29"
-  },
-  "higgsfield-websites": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-websites",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-websites",
-    "hashBasis": "content-hash",
-    "baselineHash": "c6b267605b93c0075a3ea8995aace12827ecc38471cf8a53bf60027f4cb523f2",
-    "capturedAt": "2026-10-29"
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "e6d0e489da0103b3de351f1f222bf07d3c1ddbe28fa92861c37e6c79c26b4d77"
   },
   "higgsfield-youtube-thumbnail": {
-    "family": "vendored-git",
-    "source": "https://github.com/higgsfield-ai/skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "higgsfield-youtube-thumbnail",
-    "pinnedRef": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "ref": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "sha": "f83af0bc1d937c8119099a11f8ebbf5e6fb99819",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py higgsfield-youtube-thumbnail",
-    "hashBasis": "content-hash",
-    "baselineHash": "e999f5c9afd8a94a54e26b1126c9f5271e10717816945c31046b6e426e4fc501",
-    "capturedAt": "2026-10-29"
+    "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
+    "baselineHash": "8ae09324febdd3367daba1d387bd412211d92b31103842dd759c358fe0bc49cd"
   },
   "img2threejs": {
-    "family": "vendored-git",
-    "source": "https://github.com/img2threejs/img2threejs.git",
-    "sourceType": "vendored-git",
-    "subpath": ".",
-    "pinnedRef": "v2.0.0",
     "ref": "v2.0.0",
     "sha": "a669e9a97cea4452b1c2310c5cca6aa0f6657c1f",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py img2threejs",
-    "hashBasis": "content-hash",
-    "baselineHash": "074448db110ff9010337525e6a85dc9560e0317e47408891fc11ad15d764f525",
-    "capturedAt": "2026-09-28"
+    "baselineHash": "0cb0c1e4a636410adbb4a233970ccbe4e6a6168ae7c726a46959b20995872f50"
   },
   "impeccable": {
-    "family": "vendored-git",
-    "source": "https://github.com/pbakaus/impeccable.git",
-    "sourceType": "vendored-git",
-    "subpath": "plugin/skills/impeccable",
-    "pinnedRef": "9fadc41729c38fd47d7ae622b501558653f9d2e9",
-    "ref": "9fadc41729c38fd47d7ae622b501558653f9d2e9",
-    "sha": "9fadc41729c38fd47d7ae622b501558653f9d2e9",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py impeccable",
-    "hashBasis": "content-hash",
-    "baselineHash": "1b4d161388b26ea97210c700621e4f6614e0c37d33301cacc8f99f79337d35c6",
-    "capturedAt": "2026-11-03"
+    "ref": "df119e726bdb4cb2d3a86a9c45b91eaaaabb5135",
+    "sha": "df119e726bdb4cb2d3a86a9c45b91eaaaabb5135",
+    "baselineHash": "3097d4206de40ac50b8e93580cef3d18b7fae43b23c0ff92b71639690430525b"
   },
   "improve-ui": {
-    "family": "vendored-git",
-    "source": "https://github.com/ibelick/ui-skills.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/improve-ui",
-    "pinnedRef": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "ref": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "sha": "f9515cb90e9d1ed1eee9384f79f1e0ac6c26825e",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py improve-ui",
-    "hashBasis": "content-hash",
-    "baselineHash": "b037a128b392c3b5d0ab0d57a6f28d87acecba9e290a4b35e8f4f7b5f13362b3",
-    "capturedAt": "2026-10-29"
+    "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "sha": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+    "baselineHash": "2c23bfb4532562fc7d5f8e5ba092db903410e95484c4be65bf8dbfc9f8842ceb"
+  },
+  "mcp-builder": {
+    "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "sha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "baselineHash": "04feb62f534c930f1e760347d43244862cd35e09a1d8ccdd6d301797e6db37f3"
   },
   "mmx-cli": {
-    "family": "vendored-git",
-    "source": "https://github.com/MiniMax-AI/cli.git",
-    "sourceType": "vendored-git",
-    "subpath": "skill",
-    "pinnedRef": "33453cf123927f41c00e1935450e504d8a630763",
     "ref": "33453cf123927f41c00e1935450e504d8a630763",
     "sha": "33453cf123927f41c00e1935450e504d8a630763",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py mmx-cli",
-    "hashBasis": "content-hash",
-    "baselineHash": "ab65925b60c156cc634a5bc2499bd7a13b3919cc5f9c469bd4515bf01c3e09e0",
-    "capturedAt": "2026-10-29"
+    "baselineHash": "2d36bbb75a9939b52e4b1a4b00194e3595295fc7400972348b596c6406c5085f"
   },
   "modern-web-guidance": {
-    "family": "vendored-git",
-    "source": "https://github.com/GoogleChrome/modern-web-guidance.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/modern-web-guidance",
-    "pinnedRef": "v0.0.190",
-    "ref": "v0.0.190",
-    "sha": "22ab18dfb50a5d7e3bdcf471c14076a5534eae4e",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py modern-web-guidance",
-    "hashBasis": "content-hash",
-    "baselineHash": "1afaf8fdb49f15955f8302cc05a241c64292f98a75db5af2f30cb61cffd02bac",
-    "capturedAt": "2026-09-28"
+    "ref": "v1.0.5",
+    "sha": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
+    "baselineHash": "209b8eafaa907d09e6d4cdfca1dee4de6a2e2c4f8ee70253f78b7d9a6c17c8a0"
+  },
+  "mongoose-patterns/references/mongodb": {
+    "ref": "v1.2.1",
+    "sha": "6ebabd86ebdbe85f37082e9a7d37e18ebf6ebba0",
+    "baselineHash": "dfa03b7f9d117b8996295ed28bb50391090f1a1354e4c5ba54e68c9507235ac8"
   },
   "no-ai-slop": {
-    "family": "vendored-git",
-    "source": "https://github.com/petergyang/no-ai-slop.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/no-ai-slop",
-    "pinnedRef": "000650b156983f5159695b441477f4e63b25dc85",
     "ref": "000650b156983f5159695b441477f4e63b25dc85",
     "sha": "000650b156983f5159695b441477f4e63b25dc85",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py no-ai-slop",
-    "hashBasis": "content-hash",
-    "baselineHash": "77547d91e6480e895330cb69d2b97a036e64e8dbfd6fe2bc92877975fb0318f0",
-    "capturedAt": "2026-10-05"
+    "baselineHash": "a61b6426942a30b8152c0ea5419a15ceb86ad97a60a8806dda1df4d187204b47"
+  },
+  "postgres-patterns/references/schema-change": {
+    "ref": "f1e2139bb8ba98c6534b6af3fb63d1240dc9bfac",
+    "sha": "f1e2139bb8ba98c6534b6af3fb63d1240dc9bfac",
+    "baselineHash": "ce3c42a40bfcd7633e8fc3e36bd4b09aa19b5549a8ee651b405fbc3ceea17d1c"
+  },
+  "postgres-patterns/references/supabase": {
+    "ref": "v0.1.9",
+    "sha": "544bfc56c89afe2b87b20017a59b2c6e9502a1fb",
+    "baselineHash": "5ecb5e1cb3157a7a8efb0ad1f921cb9554d1e74e6a3b86342fbf706f69655529"
+  },
+  "shadcn": {
+    "ref": "1ce6afd323885eb1844bf4812f1555ca9dba01fc",
+    "sha": "1ce6afd323885eb1844bf4812f1555ca9dba01fc",
+    "baselineHash": "63ed5421ca1b249c85cb87b8caab2cb4d806eca4cd3e79ea48e200076ca03dfc"
+  },
+  "supabase": {
+    "ref": "v0.1.9",
+    "sha": "544bfc56c89afe2b87b20017a59b2c6e9502a1fb",
+    "baselineHash": "d85f7ed2bd25e8bca488b8b12fa2a97fb709a6770767351c8eee4b3850714851"
   },
   "test-error-states": {
-    "family": "vendored-git",
-    "source": "https://github.com/reticlehq/reticle.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/test-error-states",
-    "pinnedRef": "v3.3.0",
-    "ref": "v3.3.0",
-    "sha": "0b8afcc0e81050f79a850d30d0fc774ab53dcc54",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py test-error-states",
-    "hashBasis": "content-hash",
-    "baselineHash": "4abc856d14122cc263bf39e1e39f464505b6fd965d7fbb206da28bd57b524471",
-    "capturedAt": "2026-09-28"
+    "ref": "v4.3.0",
+    "sha": "54e888a556642beb548f2510c7d0d735760b3c11",
+    "baselineHash": "2f2989a0073d253afb8a150685ca4ee806bbfdd96547caca6e7b741a07e1a874"
   },
   "ui-ux-pro-max": {
-    "family": "vendored-git",
-    "source": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
-    "sourceType": "vendored-git",
-    "subpath": ".claude/skills/ui-ux-pro-max",
-    "pinnedRef": "713eef51b04efc98d6fa565323b495f7c9c89fd4",
-    "ref": "713eef51b04efc98d6fa565323b495f7c9c89fd4",
-    "sha": "713eef51b04efc98d6fa565323b495f7c9c89fd4",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py ui-ux-pro-max",
-    "hashBasis": "content-hash",
-    "baselineHash": "542d81cfb6f1eae4464ea8752ca4305a182652bbe42c8b01376f1f4d20532b07",
-    "capturedAt": "2026-11-03"
-  },
-  "verify-cli-run": {
-    "family": "vendored-git",
-    "source": "https://github.com/reticlehq/reticle.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/verify-cli-run",
-    "pinnedRef": "v3.3.0",
-    "ref": "v3.3.0",
-    "sha": "0b8afcc0e81050f79a850d30d0fc774ab53dcc54",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py verify-cli-run",
-    "hashBasis": "content-hash",
-    "baselineHash": "936f3f33e0e4e360503984add83b8117949b508844051e3ce0b5f06af44d1c19",
-    "capturedAt": "2026-09-28"
+    "ref": "fc9f19d99ec868c690267eb457d82c90693ea998",
+    "sha": "fc9f19d99ec868c690267eb457d82c90693ea998",
+    "baselineHash": "12a244887e85faa8042bc9f5d14b3b65fd60079080915c98cde70a8f72768f29"
   },
   "verify-ui-change": {
-    "family": "vendored-git",
-    "source": "https://github.com/reticlehq/reticle.git",
-    "sourceType": "vendored-git",
-    "subpath": "skills/verify-ui-change",
-    "pinnedRef": "v3.3.0",
-    "ref": "v3.3.0",
-    "sha": "0b8afcc0e81050f79a850d30d0fc774ab53dcc54",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py verify-ui-change",
-    "hashBasis": "content-hash",
-    "baselineHash": "480745e6589e1e87c23bb42bf806c9647e06ecdb03a3f40269d8bd660ef92614",
-    "capturedAt": "2026-10-29"
+    "ref": "v4.3.0",
+    "sha": "54e888a556642beb548f2510c7d0d735760b3c11",
+    "baselineHash": "13f4697f538b4fd0881bf4bd61ef22695a661d256453cf6552fa227eaeda9db6"
   },
   "vite-react-best-practices": {
-    "family": "vendored-git",
-    "source": "https://github.com/claudiocebpaz/vite-react-best-practices.git",
-    "sourceType": "vendored-git",
-    "subpath": ".",
-    "pinnedRef": "74b9e4fc8e4ee0bb58d65ed71e9f14512ca0082a",
-    "ref": "74b9e4fc8e4ee0bb58d65ed71e9f14512ca0082a",
-    "sha": "74b9e4fc8e4ee0bb58d65ed71e9f14512ca0082a",
-    "updateCommand": "python3 ~/.claude/scripts/vendor_skill.py vite-react-best-practices",
-    "hashBasis": "content-hash",
-    "baselineHash": "f5cb54127c8937e4d5e0f45d18bc36032890aa79e992da7d1c147b901b492238",
-    "capturedAt": "2026-10-29"
+    "ref": "e53dd6fcf06a3566b17cca33bfa4137bc3a81c81",
+    "sha": "e53dd6fcf06a3566b17cca33bfa4137bc3a81c81",
+    "baselineHash": "f30510a93a7a525a9976174a41ddfbbe417ee974450133f9227b51ad1c8eb8d0"
   }
 }

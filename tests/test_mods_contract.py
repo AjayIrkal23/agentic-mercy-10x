@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
-TIER_FILTER = '"kind": ?"tier"'  # grep -E; json.dumps writes "kind": "tier"
+TIER_FILTER = '"kind": ?"tier".*"(from|to)": ?"crit"'
 MANIFEST = json.loads((_ROOT / "installer" / "manifest.json").read_text(encoding="utf-8"))
 
 
@@ -34,9 +34,7 @@ def _validator():
 
 
 def test_manifest_mods_section_is_well_formed():
-    mods = MANIFEST["mods"]
-    assert re.fullmatch(r"\d+\.\d+\.\d+", mods["claude_version"])
-    for mod_id in mods["enabled"]:
+    for mod_id in MANIFEST["mods"]["enabled"]:
         assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", mod_id)
         assert "lean-ctx" not in mod_id
 
@@ -63,7 +61,9 @@ def test_forbidden_api_scan_ignores_comments_but_catches_code(tmp_path):
     assert any(line.startswith("M3") for line in hard)
 
 
-def test_rollout_switch_off_is_a_warning_not_a_failure(monkeypatch, tmp_path):
+@pytest.mark.parametrize("claude, args, said", [("claude", [], "rollout switch"), ("claude", ["--no-tests"], "--no-tests"),
+                                                (None, [], "no claude"), ("claude", ["--static"], "--static")])
+def test_tests_that_did_not_run_are_never_reported_as_ok(monkeypatch, capsys, claude, args, said):
     v = _validator()
 
     def run(cmd, **_kw):
@@ -71,11 +71,13 @@ def test_rollout_switch_off_is_a_warning_not_a_failure(monkeypatch, tmp_path):
             return subprocess.CompletedProcess(cmd, 0, stdout='{"success": true}', stderr="")
         return subprocess.CompletedProcess(cmd, 1, stdout="claude plugin test: hooks modules are turned off in this process", stderr="")
 
-    monkeypatch.setattr(v.shutil, "which", lambda _name: "claude")
+    monkeypatch.setattr(v, "enabled_mods", lambda: ["demo"])
+    monkeypatch.setattr(v, "static_problems", lambda _id: ([], []))
+    monkeypatch.setattr(v.shutil, "which", lambda _name: claude)
     monkeypatch.setattr(v.subprocess, "run", run)
-    warn: list[str] = []
-    assert v.cli_problems("demo", True, True, tmp_path, warn=warn) == []
-    assert warn and "rollout switch" in warn[0]
+    assert v.main(args) == 0  # not a failure of the mod
+    out = capsys.readouterr().out
+    assert out.startswith("SKIPPED demo") and said in out
 
 
 # --- M7 monitors (hooks-hygiene-mod step 22) --------------------------------------- #
@@ -91,6 +93,22 @@ def _demo(tmp_path, plugin_extra: dict, monitors_file=None):
         (folder / "monitors").mkdir()
         (folder / "monitors" / "monitors.json").write_text(json.dumps(monitors_file), encoding="utf-8")
     return tmp_path
+
+
+def test_a_test_run_that_fails_once_is_repeated(monkeypatch):
+    v, codes = _validator(), []
+
+    def run(cmd, **_):
+        if "validate" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"success": true}', stderr="")
+        return subprocess.CompletedProcess(cmd, codes.pop(0), stdout="the settings file is busy", stderr="")
+
+    monkeypatch.setattr(v.shutil, "which", lambda _name: "claude")
+    monkeypatch.setattr(v.subprocess, "run", run)
+    codes[:] = [1, 0]
+    assert v.cli_problems("mercy", False, True) == []
+    codes[:] = [1, 1]
+    assert "tests failed" in v.cli_problems("mercy", False, True)[0]
 
 
 def test_m7_monitors_contract(tmp_path):
@@ -130,11 +148,9 @@ def test_oomguard_filter_matches_a_real_memwatch_event(tmp_path):
     finally:
         sys.path.remove(str(_ROOT / "hooks"))
     events = tmp_path / "oomguard.events"
-    assert memwatch_state.append_event({"kind": "tier", "level": "warn"}, path=events)
+    for a, b in (("ok", "warn"), ("warn", "crit"), ("crit", "warn"), ("warn", "ok")):
+        assert memwatch_state.append_event({"kind": "tier", "from": a, "to": b}, path=events)
     assert memwatch_state.append_event({"kind": "shed", "pid": 1}, path=events)
     text = events.read_text(encoding="utf-8")
     hit = subprocess.run(["grep", "-E", "--line-buffered", TIER_FILTER], input=text, capture_output=True, text=True)
-    assert hit.returncode == 0 and hit.stdout.count("\n") == 1 and '"tier"' in hit.stdout
-    # compact separators match too
-    compact = subprocess.run(["grep", "-E", TIER_FILTER], input='{"kind":"tier"}\n', capture_output=True, text=True)
-    assert compact.returncode == 0
+    assert hit.returncode == 0 and hit.stdout.count("\n") == 2 and hit.stdout.count('"crit"') == 2

@@ -77,12 +77,11 @@ def read_events(state) -> list:
     return [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
 
-def test_existing_hints_unchanged():
+def test_what_the_error_says_itself_is_not_said_again():
+    """Claude Code's own text already tells to read the file first."""
     fixture = json.loads((_ROOT / "tests" / "fixtures" / "hook-events" / "post-tool-use-failure.json")
                          .read_text(encoding="utf-8"))
-    assert "Read the exact file" in ctx(run(fixture))
-    out = run({"tool_name": "Bash", "error": "Error: path escapes project root", "session_id": "s"})
-    assert "lean-ctx PathJail" in ctx(out)
+    assert "read" in fixture["error"].lower() and run(fixture) == {}
 
 
 def test_normal_failure_is_silent(state):
@@ -144,11 +143,11 @@ def test_toolcap_rows_never_count_as_a_recent_kill(state, monkeypatch):
     assert "tool memory cap" in ctx(run(KILL))  # not "toolcap hit ..."
 
 
-def test_tier_line_is_added_when_the_state_says_warn(state):
+def test_tier_line_is_added_only_at_the_critical_level(state):
     events(state, {"ts": NOW - 5, "kind": "kill", "victim": "node", "rss_mb": 1, "unit": "u", "source": "kernel"})
-    (state / "mem-pressure.json").write_text(json.dumps({"schema": 1, "ts": NOW - 2, "level": "warn"}),
-                                             encoding="utf-8")
-    assert ctx(run(KILL)).endswith("memory tier warn: wait for ok before heavy commands")
+    for level, said in (("warn", False), ("crit", True)):
+        (state / "mem-pressure.json").write_text(json.dumps({"schema": 1, "ts": NOW - 2, "level": level}), encoding="utf-8")
+        assert ("memory is critically low" in ctx(run(KILL))) is said
 
 
 def test_mcp_failure_cache_and_normalised_reason(state):

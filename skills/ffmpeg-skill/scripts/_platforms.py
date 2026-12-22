@@ -26,10 +26,10 @@ the description bar. This module is the single table the delivery tools read:
 Read by check.py (SPECS), export.py (PRESETS/PLATFORM_OF), render.py (templates),
 caption.py and graphics.py (--platform margins) and look.py (--safe).
 
-Safe zones are the app's own overlay, measured from each platform's published
-design guidance: TikTok's caption/description block and the like/comment column,
-Instagram's Reels UI, the Shorts player. They are deliberately generous -- a
-caption 2 % too high is readable, a caption under the share button is not. The
+Safe zones are the app's own overlay on a phone (status bar, header, caption block,
+like/comment column); no app publishes pixel margins for a post, so each edge is at
+least every figure measured on 1080x1920 (docs/design-decisions.md, "After 4.25.0").
+Deliberately generous: a caption 2 % too high is readable, one under the share button is not. The
 feed destinations (YouTube, X, LinkedIn, Facebook) have no persistent overlay, so
 they carry the conventional 5 % title-safe border instead.
 
@@ -88,7 +88,7 @@ PLATFORMS: Dict[str, Dict[str, Any]] = {
                  "lufs": -14, "lufs_tol": 2.0, "tp": -1.0, "sdr_only": True},
         # the description/caption block along the bottom, the like/comment/share column on the
         # right, the status bar and the "Following | For You" tabs at the top
-        "safe": {"top": 0.10, "bottom": 0.22, "left": 0.05, "right": 0.14},
+        "safe": {"top": 0.125, "bottom": 0.22, "left": 0.06, "right": 0.17},
         "caption": _CAP_VERTICAL,
         "preset": "tiktok", "check": "tiktok",
     },
@@ -99,7 +99,7 @@ PLATFORMS: Dict[str, Dict[str, Any]] = {
         "spec": {"max_duration": 90, "aspects": ["9:16", "4:5", "1:1"], "min_height": 1080, "fps_max": 60,
                  "codecs": ["h264", "hevc"], "max_bytes": 4 * 1024 ** 3,
                  "lufs": -14, "lufs_tol": 2.0, "tp": -1.0, "sdr_only": True},
-        "safe": {"top": 0.08, "bottom": 0.20, "left": 0.05, "right": 0.12},
+        "safe": {"top": 0.13, "bottom": 0.22, "left": 0.06, "right": 0.17},
         "caption": _CAP_VERTICAL,
         "preset": "reels", "check": "reels",
     },
@@ -110,7 +110,7 @@ PLATFORMS: Dict[str, Dict[str, Any]] = {
         "spec": {"max_duration": 180, "aspects": ["9:16", "1:1"], "min_height": 1080, "fps_max": 60,
                  "codecs": ["h264", "hevc"], "max_bytes": 256 * 1024 ** 3,
                  "lufs": -14, "lufs_tol": 2.0, "tp": -1.0, "sdr_only": False},
-        "safe": {"top": 0.06, "bottom": 0.18, "left": 0.05, "right": 0.12},
+        "safe": {"top": 0.15, "bottom": 0.22, "left": 0.05, "right": 0.15},
         "caption": _CAP_VERTICAL,
         "preset": "shorts", "check": "shorts",
     },
@@ -216,8 +216,6 @@ PLATFORMS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# The canonical destination names.
-PLATFORM_NAMES: List[str] = sorted(PLATFORMS)
 # The spellings people actually write for those destinations. resolve() maps them onto the
 # canonical name, and every tool's --platform/--safe/--preset accepts both, so
 # `--platform youtube-shorts` and `--platform shorts` are the same request everywhere.
@@ -233,15 +231,6 @@ PLATFORM_CHOICES: List[str] = sorted({n for n in PLATFORMS if PLATFORMS[n]["chec
 def spec_of(name: str) -> Dict[str, Any]:
     """check.py's compliance row values for a destination."""
     return dict(PLATFORMS[name]["spec"])
-
-
-def safe_of(name: str) -> Dict[str, float]:
-    return dict(PLATFORMS[name]["safe"])
-
-
-def loudness_of(name: str) -> Dict[str, float]:
-    s = PLATFORMS[name]["spec"]
-    return {"lufs": s["lufs"], "lufs_tol": s["lufs_tol"], "tp": s["tp"]}
 
 
 def safe_margins_px(name: str, width: int, height: int) -> Dict[str, int]:

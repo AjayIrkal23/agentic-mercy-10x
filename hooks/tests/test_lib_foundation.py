@@ -1,305 +1,163 @@
-"""Unit tests for hooks/lib foundation (P1-T1).
-
-Pure stdlib + pytest-style asserts. Runnable via `pytest hooks/tests/` or
-directly: `python3 hooks/tests/test_lib_foundation.py`.
-"""
+"""lib/platform.py, repo_context.py, code_files.py and hook_telemetry.py: what every hook stands on."""
 from __future__ import annotations
 
+import json
 import os
-import pathlib
+import subprocess
 import sys
-import tempfile
 import time
+from pathlib import Path
 
-_HOOKS = pathlib.Path(__file__).resolve().parents[1]
-if str(_HOOKS) not in sys.path:
-    sys.path.insert(0, str(_HOOKS))
+import pytest
 
-from lib import hook_telemetry as tel  # noqa: E402
-from lib import platform as plat  # noqa: E402
-from lib import repo_context as rc  # noqa: E402
+HOOKS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HOOKS))
 
-
-# --------------------------------------------------------------------------- #
-# platform
-# --------------------------------------------------------------------------- #
-def test_is_windows_is_bool():
-    assert isinstance(plat.IS_WINDOWS, bool)
+from lib import hook_telemetry, model_state, platform as plat, repo_context as rc  # noqa: E402
+from lib.code_files import is_infra_root  # noqa: E402
+from lib.scrub import scrub  # noqa: E402
 
 
-def test_claude_dir_ends_with_dotclaude():
-    assert plat.claude_dir().name == ".claude"
+# --- platform ------------------------------------------------------------------------------------------------------ #
+def test_a_slug_is_stable_and_safe():
+    assert plat.slugify_path("/a/b/My Repo/") == plat.slugify_path("/a/b/My Repo")
+    assert plat.slugify_path("/a/b/My Repo").startswith("My-Repo-") and "/" not in plat.slugify_path("/a/b c")
 
 
-def test_python_exe_nonempty():
-    assert plat.python_exe()
+@pytest.mark.parametrize("raw, want", [
+    ("", "http://127.0.0.1:11434"), ("localhost", "http://127.0.0.1:11434"), ("0.0.0.0", "http://127.0.0.1:11434"),
+    ("192.0.2.10", "http://192.0.2.10:11434"), ("192.0.2.10:8080", "http://192.0.2.10:8080"), ("http://192.0.2.10:11434/", "http://192.0.2.10:11434"),
+    ("https://ai.example/ollama", "https://ai.example:443/ollama"), ("http://192.0.2.10", "http://192.0.2.10:80"),
+    ("[::1]:11434", "http://[::1]:11434"), ("host:notaport", "http://host:11434")])
+def test_every_form_of_ollama_host(raw, want):
+    assert plat.ollama_url({"OLLAMA_HOST": raw}) == want
 
 
-def test_state_and_telemetry_dirs_created():
-    assert plat.state_dir().is_dir()
-    assert plat.telemetry_dir().is_dir()
-
-
-def test_slugify_deterministic_and_safe():
-    a = plat.slugify_path("/a/b/My Repo/")
-    b = plat.slugify_path("/a/b/My Repo")
-    assert a == b  # trailing slash ignored
-    assert a.startswith("My-Repo-")
-    assert "/" not in a and " " not in a
-
-
-def test_materialize_substitutes_and_leaves_unknown():
-    out = plat.materialize(["{PY}", "{HOOKS}/x.py", "{UNKNOWN}"], {"PY": "py", "HOOKS": "/h"})
-    assert out == ["py", "/h/x.py", "{UNKNOWN}"]
-
-
-def test_ollama_url_reads_every_ollama_host_form():
-    for raw, want in [("", "http://127.0.0.1:11434"), ("localhost", "http://127.0.0.1:11434"),
-                      ("0.0.0.0", "http://127.0.0.1:11434"), ("192.0.2.10", "http://192.0.2.10:11434"),
-                      ("192.0.2.10:8080", "http://192.0.2.10:8080"),
-                      ("http://192.0.2.10:11434/", "http://192.0.2.10:11434"),
-                      ("https://ai.example/ollama", "https://ai.example:443/ollama"),  # as ollama's client
-                      ("http://192.0.2.10", "http://192.0.2.10:80"),
-                      ("[::1]:11434", "http://[::1]:11434"), ("host:notaport", "http://host:11434")]:
-        assert plat.ollama_url({"OLLAMA_HOST": raw}) == want, raw
+def test_which_ollama_is_this_machine():
     assert plat.is_loopback_url(plat.ollama_url({})) and plat.is_loopback_url("http://[::1]:11434")
     assert not plat.is_loopback_url("http://192.0.2.10:11434")
 
 
-def test_ollama_url_falls_back_to_settings_user_json_outside_claude():
-    """install.py / doctor.py from a terminal have no settings env: the key is read from the file;
-    a present-but-empty env value (the conftest's) still means the default."""
-    saved = {k: os.environ.get(k) for k in ("OLLAMA_HOST", "CLAUDE_CONFIG_DIR")}
-    with tempfile.TemporaryDirectory() as d:
-        try:
-            pathlib.Path(d, "settings.user.json").write_text('{"env": {"OLLAMA_HOST": "192.0.2.10"}}',
-                                                             encoding="utf-8")
-            os.environ["CLAUDE_CONFIG_DIR"] = d
-            os.environ.pop("OLLAMA_HOST", None)
-            assert plat.ollama_url() == "http://192.0.2.10:11434"
-            os.environ["OLLAMA_HOST"] = ""
-            assert plat.ollama_url() == "http://127.0.0.1:11434"
-            os.environ.pop("OLLAMA_HOST")
-            pathlib.Path(d, "settings.user.json").write_text("not json", encoding="utf-8")
-            assert plat.ollama_url() == "http://127.0.0.1:11434"
-        finally:
-            for k, v in saved.items():
-                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+def test_ollama_host_comes_from_the_settings_file_when_a_terminal_has_no_environment(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.user.json"
+    settings.write_text('{"env": {"OLLAMA_HOST": "192.0.2.10"}}', encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    assert plat.ollama_url() == "http://192.0.2.10:11434"
+    settings.write_text("not json", encoding="utf-8")
+    assert plat.ollama_url() == "http://127.0.0.1:11434"
+    monkeypatch.setenv("OLLAMA_HOST", "")  # set but empty means the default
+    assert plat.ollama_url() == "http://127.0.0.1:11434"
 
 
-def test_atomic_write_roundtrip():
-    with tempfile.TemporaryDirectory() as d:  # removed afterwards (FIX2 item 6); no fixture: _run_all calls it bare
-        tmp = pathlib.Path(d) / "deep" / "f.txt"
-        assert plat.atomic_write(tmp, "payload")
-        assert tmp.read_text(encoding="utf-8") == "payload"
-        assert plat.atomic_write(tmp, "second")  # overwrite atomically
-        assert tmp.read_text(encoding="utf-8") == "second"
+def test_a_file_is_written_whole_and_replaced_whole(tmp_path):
+    target = tmp_path / "deep" / "f.txt"
+    assert plat.atomic_write(target, "one") and plat.atomic_write(target, "two")
+    assert target.read_text(encoding="utf-8") == "two" and [p.name for p in target.parent.iterdir()] == ["f.txt"]
 
 
-def test_run_never_raises_on_bad_command():
-    cp = plat.run(["___definitely_not_a_binary___"])
-    assert cp.returncode != 0  # synthetic 127, no exception
+def test_a_program_that_is_missing_or_too_slow_is_a_result_and_no_exception(monkeypatch):
+    assert plat.run(["___no_such_program___"]).returncode == 127
+
+    def late(cmd, **_):
+        raise subprocess.TimeoutExpired(cmd, 1, output=b"partial \xff", stderr=b"err\n")
+    monkeypatch.setattr(subprocess, "run", late)  # on POSIX the output of a timeout is bytes, also in text mode
+    done = plat.run(["x"], timeout=1)
+    assert (done.returncode, done.stdout, done.stderr) == (124, "partial �", "err\n")
+    assert plat.run(["x"], timeout=1, text=False).stdout == b"partial \xff"
 
 
-def test_run_timeout_output_is_text(monkeypatch):
-    """RT-7 / FIX2 item 7: on POSIX TimeoutExpired carries BYTES even with text=True; run() passed them
-    through and index-lifecycle's `_ok` died on `.startswith("Deprecated:")` (jcodemunch build_error)."""
-    import subprocess  # noqa: PLC0415
-
-    def boom(cmd, **kw):
-        raise subprocess.TimeoutExpired(cmd, 1, output=b"partial \xff", stderr=b"Deprecated: x\nerr\n")
-
-    monkeypatch.setattr(plat.subprocess, "run", boom)
-    cp = plat.run(["x"], timeout=1)
-    assert cp.returncode == 124 and cp.stdout == "partial �"
-    assert [ln for ln in cp.stderr.splitlines() if not ln.startswith("Deprecated:")] == ["err"]
-    raw = plat.run(["x"], timeout=1, text=False)
-    assert raw.returncode == 124 and raw.stdout == b"partial \xff"
+def test_pid_alive():
+    assert plat.pid_alive(os.getpid()) is True and plat.pid_alive(2_147_480_000) is False
 
 
-def test_pid_alive_self_true_bogus_false():
-    assert plat.pid_alive(os.getpid()) is True
-    assert plat.pid_alive(2_147_480_000) is False
-
-
-# --------------------------------------------------------------------------- #
-# repo_context
-# --------------------------------------------------------------------------- #
-def test_active_repo_inside_claude():
-    ctx = rc.active_repo(cwd=str(_HOOKS))
-    assert ctx is not None
-    # portable: resolve to the real git root and assert against ITS name — the dev
-    # box checks out at ~/.claude, CI at the workspace dir; the invariant is that
-    # active_repo returns the enclosing git repo, whatever it is named.
-    root = pathlib.Path(ctx.root)
-    assert (root / ".git").exists()
-    assert str(_HOOKS).startswith(str(root))          # _HOOKS lives inside it
-    assert ctx.name == root.name
-    assert ctx.key.startswith(ctx.name + "-")
-    assert len(ctx.key.rsplit("-", 1)[1]) == 8
-
-
-def test_active_repo_outside_git_is_none():
-    # walk-up from filesystem root can never find .git above /
-    assert rc.active_repo(cwd=os.path.abspath(os.sep)) is None
-
-
-def test_active_repo_resolution_order_payload_workspace_roots():
-    # workspace_roots[0] wins over cwd=os.sep (which would resolve to None)
-    ctx = rc.active_repo({"workspace_roots": [str(_HOOKS)], "cwd": os.sep})
-    assert ctx is not None
-    root = pathlib.Path(ctx.root)
-    assert (root / ".git").exists()
-    assert ctx.name == root.name
-    assert str(_HOOKS).startswith(str(root))
-
-
-def test_home_is_never_a_repo_root():
-    # $HOME is a container dir: a stray `git init` there must not make every
-    # session register the whole home tree (indexes/graph/dox).
-    home = str(pathlib.Path.home())
-    assert rc.active_repo(cwd=home) is None
-    assert rc.git_root(home) is None
-    # ...but a real repo BELOW home still resolves
-    ctx = rc.active_repo(cwd=str(_HOOKS))
-    assert ctx is not None and ctx.root != home
-    # unnormalized paths must not slip the guard (git_root used to miss these)
-    assert rc.git_root(home + os.sep + "nonexistent-dir" + os.sep + "..") is None
-
-
-def test_infra_roots_match_index_lifecycle_never_index():
-    """One helper for every hook; it once drifted (the read gate missed ~/.codex and this checkout)."""
-    from lib.code_files import is_infra_root
-    home = pathlib.Path.home()
-    for root in (home, home / ".claude", home / ".codex", _HOOKS.parent):
-        assert is_infra_root(root), root
-    assert not is_infra_root(home / "CODE_FILES" / "proj")
-    assert not is_infra_root(None)
-
-
-def test_is_inside_containment():
-    ctx = rc.active_repo(cwd=str(_HOOKS))
-    assert rc.is_inside(ctx, str(_HOOKS / "lib" / "platform.py"))
-    assert not rc.is_inside(ctx, os.sep + "etc")
-    assert not rc.is_inside(None, str(_HOOKS))
-
-
-# --------------------------------------------------------------------------- #
-# hook_telemetry
-# --------------------------------------------------------------------------- #
-def test_record_appends_jsonl():
-    tel.record("UserPromptSubmit", "unit_test_link", session="t", ms=0.5, exit=0)
-    day = time.strftime("%Y%m%d")
-    f = plat.telemetry_dir() / f"hook-fires-{day}.jsonl"
-    assert f.exists()
-    assert "unit_test_link" in f.read_text(encoding="utf-8")
-
-
-def test_timer_records_ms_and_swallows_exception():
-    # exception inside Timer is swallowed (reraise=False default) and recorded
-    with tel.Timer("PreToolUse", "unit_timer_link", session="t") as tm:
-        tm.set(decision="x")
-        raise ValueError("boom")  # must be swallowed
-    day = time.strftime("%Y%m%d")
-    f = plat.telemetry_dir() / f"hook-fires-{day}.jsonl"
-    body = f.read_text(encoding="utf-8")
-    assert "unit_timer_link" in body and "boom" in body
-
-
-def test_popen_new_group_roundtrip_and_kill():
-    # POSIX/live path: launch a short-lived child in its own group, prove the
-    # handle is live and poll-able, then kill_tree it.
-    proc = plat.popen_new_group(
-        [plat.python_exe(), "-c", "import time; time.sleep(30)"],
-        stdout=None,
-        stderr=None,
-    )
+def test_a_process_group_ends_as_a_whole():
+    proc = plat.popen_new_group([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
-        assert proc.poll() is None  # still running
-        assert plat.pid_alive(proc.pid)
-    finally:
+        assert proc.poll() is None
         plat.kill_tree(proc.pid)
-        try:
-            proc.wait(timeout=5)
-        except Exception:
-            proc.kill()
-            proc.wait()
-    assert proc.poll() is not None  # reaped
+        assert proc.wait(timeout=10) != 0
+    finally:
+        proc.kill()
 
 
-def test_popen_new_group_windows_flags(monkeypatch):
-    # Windows branch: assert CREATE_NEW_PROCESS_GROUP is passed and
-    # start_new_session is NOT (that kwarg is POSIX-only) — without spawning.
-    captured = {}
-
-    class _FakePopen:
-        def __init__(self, cmd, **kwargs):
-            captured["cmd"] = cmd
-            captured["kwargs"] = kwargs
-            self.pid = 4321
-
+def test_a_process_group_on_windows_has_its_own_flag(monkeypatch):
+    seen = {}
     monkeypatch.setattr(plat, "IS_WINDOWS", True)
-    monkeypatch.setattr(plat.subprocess, "Popen", _FakePopen)
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: seen.update(kw))
     plat.popen_new_group("echo hi", shell=True)
-    assert captured["kwargs"].get("creationflags") == 0x00000200
-    assert "start_new_session" not in captured["kwargs"]
-    assert captured["kwargs"].get("shell") is True
+    assert seen["creationflags"] == 0x00000200 and "start_new_session" not in seen
 
 
-# --------------------------------------------------------------------------- #
-# repo_context.repo_key (PKG hooks-hygiene-mod step 2)
-# --------------------------------------------------------------------------- #
-def test_repo_key_is_public_and_matches_ctx_key(tmp_path):
+def test_one_holder_per_lock_file(tmp_path):
+    with plat.try_lock(tmp_path / "x.lock") as mine:
+        assert mine
+        with plat.try_lock(tmp_path / "x.lock") as second:
+            assert not second
+    with plat.try_lock(tmp_path / "x.lock") as again:
+        assert again
+
+
+def test_what_most_hooks_never_use_is_not_loaded():
+    """Every tool call pays for the imports: subprocess, shutil and tempfile were a fifth of it."""
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from lib import platform, gate_state, repo_context, hook_telemetry\n" \
+           "import types; print([n for n in ('subprocess', 'shutil', 'tempfile', 'inspect', 'urllib.parse') if type(sys.modules.get(n)) is types.ModuleType])"
+    done = subprocess.run([sys.executable, "-I", "-c", code, str(HOOKS)], capture_output=True, text=True, timeout=30)
+    assert done.stdout.strip() == "[]", done.stderr
+
+
+# --- repositories -------------------------------------------------------------------------------------------------- #
+def test_the_home_folder_is_a_ceiling_and_no_repository(tmp_path, monkeypatch):
+    home, repo = tmp_path / "home", tmp_path / "home/work/repo"
+    for folder in (home / ".git", repo / ".git", repo / "src"):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Path.home() on Windows
+    assert Path.home().resolve() == home.resolve()
+    for outside in (home, home / "work", home / "nowhere" / "..", Path(home.anchor)):
+        assert rc.git_root(outside) is None
+    assert rc.git_root(repo / "src") == rc.git_root(repo / "src/new.ts") == repo.resolve()
+
+
+def test_the_key_of_a_repository_is_the_same_everywhere(tmp_path):
     (tmp_path / ".git").mkdir()
-    ctx = rc.active_repo(cwd=tmp_path)
-    assert rc.repo_key(tmp_path) == ctx.key and len(ctx.key.rsplit("-", 1)[1]) == 8
-    long, short = rc.repo_key(tmp_path, digits=12), rc.repo_key(tmp_path)
-    assert long.rsplit("-", 1)[1].startswith(short.rsplit("-", 1)[1])   # same digest, longer
+    short, long = rc.repo_key(tmp_path), rc.repo_key(tmp_path, digits=12)
+    assert short == f"{tmp_path.resolve().name}-{short[-8:]}" and long.startswith(short) and rc.repo_key(f"{tmp_path}/.") == short
+    assert model_state.repo_key(tmp_path) == long
 
 
-def test_repo_key_twelve_digits_equals_model_mode_scheme(tmp_path):
-    from lib import model_mode as mm            # model-routing's file; read-only use
-    (tmp_path / ".git").mkdir()
-    assert mm.repo_key(tmp_path) == rc.repo_key(tmp_path, digits=12)
+def test_which_folders_are_never_indexed(tmp_path):
+    home = Path.home()
+    assert all(map(is_infra_root, (home, home / ".claude", home / ".codex", HOOKS.parent)))
+    assert not is_infra_root(home / "projects" / "app") and not is_infra_root(None)
+    for part in ("hooks/dispatch.config.json", "installer/manifest.json"):  # a clone of this package anywhere
+        (tmp_path / part).parent.mkdir()
+        (tmp_path / part).write_text("{}", encoding="utf-8")
+    assert is_infra_root(tmp_path)
 
 
-def test_write_gates_import_the_one_write_tool_set():
-    for name in ("dox-write-gate.py", "first-write-skill-gate.py", "mcp-post-hints.py"):
-        assert "tool_compat" in (_HOOKS / name).read_text(encoding="utf-8"), name
+# --- the log ------------------------------------------------------------------------------------------------------- #
+@pytest.mark.parametrize("text, kept", [
+    ("DB_PASSWORD=hunter2hunter2 next", "DB_PASSWORD=[REDACTED] next"), ('{"api_key": "abc def ghi jkl"}', '{"api_key": "[REDACTED]"}'),
+    ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer [REDACTED]"), ("postgres://me:secret@h/db", "postgres://[REDACTED]@h/db"),
+    ("got ghp_" + "a1B2" * 9 + " back", "got [REDACTED] back"), ("-----BEGIN RSA PRIVATE " + "KEY-----\nabc\n-----END RSA PRIVATE " + "KEY-----", "[REDACTED]"),
+    ("test_token_refresh in tokenizer.py, token_store ok", "test_token_refresh in tokenizer.py, token_store ok")])
+def test_keys_do_not_reach_a_log(text, kept):
+    assert scrub(text) == kept
 
 
-# --------------------------------------------------------------------------- #
-# settings-permissions-selfheal (step 14)
-# --------------------------------------------------------------------------- #
-def test_settings_selfheal_writes_live_under_lock_with_0600(tmp_path, monkeypatch):
-    import importlib.util
-    import io
-    import json
-
-    spec = importlib.util.spec_from_file_location("selfheal_ut", _HOOKS / "settings-permissions-selfheal.py")
-    sh = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sh)
-    live, tmpl = tmp_path / "settings.json", tmp_path / "settings.template.json"
-    live.write_text(json.dumps({"permissions": {"deny": ["Read"]}, "env": {"A": "1"}}), encoding="utf-8")
-    tmpl.write_text(json.dumps({"permissions": {"deny": []}}), encoding="utf-8")
-    monkeypatch.setattr(sh, "LIVE", live)
-    monkeypatch.setattr(sh, "TEMPLATE", tmpl)
-    buf = io.StringIO()
-    monkeypatch.setattr(sys, "stdout", buf)
-    sh.heal_from_template()
-    data = json.loads(live.read_text(encoding="utf-8"))
-    assert data["permissions"]["deny"] == [] and data["env"] == {"A": "1"}
-    assert (tmp_path / "settings.json.lock").exists() and not list(tmp_path.glob("*.tmp"))
-    if not plat.IS_WINDOWS:
-        assert oct(live.stat().st_mode & 0o777) == "0o600"
+def test_cleaning_a_flood_takes_no_longer_than_its_length():
+    began = time.monotonic()
+    for piece in ("token ", "a" * 50 + "_", "password=", "-----BEGIN ", "://a:b"):
+        scrub(piece * 20_000)
+    assert time.monotonic() - began < 5
 
 
-def _run_all():
-    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for fn in fns:
-        fn()
-    print(f"test_lib_foundation: {len(fns)} tests PASSED")
-
-
-if __name__ == "__main__":
-    _run_all()
+def test_a_row_is_logged_whatever_it_holds(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_HOOK_TELEMETRY_DIR", str(tmp_path))
+    hook_telemetry.record("stop", "x", session="s", ms=0.5, odd=object())
+    row = json.loads((tmp_path / f"hook-fires-{time.strftime('%Y%m%d')}.jsonl").read_text(encoding="utf-8"))
+    assert row["link_id"] == "x" and row["ms"] == 0.5
+    monkeypatch.setenv("CLAUDE_HOOK_TELEMETRY_DIR", str(tmp_path / "file"))
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    hook_telemetry.record("stop", "x")  # no folder to write to: no exception

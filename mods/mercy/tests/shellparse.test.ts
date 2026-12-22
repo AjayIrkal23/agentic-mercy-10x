@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { analyze } from '../hooks/lib/commands'
-import { bashDeny } from '../hooks/lib/guard'
 import { realCommand, splitSegments } from '../hooks/lib/shell'
+import { analyze } from './kinds'
 
 const texts = (cmd: string) => splitSegments(cmd).map(s => s.text)
 const verify = (cmd: string) => analyze(cmd).verify
@@ -17,10 +16,6 @@ describe('heredoc bodies are data, not commands (santa P9)', () => {
   })
   test('a here-string is not a heredoc', () => {
     expect(texts('grep x <<< "$v"; npm test')).toEqual(['grep x <<< "$v"', 'npm test'])
-  })
-  test('a commit line inside a heredoc does not deny a subagent', () => {
-    const cmd = "cat > /tmp/run.sh <<'EOF'\ngit commit -m \"x\"\nEOF"
-    expect(bashDeny(cmd, analyze(cmd), 'agent-1')).toBeUndefined()
   })
 })
 
@@ -39,17 +34,9 @@ describe('wrapped commands are unwrapped before classifying (H-10)', () => {
     expect(verify('(cd server && npm test)')).toEqual(['test'])
     expect(verify('bash -c "npm test" | tail')).toEqual([])
   })
-  test('a short timeout bounds a server or watcher: allowed, a long one is not', () => {
-    expect(analyze('timeout 30 npm run dev').isServer).toBe(false)
-    expect(analyze('timeout 60s vitest').isWatch).toBe(false)
-    expect(analyze('timeout 1m npm start').isServer).toBe(false)
-    expect(analyze('timeout 600 npm run dev').isServer).toBe(true)
-    expect(analyze('timeout 2h vite').isServer).toBe(true)
-  })
-  test('timeout 0 disables the limit: still a server or watcher (Santa A1)', () => {
-    expect(analyze('timeout 0 npm run dev').isServer).toBe(true)
-    expect(analyze('timeout 0s vite').isServer).toBe(true)
-    expect(analyze('timeout 0 npx vitest').isWatch).toBe(true)
+  test('a timeout in front does not hide the command', () => {
+    expect(verify('timeout 600 npm test')).toEqual(['test'])
+    expect(analyze('timeout 1m npm start').isServer).toBe(true)
   })
 })
 

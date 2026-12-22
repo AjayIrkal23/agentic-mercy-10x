@@ -16,6 +16,7 @@ Examples:
   python3 scenes.py event.mp4 --highlights 4 --edl picks.txt   # cut.py --segments compatible list
   python3 scenes.py event.mp4 --sheet scenes.png             # one thumbnail per scene
   python3 scenes.py talk.mp4 --highlights 5 --rank-by duration  # longest unbroken scenes, not loudest
+  python3 scenes.py talk.mp4 --find "sales" --words words.json  # when a word or phrase is said
 """
 import argparse
 import math
@@ -23,16 +24,17 @@ import sys
 from typing import Dict, List, Optional, Tuple
 
 # `detect_scenes` moved into _common/probe.py in 1.16.0 (see silence.py); the body is unchanged.
-from _common import (guard_sidecar, detect_scenes, STATE, add_common, apply_common, beat_grid, default_font_file, die, emit,
+from _common import (guard_sidecar, write_sidecar, detect_scenes, STATE, add_common, refuse_unread, apply_common, beat_grid, default_font_file, die, emit,
                      ffmpeg_base, info, print_json, probe, run, decode_pcm_mono,
                      rms_envelope, BEAT_MIN_CONFIDENCE, decode_gray_frames, frame_flow, label_shot_flow)
 from _common import drawtext_fontfile  # noqa: E402
 from _common import ffmpeg_filters, filter_missing_hint  # noqa: E402
 from _common.emit import note, record_fallback  # noqa: E402
 from _common.color import bt709_label_filter  # noqa: E402
-from _common.probe import PROBED_VIDEO, square_pixels  # noqa: E402
+from _common.probe import PROBED_VIDEO, seek_args, square_pixels  # noqa: E402
 from _common import dry_run_input_pending  # noqa: E402
 from _common.emit import input_length  # noqa: E402
+from _common.words import find_said, read_word_list  # noqa: E402
 
 SHOT_FPS = 4.0          # frames/second sampled for --shots' flow estimate
 SHOT_W, SHOT_H = 48, 27  # decode size for --shots (16:9-ish; enough blocks, still a few KB/shot)
@@ -152,10 +154,32 @@ def sheet_graph(starts: List[float], src: str, thumb: str, tile: str) -> str:
     return ";".join(parts)
 
 
+def find_run(args) -> Dict:
+    """--find (#692): the times a word or phrase is said, from the words file cut.py --words reads.
+    "Not said" is an answer (an empty list and a note); with no word timings the file is refused."""
+    others = [f for f, on in (("--highlights", args.highlights), ("--edl", args.edl), ("--target", args.target is not None),
+                              ("--sheet", args.sheet), ("--beats", args.beats), ("--shots", args.shots),
+                              ("--audio-peaks", args.audio_peaks), ("--speech", args.speech)) if on]
+    if args.find is None or not args.words or others:
+        die("--find (the word or phrase) and --words (the transcript with word timings) go together"
+            + (f", and answer from the transcript alone: run {', '.join(others)} separately" if others else ""), kind="input")
+    if args.nth is not None and args.nth < 1:
+        die(f"--nth counts from 1 (the first time it is said), got {args.nth}", kind="input")
+    probe(args.input)
+    found = find_said(read_word_list(args.words), args.find)
+    picked = found if args.nth is None else found[args.nth - 1:args.nth]
+    if not picked:
+        note(f"--find {args.find!r}: " + (f"said {len(found)} time(s), so there is no --nth {args.nth}" if found
+                                           else f"not said in {args.words}"))
+    info(f"--find {args.find!r}: said {len(found)} time(s)")
+    return {"file": args.input, "find": {"text": args.find, "words_file": args.words, "count": len(found),
+                                         "nth": args.nth, "matches": picked}}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input")
-    ap.add_argument("--threshold", type=float, default=8.0, help="minimum scdet score for a cut, 0-100 (default 8)")
+    ap.add_argument("--threshold", type=float, default=8.0, help="minimum scdet score for a cut, 0..100 (default 8)")
     ap.add_argument("--ratio", type=float, default=3.0, help="a cut must exceed this multiple of the neighbouring frames' median score (default 3; lower = more cuts)")
     ap.add_argument("--min-scene", type=float, default=1.0, help="ignore cuts closer than this in seconds (default 1)")
     ap.add_argument("--highlights", type=int, default=0, help="number of highlight ranges to propose")
@@ -184,20 +208,22 @@ def main() -> int:
                     help="report a per-second speech-vs-music energy ratio (zero-crossing-rate proxy, "
                          "a measurement, not a speech/music classification)")
     ap.add_argument("--sheet", help="write a contact sheet PNG with the first frame of every scene")
+    ap.add_argument("--find", metavar="TEXT", help="when a word or phrase is said, from --words; nothing else runs (#692)")
+    ap.add_argument("--words", metavar="FILE", help="--find: whisper JSON with word timings, as cut.py --words")
+    ap.add_argument("--nth", type=int, metavar="N", help="--find: only the N-th time (1 is the first)")
     ap.add_argument("--no-timecode", action="store_true", help="--sheet without the burnt-in timecode stamp (a way out if drawtext itself is unusable, see doctor)")
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
+    if args.find is not None or args.words or args.nth is not None:
+        result = find_run(args)
+        emit(None, **result) if STATE.json else print_json(result)
+        return 0
+    refuse_unread(ap, args, [(d, args.beats, "with --beats") for d in ("beat_step", "min_confidence", "beat_range")]
+                  + [("no_timecode", args.sheet, "with --sheet"), ("rank_by", args.highlights, "with --highlights N")]
+                  + [(d, args.highlights, "with --highlights N") for d in ("edl", "target", "max_scene")])  # A145
     if args.highlights < 0:
         die(f"--highlights must be 0 or more (the number of ranges to propose), got {args.highlights}")
-    if not args.highlights:
-        # A145: these shape or write the --highlights picks; without it they were accepted and
-        # nothing was written (--edl FILE completed with no file)
-        for flag, given in (("--edl", args.edl is not None), ("--target", args.target is not None),
-                            ("--max-scene", args.max_scene != ap.get_default("max_scene"))):
-            if given:
-                die(f"{flag} applies to the ranges --highlights proposes, and --highlights was not given; "
-                    "add --highlights N")
     if args.target is not None and args.target <= 0:
         die(f"--target must be more than 0 seconds, got {args.target:g}")
     if args.max_scene <= 0:
@@ -412,9 +438,10 @@ def main() -> int:
         lab = bt709_label_filter(meta)
         square = square_pixels(meta["video"])
         thumb = (lab + "," if lab else "") + (square + "," if square else "") + f"scale={tile_w}:-2{stamp}"
-        graph = sheet_graph([sc["start"] for sc in scenes], f"[0:{PROBED_VIDEO}]", thumb,
+        pre, head = seek_args(args.input, 0.0)  # the scenes' starts are on the file's clock (#766)
+        graph = sheet_graph([sc["start"] for sc in scenes], f"[0:{PROBED_VIDEO}]{head}", thumb,
                             f"tile={cols}x{rows}:padding=2:margin=2:color=0x202020")
-        run(ffmpeg_base() + ["-i", args.input, "-filter_complex", graph, "-map", "[sheet]", "-an",
+        run(ffmpeg_base() + [*pre, "-i", args.input, "-filter_complex", graph, "-map", "[sheet]", "-an",
                              "-frames:v", "1", "-fps_mode", "vfr", "-update", "1", args.sheet])
         info(f"wrote {args.sheet}")
         result["sheet"] = args.sheet
@@ -423,9 +450,7 @@ def main() -> int:
     # existing file, or failed, left the EDL behind, and the corrected retry was then refused for it
     if args.highlights and args.edl:
         if not STATE.dry_run:  # the contract says --edl is not written under --dry-run
-            with open(args.edl, "w", encoding="utf-8") as fh:
-                for s, e in picks:
-                    fh.write(f"{s:.2f}-{e:.2f}\n")
+            write_sidecar(args.edl, "".join(f"{s:.2f}-{e:.2f}\n" for s, e in picks))
         info(f"wrote {args.edl}")
 
     if STATE.json:  # --json-brief too: emit() is what adds the diagnostics (scenes_sheet_no_drawtext)

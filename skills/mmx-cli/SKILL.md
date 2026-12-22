@@ -1,10 +1,6 @@
 ---
 name: mmx-cli
-description: Use mmx to generate text, images, video, and speech, and to transcribe audio, via the MiniMax
-  AI platform. Use when the user wants to create media content, chat with MiniMax models, transcribe audio
-  to text, perform web search, or manage MiniMax API resources from the terminal.
-disable-model-invocation: true
-when_to_use: Only when the user names MiniMax/mmx. Higgsfield is the default media engine.
+description: Use the `mmx` command line tool of MiniMax for text, images, video, speech, transcription and web search. Use when the user names MiniMax or mmx. For all other generated media higgsfield-generate is the first choice.
 ---
 
 # MiniMax CLI — Agent Skill Guide
@@ -123,7 +119,7 @@ mmx image generate --prompt "Logo" --n 3 --out-dir ./gen/ --quiet
 
 Generate video. Default model: `MiniMax-Hailuo-2.3` (or `MiniMax-Hailuo-2.3-Fast` for fast mode with `--image`). This is an async task — by default it polls until completion.
 
-For `MiniMax-H3` — text-to-video, first/last-frame, multimodal reference image/video/audio generation, prompt construction, and failure handling — read `~/.claude/skills/mmx-cli/h3-video/SKILL.md` directly (it is not a registered skill; the Skill tool cannot load it).
+For `MiniMax-H3` — text-to-video, first/last-frame, multimodal reference image/video/audio generation, prompt construction, and failure handling — read `~/.claude/skills/mmx-cli/h3-video/SKILL.md` (a file of this skill, not a skill of its own).
 
 ```bash
 mmx video generate --prompt <text> [flags]

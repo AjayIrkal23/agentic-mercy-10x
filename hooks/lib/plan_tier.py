@@ -1,10 +1,12 @@
 """plan_tier.py — which Claude plan this machine runs on, and what that allows (MERGE-PLAN R3.3).
 
 detect() is the ONLY code in the workbench that opens ~/.claude/.credentials.json. It reads two keys
-(claudeAiOauth.subscriptionType, claudeAiOauth.rateLimitTier; fallback ~/.claude.json
-oauthAccount.organizationRateLimitTier) with .get() and never iterates, copies, hashes or logs the file.
-read() returns state/plan-tier.json and never detects (missing -> max20, today's behaviour).
+(claudeAiOauth.subscriptionType, claudeAiOauth.rateLimitTier) with .get() and never iterates, copies, hashes or logs the file.
+On macOS the login is in the Keychain, so the answer comes from the plan's names in ~/.claude.json (oauthAccount).
+read() returns state/plan-tier.json and never detects (missing -> ultra, today's behaviour).
 Ceilings and render overrides come from model-policy.json `tiers`, with literal fallbacks.
+Tier names: `ultra` = the former Max 20x (login strings still say max / ..._max_20x), `max5` = the plan now
+called just Max.
 Everything fails soft: no function here raises.
 """
 from __future__ import annotations
@@ -19,17 +21,31 @@ try:
 except Exception:  # noqa: BLE001 - keep importable from installer/render.py
     _plat = None  # type: ignore
 
-TIERS = ("pro", "max5", "max20", "api")
+TIERS = ("pro", "max5", "ultra", "api")
 STATE_NAME = "plan-tier.json"
 STALE_S = 24 * 3600
 _POLICY_PATH = Path(__file__).resolve().parents[1] / "model-policy.json"
 # fail-open literals = the policy's tier essentials (pinned by tests/test_plan_tier.py)
-_LIT = {"pro": {"ceiling": "sonnet", "main": "sonnet", "subagent_env": "haiku", "fallback": ["haiku"]},
-        "max5": {"ceiling": "opus", "main": "sonnet", "subagent_env": "sonnet", "fallback": ["haiku"]},
-        "max20": {"ceiling": "fable", "main": "opus", "subagent_env": "sonnet", "fallback": ["sonnet", "haiku"]}}
+_LIT = {"pro": {"ceiling": "opus", "main": "sonnet", "subagent_env": "sonnet", "fallback": ["haiku"]},
+        "max5": {"ceiling": "fable", "main": "opus", "subagent_env": "sonnet", "fallback": ["sonnet", "haiku"]},
+        "ultra": {"ceiling": "fable", "main": "opus", "subagent_env": "sonnet", "fallback": ["sonnet", "haiku"]}}
 _LIT["api"] = _LIT["max5"]
-_ORDER = ["haiku", "sonnet", "opus", "fable"]
-_STATE_KEYS = ("schema", "tier", "source", "detected_at", "detail", "main", "notice", "notice_ts")
+_STATE_KEYS = ("schema", "tier", "source", "detected_at", "detail", "main")
+
+
+def normalize(tier: object) -> str | None:
+    """The canonical tier for any incoming tier string; None when unknown."""
+    if not isinstance(tier, str):
+        return None
+    t = tier.strip().lower()
+    return t if t in TIERS else None
+
+
+def tier_entry(table: object, tier: object):
+    """table[<canonical tier>]; an entry that is a string names another tier (`api` runs like `max5`). None when absent."""
+    t = normalize(tier)
+    entry = table.get(t) if isinstance(table, dict) else None
+    return table.get(entry) if isinstance(entry, str) else entry
 
 
 def _policy() -> dict:
@@ -42,14 +58,9 @@ def _policy() -> dict:
         return {}
 
 
-def _order() -> list:
-    o = _policy().get("model_order")
-    return o if isinstance(o, list) and o else _ORDER
-
-
 def _tier_block(tier: str) -> dict:
-    t = tier if tier in TIERS else "api"
-    blk = (_policy().get("tiers") or {}).get(t)
+    t = normalize(tier) or "api"
+    blk = tier_entry(_policy().get("tiers"), t)
     return blk if isinstance(blk, dict) and "ceiling" in blk else dict(_LIT[t])
 
 
@@ -74,13 +85,18 @@ def _paths(home: Path | None) -> tuple[list[Path], list[Path]]:
     return [h / ".claude" / ".credentials.json", h / "credentials.json"], [h / ".claude.json", h / "claude.json"]
 
 
+def _is_ultra(rate: str) -> bool:
+    """Claude Code 2.1.330 still reports Ultra as max / default_claude_max_20x; a future string may say ultra."""
+    return "_20x" in rate or "ultra" in rate
+
+
 def _map(sub: object, rate: object) -> str | None:
     sub = sub.lower() if isinstance(sub, str) else ""
     rate = rate.lower() if isinstance(rate, str) else ""
     if sub == "pro":
         return "pro"
-    if sub == "max":
-        return "max20" if "_20x" in rate else "max5"  # unknown max tier -> max5
+    if sub in ("max", "ultra"):
+        return "ultra" if sub == "ultra" or _is_ultra(rate) else "max5"  # unknown max tier -> max5
     if sub:
         return "api"  # team, enterprise, anything else
     return None
@@ -88,7 +104,7 @@ def _map(sub: object, rate: object) -> str | None:
 
 def main_model(tier: str) -> str:
     """The tier's main-session model (`tiers.<tier>.main`): bin/claude passes it as --model."""
-    return str(_tier_block(tier).get("main") or _LIT.get(tier, _LIT["api"])["main"] or "sonnet")
+    return str(_tier_block(tier).get("main") or _LIT[normalize(tier) or "api"]["main"] or "sonnet")
 
 
 def detect(home: Path | None = None) -> dict:
@@ -119,12 +135,13 @@ def _detect(home: Path | None) -> dict:
             continue
         acct = d.get("oauthAccount")
         acct = acct if isinstance(acct, dict) else {}
-        rate = acct.get("organizationRateLimitTier")
-        if isinstance(rate, str) and rate:
-            r = rate.lower()
-            tier = ("max20" if "_20x" in r else "max5" if "_5x" in r or "max" in r
-                    else "pro" if "pro" in r else "api")
-            return {"schema": 1, "tier": tier, "source": "claude.json", "detected_at": now, "detail": rate[:60]}
+        # the rate tier alone does not name every plan: Pro has the general `default_claude_ai`
+        names = [n for k in ("organizationType", "planDisplayName", "organizationRateLimitTier") if isinstance(n := acct.get(k), str) and n]
+        if names:
+            plan = " ".join(names).lower()
+            tier = ("api" if "team" in plan or "enterprise" in plan else "ultra" if _is_ultra(plan)
+                    else "max5" if "max" in plan else "pro" if "pro" in plan else "api")
+            return {"schema": 1, "tier": tier, "source": "claude.json", "detected_at": now, "detail": "/".join(names)[:60]}
     return {"schema": 1, "tier": "api", "source": "none", "detected_at": now, "detail": "no subscription file"}
 
 
@@ -142,12 +159,14 @@ def state_path() -> Path:
 
 
 def read() -> dict:
-    """The state file as written; never detects. Missing/invalid -> max20 (same fallback as
-    scripts/build_workflows.py). Adds `stale` (> 24 h) and, when fallen back, `missing`."""
+    """The state file as written; never detects.
+    Missing/invalid -> ultra (same fallback as scripts/build_workflows.py). Adds `stale` (> 24 h)
+    and, when fallen back, `missing`."""
     d = _load_json(state_path())
-    if not d or d.get("tier") not in TIERS:
-        return {"schema": 1, "tier": "max20", "source": "none", "detected_at": 0, "missing": True, "stale": False}
+    if not d or normalize(d.get("tier")) is None:
+        return {"schema": 1, "tier": "ultra", "source": "none", "detected_at": 0, "missing": True, "stale": False}
     out = {k: d.get(k) for k in _STATE_KEYS if k in d}
+    out["tier"] = normalize(d.get("tier"))
     ts = out.get("detected_at")
     out["stale"] = not isinstance(ts, (int, float)) or (time.time() - float(ts)) > STALE_S
     return out
@@ -170,47 +189,25 @@ def write_state(d: dict, path: Path | None = None) -> bool:
 
 
 def update_state(new: dict, path: Path | None = None) -> dict:
-    """Write a fresh detect() result. Sets `notice` only when a previous file held a different
-    tier; a quiet detect clears it. -> {"changed": bool, "previous": tier|None, "ok": bool}."""
-    prev = _load_json(path or state_path()) or {}
-    old = prev.get("tier")
-    changed = old in TIERS and old != new.get("tier")
-    d = {k: new[k] for k in ("schema", "tier", "source", "detected_at", "detail", "main") if k in new}
-    if changed:
-        d["notice"] = (f"plan tier changed: {old} -> {new.get('tier')} ({new.get('source')}); "
-                       "routing ceilings follow the new tier")
-        d["notice_ts"] = new.get("detected_at")
-    return {"changed": bool(changed), "previous": old if old in TIERS else None, "ok": write_state(d, path)}
-
-
-def notice_line() -> str:
-    """The one-line tier-change notice, "" when the last detect did not change the tier."""
-    n = (_load_json(state_path()) or {}).get("notice")
-    return n if isinstance(n, str) and "oken" not in n else ""
+    """Write a fresh detect() result. -> {"changed": bool, "previous": tier|None, "ok": bool}; a first write is no change."""
+    old = normalize((_load_json(path or state_path()) or {}).get("tier"))
+    return {"changed": old is not None and old != new.get("tier"), "previous": old, "ok": write_state(new, path)}
 
 
 def ceiling(tier: str) -> str:
     c = _tier_block(tier).get("ceiling")
-    return str(c) if isinstance(c, str) and c else _LIT.get(tier, _LIT["api"])["ceiling"]
-
-
-def cap(model: str, tier: str) -> str:
-    """Clamp ``model`` to the tier ceiling; models outside the order pass through."""
-    order, c = _order(), ceiling(tier)
-    if model not in order or c not in order:
-        return model
-    return model if order.index(model) <= order.index(c) else c
+    return str(c) if isinstance(c, str) and c else _LIT[normalize(tier) or "api"]["ceiling"]
 
 
 def render_overrides(tier: str) -> dict:
     """Tier-derived settings keys for installer/render.py; settings.user.json still wins."""
     blk = _tier_block(tier)
-    lit = _LIT[tier if tier in TIERS else "api"]
+    lit = _LIT[normalize(tier) or "api"]
     fb = blk.get("fallback") if isinstance(blk.get("fallback"), list) else lit["fallback"]
     return {"model": str(blk.get("main") or lit["main"]),
             "env": {"CLAUDE_CODE_SUBAGENT_MODEL": str(blk.get("subagent_env") or lit["subagent_env"])},
             "fallbackModel": [str(m) for m in fb]}
 
 
-__all__ = ["TIERS", "detect", "read", "write_state", "update_state", "notice_line", "state_path",
-           "ceiling", "cap", "render_overrides"]
+__all__ = ["TIERS", "normalize", "tier_entry", "detect", "read", "write_state", "update_state", "state_path", "ceiling",
+           "render_overrides"]

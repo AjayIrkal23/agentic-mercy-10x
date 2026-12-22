@@ -24,17 +24,20 @@ def set_tier(tier: str, detected_at: float | None = None) -> Path:
     return p
 
 
-def set_usage(pct: float | None, resets_at=None, sid: str = "t1", age_s: float = 0.0) -> Path:
-    """One bridge file; pct None removes every bridge file and the usage-guard state."""
+def set_usage(pct: float | None, resets_at=None, sid: str = "t1", age_s: float = 0.0,
+              week: float | None = None, week_resets_at=None, login: str | None = "me") -> Path:
+    """One bridge file of the account `login` (5-hour `pct`, weekly `week`); pct and week both None removes every bridge file
+    and the usage-guard state. pct None with a week reading = a verified Ultra bridge (no 5-hour block)."""
     b = state_dir() / "session-bridge"
     b.mkdir(exist_ok=True)
-    if pct is None:
+    if pct is None and week is None:
         for f in b.glob("*.json"):
             f.unlink()
         (state_dir() / "usage-guard.json").unlink(missing_ok=True)
         return b
     p = b / f"{sid}.json"
-    p.write_text(json.dumps({"sid": sid, "five_hour_pct": pct, "five_hour_resets_at": resets_at}),
+    p.write_text(json.dumps({"login": login, "five_hour_pct": pct, "five_hour_resets_at": resets_at,
+                             "seven_day_pct": week, "seven_day_resets_at": week_resets_at}),
                  encoding="utf-8")
     t = time.time() - age_s
     os.utime(p, (t, t))

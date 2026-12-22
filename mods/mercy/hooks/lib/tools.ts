@@ -1,5 +1,4 @@
-// Tools that run a shell command (`input.command`): the guard, the ledger, the verify
-// gate and the deck treat them alike. Pure: no `$`.
+// Tools that run a shell command (`input.command`): the ledger and the deck treat them alike.
 
 export const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'mcp__lean-ctx__ctx_shell', 'mcp__lean-ctx__shell'])
 

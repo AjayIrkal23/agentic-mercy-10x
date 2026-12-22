@@ -1,44 +1,23 @@
-<!-- dox:child v1 -->
-# `mods/mercy/hooks/features/` — local rules (dox)
+# `features/`
 
-> Local doc for this directory only. Read after the root `CLAUDE.md`. Update this
-> file whenever you add, remove, or rename files here, or change a local convention.
+The hooks of the mod, one file per part; `../register.ts` registers them in nesting order. A feature that fails to register is marked and the
+rest still load. What each part is for: [`../../../CLAUDE.md`](../../../CLAUDE.md). The first lines of each file say how it works.
 
-## What lives here
+| File | Hooks |
+|---|---|
+| `lifecycle.ts` | session start and end, turns, `/clear`; the one place that sets up `rt` |
+| `toolflow.ts` | the one `tool.call` hook without a matcher; fills the ledger |
+| `prompts.ts` | the brain section, `spawnText`, the mode notice (`prompt.attachment`) and the shell tool's text |
+| `mtools.ts` | the two tools for the model |
+| `model-caps.ts` | `agent.spawn`, `turn.step`, and the script of a workflow that starts |
+| `resume.ts` | going on after a limit or an overload |
+| `pulse.tsx` | band, pane, `/pulse`, `/mercy` |
+| `deck.tsx` | git, CI, usage, tasks; `/ci`, `/ui` |
+| `cmds.tsx`, `standup.ts` | command cards, `/wrapup`, `/standup` |
+| `alerts.tsx` | sound and notifications |
+| `memwatch.tsx` | the memory guard's state |
+| `restyle.tsx` | small rewrites of Claude Code's own rows |
 
-<One or two lines: the responsibility of this directory. What kind of files belong,
-what does NOT belong here.>
-
-## Local conventions
-
-- <e.g. naming pattern, file-size cap, import boundaries specific to this folder>
-- <e.g. "every X must register in Y" / "do not import from Z">
-
-## Key files
-
-| File | Role |
-|------|------|
-| `alerts.tsx` | <what it does> |
-| `auto.tsx` | <what it does> |
-| `bridge.ts` | runs the owned dispatch links in two lanes (`--only`); `drain()` waits for the fast lane at most 4 s and, before a write, for the slow lane (tdd-guard) at most 300 ms: a later tdd-guard advisory rides the next tool event (B1-22, RT-6) |
-| `cmds.tsx` | <what it does> |
-| `deck.tsx` | <what it does> |
-| `lifecycle.ts` | session start/end, ledger and deck state, auto-resume after a usage limit (shared `state/resume-lock/<sid>`), and the per-session flag `state/mercy-mod.active.d/<sid>.json` (every 30 s; `ts 0` at a real end and for the old id on `/clear` or an in-process resume) |
-| `memwatch.tsx` | polls `state/mem-pressure.json` every 15 s for the band, pane memory tab and status line; in-pane toast per tier change, never a desktop notification (that is `hooks/tools/memwatch.py`'s) |
-| `model-caps.ts` | `agent.spawn` cap at the plan tier ceiling and the usage-guard step-down (`lib/modelcaps.ts`); `hooks/opus-guard.py` stays the floor |
-| `mtools.ts` | <what it does> |
-| `prompts.ts` | <what it does> |
-| `pulse.tsx` | <what it does> |
-| `restyle.tsx` | <what it does> |
-| `stop.ts` | <what it does> |
-| `toolflow.ts` | <what it does> |
-
-## Gotchas / fragile spots
-
-- <non-obvious thing that breaks if you're not careful>
-
-## Up / down
-
-- Parent: [`../../../CLAUDE.md`](../../../CLAUDE.md)
-- Children: <links to deeper `*/CLAUDE.md`, or "none">
-- Related repo docs: <link to the numbered doc / CODEX.md section — link, don't restate>
+- Every hook catches its own errors (`noteError`; `/mercy status` shows them) and calls `next(e)`.
+- Modes of the display come from `ui()` in `../lib/runtime.ts`, never from `rt.options.pulse`: `/ui` overrides it.
+- The plugin's own `$.state.set` does not trigger its own `state.set` hooks; a key press does.

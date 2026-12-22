@@ -1,82 +1,86 @@
-# Hooks — dispatch architecture
+# Hooks
 
-**Registry:** `settings.template.json` (rendered to `settings.json` by
-`installer/render.py`). It registers `dispatch.py <event>` once for each of 13
-events (15 chains; `subagent-stop` and `post-compact` keep a disabled link and no
-registration). Every hook still lives in its own file; `dispatch.py` only orchestrates.
+Claude Code starts `dispatch.py <event>` (registered in `settings.template.json`). The dispatcher takes the links of that event from
+`dispatch.config.json`, runs those whose tool and command fit, one after the other inside its own process, and prints one answer. So a tool call costs one
+Python start, however many checks look at it.
 
-## Events and chains
+## What a link may answer
 
-`hooks/dispatch.config.json` → `chains.<event>` (ordered links) and `budgets.<event>`.
-
-| Event (`dispatch.py` arg) | Links |
+| It prints | Effect |
 |---|---|
-| `session-start` | settings-permissions-selfheal, state-cleanup (async), memwatch-ensure (async), session-ledger-start, plan-tier-detect, session-start-aggregator, memory-load-on-start, session-lifecycle-start, skills-index-guard (async), selfheal-daily (async) |
-| `user-prompt-submit` | router, hookify-prompt |
-| `pre-tool-use` | dangerous-bash-gate, connector-ask-gate, first-write-skill-gate, config-protection, settings-protection, gateguard-write-gate, dox-write-gate-write, bash-write-gate, blocking-doc-enforcer, hookify-gate, jcm-gate-read, jcm-gate-leanctx, jdoc-doc-steer, tdd-guard-launcher-pre, graphify-enforce, memwatch-brake, memwatch-brake-shell, opus-guard, workflow-model-guard |
-| `post-tool-use` | skill-invocation-tracker, fullstack-post, codex-capture, post-write-aggregator, desloppify-cleanup, gateguard-ack, santa-method-writer, security-semgrep-tracker, index-git-reprobe (async), jcm-mcp-used, mcp-post-hints, context-monitor, observe-log (async) |
-| `post-tool-use-failure` | tool-failure-hint, observe-log-failure (async) |
-| `stop` | hard-completion-gate, invoke-suite-gate, stop-format-typecheck, hookify-stop, index-flush (async), session-lifecycle-stop (async) |
-| `stop-failure` | stop-failure-log |
-| `instructions-loaded` | instructions-loaded-log (async) |
-| `subagent-start` | subagent-context |
-| `subagent-stop` | session-lifecycle-subagent (disabled, not registered) |
-| `pre-compact` / `post-compact` | session-lifecycle-precompact / -postcompact (disabled, not registered) |
-| `config-change` | permissions-deny-guard |
-| `teammate-idle` | teammate-idle-gate |
-| `session-end` | settings-permissions-selfheal-end, index-session-end, session-ledger-end |
+| nothing | nothing |
+| `permissionDecision: "deny"` and a reason | the call does not run, later links are skipped |
+| `permissionDecision: "ask"` and a reason | kept until the later links ran, because a deny wins. Then the session waits for him at the screen, also when it bypasses permissions. The reasons of several gates stand in one question |
+| `updatedInput` | the later links and the tool get the changed input |
+| `additionalContext`, or plain text | joined and shown to the model |
+| `systemMessage` | shown to the user; from a hook in the background only Claude gets it, with the next message |
+| `decision: "block"` and a reason, at Stop and SubagentStop | Claude goes on; the reason says why |
 
-## Link taxonomy
+## Adding one
 
-| type | semantics |
-|------|-----------|
-| `gate` | sequential; first `deny`/block short-circuits; never budget-dropped |
-| `mutator` | sequential; each returns `updatedInput`, threaded to the next |
-| `advisory` | parallel; `additionalContext` merged in priority order |
-| `exec` | side effects; with `"async": true` spawned detached and never waited on |
+1. A script in this folder with a function `main()`. It reads the payload as JSON from `sys.stdin`, prints one of the answers above and returns 0. It speaks
+   only when it knows something the model cannot see: a fact, in one or two sentences, once.
+2. A line in `dispatch.config.json`: `id`, `cmd`, and what keeps it from starting for nothing, `tools` (the whole tool name) and `command_re` (somewhere in the
+   shell command). `async` is for work nobody waits for. `"fail": "closed"` denies the call when the link crashes; it is for checks of what has no undo.
+3. For a new event or tool, an entry in `settings.template.json`.
+4. A test in `tests/test_links.py`, which runs a link the way the dispatcher does.
 
-Pass order: gates and mutators sequential in declared order, then execs, then advisories
-in parallel. An advisory with `"defer": true` runs detached and lands on the session's next
-PreToolUse/PostToolUse (`--only` keeps it synchronous). A deny ends the chain and carries
-the notes of earlier gates; an `ask` is held while later gates run. The char cap cuts on a
-line boundary and appends `[truncated]`, gate notes first. Raw stdout counts only on exit 0.
-A link with `"enabled": false` stays declared as a retired record
-(`session-lifecycle-subagent`, `session-lifecycle-postcompact`).
+By hand: `echo '{"tool_name": "Bash", "tool_input": {"command": "ls"}}' | python3 hooks/production-gate.py`
 
-Per-link fields: `id`, `type`, `cmd` (`{PY}`/`{HOOKS}`/`{NODE}` tokens), optional
-`tools` regex (full-match on `tool_name`), `command_re` (shell links run only when the
-command matches), `priority` (0 = never dropped), `timeout_ms`, `enabled`, `async`
-(detached exec), `defer` (advisory delivered on the next tool event), `crit_exempt`
-(survives the crit memory profile).
+## What opens a gate
 
-## Guarantees
+`dangerous-bash-gate.py` stops what is lost at once (`rm -rf`, DROP, volumes), `production-gate.py` every other change on another machine, in a database there or at
+a hosting service. Both read the script files a command runs, and look into the project's `.env` for where `$DATABASE_URL` leads; only the host leaves that reader.
+They open when the owner's own words ask for that kind of change (`lib/owner_word.py`):
 
-- Per-link isolation, fail-open; the dispatcher always emits valid JSON.
-- Per-link telemetry via `lib/hook_telemetry.py` → `telemetry/hook-fires-*.jsonl`
-  (14-day retention, purged by `tools/state-cleanup.py`).
-- `CLAUDE_HOOK_DOCTOR=1` makes disk-writing links no-op; `tools/link-doctor.py` (run by
-  `installer/doctor.py`) fires a synthetic event through every enabled link.
+| His words | Open |
+|---|---|
+| "deploy it", "release", "restart it" | a deploy and what goes with it: start and stop of that app, settings of the server, the app's `.env` to its own server |
+| "update the env on the server", "install nginx there" | `change`: settings of a server or a hosting service |
+| "run the backfill", "change it in the db" | `rows`: what stands in a database |
+| "take it down", "stop the worker" | `stop` |
+| "delete the old container", "drop that table" | `delete`, and stopping it |
+| "move everything to the new server", "do the cutover", "I told the clients 30 minutes of downtime" | the whole operation: `release`, `change`, `rows` and `stop`, no deletion |
+| "commit and push", "merge it to main", "deploy it", "go live" | a push that lands on `main`, `master`, `production`, `prod`, `live` or `release` (`commit-gate.py`). "Push to dev" and "commit it" do not |
 
-## Prompt router
+**While he is there, a gate asks him instead of refusing.** For `release`, `change`, `rows`, `stop` and a push to a live branch he sees one line with what would happen
+and where, and his click counts like his word: for that kind, until his next task (`owner_word.answer`). He is there when his last message is younger than eight minutes
+(`turns.is_there`) and does not say that he leaves. When he is away, and for an agent or a `claude -p`, it is a refusal, or the work would stand still until he is back.
+Deletions, also `docker rm`, secrets, money and messages are never a click: only his own words open them. After a "don't deploy yet" nobody asks him either.
 
-`prompt_router/router.py` runs as the `router` link of `user-prompt-submit` (not its own
-registration). It classifies once, detects the surface, ranks ≤5 skills, adds
-availability-aware MCP lines and an agent suggestion, and emits
-`hookSpecificOutput.additionalContext`. Its trigger surface is frozen in
-`trigger-floor.json` (`build-trigger-floor.py --check` in CI). Details:
-[`prompt_router/CLAUDE.md`](prompt_router/CLAUDE.md).
+**A refusal says how it opens:** finish everything else, then one question in the last line, with what would change and where ("Stop the old worker on web1? Say yes.").
+His "yes" to it is enough, hours later too, and also when an agent has reported in between and Claude has written another text behind the question.
 
-## Generated config
+Only what he typed counts (`lib/typed_text.py`). A pasted text, a mail, a selection in the editor and a question that Claude quotes open nothing; "yes do it" beside
+an offer that he pasted does, and so does an option of Claude's that he sends back with "do this". His answer to a form opens what the question and the option name.
+The order in a `claude -p '..'` that Claude itself starts is no word of his either: `bin/claude` leaves a mark for it (`lib/turns.py`).
 
-- `gen-invoke-skills.py` — `/invoke` skill family from `autonomous-skill-router.config.json`
-  + `model-policy.json`.
-- `gen-agent-skill-blocks.py` — agent `skills:` frontmatter.
-- `build-skills-index.py`, `build-trigger-floor.py` — catalogs.
-- `skills-sources.json` — vendored skill sources for `scripts/vendor_skill.py`;
-  `skills-provenance.json` is built from it (`scripts/build_provenance.py`).
+The words hold for the running task: "deploy it" from the morning is no word for the work of the afternoon. A question, "here, done" or "I am away, finish it" in
+between ends nothing, except for deletions and secrets, which any longer message closes. Once a deletion, a stop or a change of rows was carried
+out, his next order closes it, a short one too. Until it was carried out, an order outlives other work for a day when it says that it waits ("deploy it when you are
+done"), when the call names dev, and when it is about a push to `main`. "Deploy to dev" opens nothing that names production. A dry run, a read and everything on this
+machine need no words. A session may remove the containers it made itself, when the transcript shows that their `docker run` went well.
 
-## Index freshness (zero daemons)
+A push to `main` that he did not ask for is refused with the advice to finish the rest and to ask once at the end: "3 commits to main in shop, say push". His "push",
+"yes" or "ok" opens it. Where the push lands is read from the line; git is asked about the current branch and the remote (`lib/push_target.py`). A remote that is a
+folder on this computer, tags and every other branch are free.
 
-`index-lifecycle.py` journals writes in the active repo and flushes one detached
-incremental builder (jcodemunch, jdocmunch, graphify, dox) at N writes / T seconds and
-at Stop. `$HOME`, `~/.claude` and `~/.codex` are never indexed.
+One start or restart of something whose own name says dev or staging needs no word: `docker restart api-dev`, `docker compose -p shop-dev up -d`, `pm2 restart`,
+`systemctl restart` or `fly deploy --app` with such a name, alone in the command or behind one `ssh`. `lib/dev_target.py` lists the complete forms. A chain, a file
+name, a host, a folder, a variable or an id is no name and waits for his word, and so do rows, settings, stops and deletions. His "don't deploy yet" counts for dev too.
+
+## The finish check
+
+At Stop two things happen. `finish-check.py report` asks for the open items of the task list that was written in this turn. `finish-check.py run` works in the
+background and wakes Claude only when something fails: the project's own linter, type check, the tests beside the changed files, and semgrep on files about login,
+tokens or input. It runs one check at a time on the whole machine, under a memory cap and a time limit, and only when that cap and 2 GB more are free. A type check
+also waits for the lock that a project's own heavy jobs hold; files whose check found no room are looked at again at the next Stop. `run_contained.py` ends every
+process the check started. The same cause blocks once, and three blocks are the most for one prompt; after that it is one line.
+
+It starts programs of the project, as `npm test` would, with three limits: only inside the folder the session was started in, only when the folder and the program
+belong to the user, and without the keys and tokens of the environment. A database that the project's `.env` puts on another machine is replaced by an address where
+nobody answers, so a test cannot change data there.
+
+## Log
+
+`telemetry/hook-fires-<day>.jsonl` has a row for each link that said something, failed, or took more than 200 ms, and for one silent run in fifty.

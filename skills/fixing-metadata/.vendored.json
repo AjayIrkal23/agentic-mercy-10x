@@ -1,6 +1,6 @@
 {
-  "repo": "https://github.com/ibelick/ui-skills.git",
-  "ref": "v0.2.3",
-  "sha": "4d766c65fc3c63c611ecbc375882231152dea8c4",
-  "vendored_at": "2026-09-28"
+  "repo": "https://github.com/ibelick/skills.git",
+  "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+  "sha": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+  "vendored_at": "2026-12-22"
 }

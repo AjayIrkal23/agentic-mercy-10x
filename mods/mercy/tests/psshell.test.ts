@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { analyze } from '../hooks/lib/commands'
-import { bashDeny } from '../hooks/lib/guard'
 import { splitSegments } from '../hooks/lib/shell'
+import { analyze } from './kinds'
 
-// Audit #2 (A1v2-01..03, 05..08): PowerShell script blocks, here-strings, tool-aware
-// evidence, Git Bash `//c` spellings, py/python names. Pure tables: run on every OS.
-const ps = (cmd: string) => analyze(cmd, false, 0, 'powershell')
+// PowerShell script blocks, here-strings, tool-aware evidence, Git Bash `//c` spellings,
+// py/python names. Pure tables: run on every OS.
+const ps = (cmd: string) => analyze(cmd, false, 'powershell')
 const bash = (cmd: string) => analyze(cmd)
 const texts = (cmd: string) => splitSegments(cmd).map(s => s.text)
 
@@ -41,7 +40,7 @@ describe('verify evidence is tool-aware (A1v2-05)', () => {
 })
 
 describe('Start-Process and start never give evidence (A1v2-01)', () => {
-  test('a detached run reports nothing to the tool: no evidence, the guard still sees the kind', () => {
+  test('a detached run reports nothing to the tool: no evidence, the kind is still seen', () => {
     for (const cmd of ['Start-Process npm -ArgumentList test -Wait -NoNewWindow', 'start npm test', 'saps npm -ArgumentList test',
       'powershell -c "Start-Process npm -ArgumentList test -Wait"', 'cmd /c start npm test']) {
       expect(bash(cmd).verify, cmd).toEqual([])
@@ -67,13 +66,11 @@ describe('script blocks and control flow are scanned (A1v2-02)', () => {
     for (const cmd of blocks) {
       expect(bash(cmd).isServer, cmd).toBe(true)
       expect(ps(cmd).isServer, cmd).toBe(true)
-      expect(bashDeny(cmd, ps(cmd), undefined), cmd).toContain('dev server')
     }
   })
   test('watchers and commits inside a block are seen', () => {
     expect(ps('Start-Job { vitest }').isWatch).toBe(true)
     expect(ps('if ($true) { git commit -m x }').isCommit).toBe(true)
-    expect(bashDeny('Start-Job { git commit -m x }', ps('Start-Job { git commit -m x }'), 'agent-1')).toContain('subagents never commit')
   })
   test('hashtables, ${}, quoted braces and a quiet block stay quiet', () => {
     for (const cmd of ['@{ serve = 1 }', 'Write-Host "{ npm run dev }"', 'echo ${HOME}', '$h = @{ a = 1 }; npm run build', 'git diff HEAD@{1}',
@@ -81,20 +78,16 @@ describe('script blocks and control flow are scanned (A1v2-02)', () => {
       expect(ps(cmd).isServer, cmd).toBe(false)
     }
   })
-  test('a split brace never hides a segment from the timeout bound or breaks the quote tracking', () => {
-    expect(ps('Start-Job { timeout 30 npm run dev }').isServer).toBe(false)
+  test('a split brace does not break the quote tracking', () => {
     expect(texts('if ($x) { npm run dev }')).toEqual(['if ($x)', 'npm run dev'])
   })
 })
 
 describe('PowerShell here-strings are data (A1v2-06)', () => {
-  test('an apostrophe inside @\'…\'@ makes no phantom segment, no false deny', () => {
+  test('an apostrophe inside @\'…\'@ makes no phantom segment', () => {
     const cmd = "Set-Content README.md @'\nDon't forget\nnpm run dev\n'@"
     expect(texts(cmd)).toHaveLength(1)
     expect(ps(cmd).isServer).toBe(false)
-    expect(bashDeny(cmd, ps(cmd), undefined)).toBeUndefined()
-    const commit = "Set-Content notes.md @'\nDon't run git commit here\n'@"
-    expect(bashDeny(commit, ps(commit), 'agent-1')).toBeUndefined()
   })
   test('a double-quoted here-string and CRLF line ends are skipped too', () => {
     expect(ps('$m = @"\r\nit\'s "quoted"\r\nnpm run dev\r\n"@').isServer).toBe(false)

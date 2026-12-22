@@ -1,17 +1,6 @@
 ---
 name: threejs-r3f
-description: Three.js in React via React Three Fiber (@react-three/fiber v9 + drei) — Canvas setup, loading GLB models with useGLTF + Suspense, DPR cap, on-demand frameloop, disposal, draco/meshopt compression, reduced-motion and static-poster fallbacks. Consumes GLB assets from Higgsfield generate_3d; procedural code models come from img2threejs. Pull exact API from Context7 /pmndrs/react-three-fiber and /pmndrs/drei.
-when_to_use: Use when adding or editing a 3D scene, hero, or product viewer in React — files importing three, @react-three/fiber, or @react-three/drei, .glb assets, or folders named three/3d/scene/webgl/r3f.
-user-invocable: true
-paths:
-  - "**/{three,3d,scene,scenes,webgl,r3f}/**/*.{ts,tsx,js,jsx}"
-  - "**/*.glb"
-metadata:
-  category: frontend
-  surfaces: [frontend]
-  triggers:
-    keywords: [three.js, threejs, r3f, react-three-fiber, "@react-three/fiber", drei, useGLTF, glb, gltf, shader, webgl, 3d model, 3d hero, useFrame, OrbitControls]
-    paths: [/three/, /3d/, /scene/, /scenes/, /models/, /webgl/, /r3f/, .glb]
+description: "3D in React with React Three Fiber and drei: canvas setup, loading and shrinking a GLB, frame budget, disposal, reduced motion and a picture when WebGL is missing. Use when a page gets a 3D scene, model viewer or product in 3D, or when a 3D page is slow."
 ---
 
 # Three.js in React — React Three Fiber + drei
@@ -20,7 +9,7 @@ metadata:
 
 | Need | Source |
 |---|---|
-| A mesh asset (GLB) for a hero, product, or scene | Higgsfield `mcp__higgsfield__generate_3d` (image → GLB); the reference image itself from `generate_image` |
+| A mesh asset (GLB) for a hero, product, or scene | Higgsfield `generate_3d` (image → GLB); the reference image itself from `generate_image` |
 | A procedural, code-built, animatable model reconstructed from a reference image | `img2threejs` skill (emits a `THREE.Group` factory, no downloaded meshes) |
 | Rendering either one in React | **this skill** |
 
@@ -108,7 +97,7 @@ function Scene() {
 
 ## Motion, reduced motion, and fallbacks
 
-- `prefers-reduced-motion`: read it (`useReducedMotion()` from `motion/react` or `matchMedia`) and switch to `frameloop="demand"` with a fixed pose, no auto-rotate, no camera drift. Shipped motion still passes the `motion-dev` craft bar (easing, ≤ 300 ms UI, interruptible).
+- `prefers-reduced-motion`: read it (`useReducedMotion()` from `motion/react` or `matchMedia`) and switch to `frameloop="demand"` with a fixed pose, no auto-rotate, no camera drift.
 - Low-power / data-saver (`navigator.connection?.saveData`, `hardwareConcurrency <= 4`, `matchMedia('(hover: none)')` on small screens): render a static poster `<img>` (a Higgsfield `generate_image` render of the same model) instead of the canvas, with an optional "View in 3D" button.
 - Keep all text, buttons, and links in DOM (`<Html>` or outside the canvas) — never inside the WebGL layer; give the canvas `role="img"` + `aria-label`.
 - Scroll-driven 3D belongs to `nateherk-design:scroll-craft` for the timeline; this skill supplies the `<Canvas>` and model.
@@ -130,5 +119,5 @@ Context7 `/pmndrs/react-three-fiber` (Canvas, hooks, scaling-performance, pitfal
 ## When NOT to use it
 
 - Generating the 3D asset itself → Higgsfield `generate_3d`; procedural reconstruction from an image → `img2threejs`.
-- 2D motion in React → `motion-dev`; SVG → `animejs-motion`; scroll timelines → `nateherk-design:scroll-craft`.
+- 2D motion → `motion-dev`; a scroll-driven page → `nateherk-design:scroll-craft`.
 - Vanilla three.js outside React: the three.js docs apply directly; the perf/disposal/fallback rules above still hold.

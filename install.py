@@ -1,44 +1,21 @@
 #!/usr/bin/env python3
-"""install.py — reproduce the ~/.claude workbench on any machine. UI-ONLY, AUTOMATIC.
+"""install.py: installs agentic-mercy into ~/.claude, repairs it, or brings it forward to the version in this folder.
 
-There are no CLI verbs and nothing to choose. Run it without arguments —
+    ./install.sh  (Linux, macOS)      install.cmd  (Windows)      bring a Python when there is none and end here
+    python3 install.py [--headless | --ci]
 
-    python install.py            # Ubuntu / macOS
-    py -3 install.py             # Windows
-
-— it does the same fully-automatic thing and the user does NOTHING:
-
-  1. auto-detect the canonical ~/.claude (honours $CLAUDE_CONFIG_DIR);
-  2. if this clone lives anywhere else, merge-copy the whole bundle INTO ~/.claude
-     (replacing bundle files, preserving your runtime data) and re-launch from there;
-  3. open the visual installer, which installs deps -> MCP servers -> plugins ->
-     post-steps, then REPAIRS + RE-CHECKS in a loop until the doctor reports 0 FAIL.
-
-All OS branching lives in hooks/lib/platform.py. Pure stdlib (Python >= 3.10).
-Equivalent to running install-ui.py — both funnel through installer/bootstrap.py.
-Unsupported arguments fail closed; they never launch the mutating visual installer.
+Running it again is safe: it changes only what differs. Health: ``python3 check.py``. Remove: ``python3
+installer/uninstall.py``. The work is in ``installer/bootstrap.py``. Pure standard library.
 """
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent
-for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-
-def _require_python() -> None:
-    if sys.version_info < (3, 10):
-        sys.exit(f"install.py requires Python >= 3.10 (found {sys.version.split()[0]})")
-
-
-def main(argv: list[str]) -> int:
-    _require_python()
-    import bootstrap  # type: ignore
-    return bootstrap.main(argv)
-
+if sys.version_info < (3, 10):
+    sys.exit("This needs Python 3.10 or newer (found %d.%d). install.sh and install.cmd bring one." % sys.version_info[:2])
+sys.path.insert(0, str(Path(__file__).resolve().parent / "installer"))
+import bootstrap  # noqa: E402
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    import places
+    places.leave_project()
+    raise SystemExit(bootstrap.main(sys.argv[1:]))

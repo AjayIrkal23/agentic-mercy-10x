@@ -1,0 +1,12 @@
+{
+ "name": "agentic-mercy-tools",
+ "private": true,
+ "description": "npm programs of the package, installed as one locked folder (installer/deps.py). Change a version here, then run: npm install --package-lock-only --ignore-scripts --before=<a date 7 days ago>",
+ "dependencies": {
+  "@higgsfield/cli": "1.2.2",
+  "@playwright/mcp": "0.0.87",
+  "pyright": "1.1.414",
+  "typescript": "6.0.3",
+  "typescript-language-server": "6.1.0"
+ }
+}

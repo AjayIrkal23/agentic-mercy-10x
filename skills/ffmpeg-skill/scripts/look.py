@@ -7,6 +7,7 @@ Examples:
   python3 look.py final.mp4 --tiles 4x5 --width 1600
   python3 look.py final.mp4 --at 2.5 --at 7          # single frames -> final_2.500s.png, final_7.000s.png
   python3 look.py before.mp4 --compare after.mp4 --at 4   # side-by-side frame
+  python3 look.py source.mp4 --at 12.5 --compare cut.mp4 --compare-at 0 -o start.png
   python3 look.py reel.mp4 --safe tiktok --at 3          # shade what TikTok's own UI covers
   python3 look.py show.mp4 --guides title,action,4:3 --at 10   # broadcast safe-area outlines
 Then view the PNG (Read tool / image viewer) and verify before reporting.
@@ -19,6 +20,7 @@ from typing import List, Optional
 
 from _platforms import PLATFORMS, PLATFORM_CHOICES, resolve as resolve_platform
 from _common import still_input_args  # noqa: E402
+from _common.decision import picture_seek  # noqa: E402
 from _common import STATE, require_tool, add_common, apply_common, default_font_file, die, emit, escape_drawtext, ffmpeg_base, info, probe, run, run_analysis, time_arg
 from _common import drawtext_fontfile  # noqa: E402
 from _common import ffmpeg_filters, filter_missing_hint  # noqa: E402
@@ -91,10 +93,11 @@ def _refuse_past_end(t: str, sec: float, meta: dict, path: str, whose: str = "")
         die(f"--at {t} is beyond {of}duration ({dur:.2f}s)")
 
 
-def _seek(sec: float, meta: dict) -> List[str]:
-    """The input seek to `sec`, none for a still (its one picture is at 0): image2 given `-ss 0.000`
+def _seek(sec: float, meta: dict) -> "tuple":
+    """picture_seek() to `sec`, the frame a cut at `sec` starts on (#766; early on MPEG-TS, #696),
+    none for a still (its one picture is at 0): image2 given `-ss 0.000`
     drops a TGA's only frame, which image2 gives a duration, and nothing was written (#531)."""
-    return [] if is_still_input(meta) else ["-ss", f"{sec:.3f}"]
+    return ([], "") if is_still_input(meta) else picture_seek(meta, sec)
 
 
 def _half_height(half: int, size: "tuple") -> int:
@@ -222,10 +225,12 @@ def main() -> int:
     ap.add_argument("input")
     ap.add_argument("-o", "--output", help="output PNG (contact sheet / compare) or basename for --at frames")
     ap.add_argument("--at", action="append", help="time of a frame to extract (repeatable)")
-    ap.add_argument("--tiles", default="4x3", help="contact sheet grid COLSxROWS (default 4x3)")
-    ap.add_argument("--width", type=int, default=1280, help="total width of the sheet / compare image (default 1280)")
+    ap.add_argument("--tiles", default="4x3", help="contact sheet grid COLSxROWS, e.g. 4x3 for 12 frames (default 4x3)")
+    ap.add_argument("--width", type=int, default=1280, help="total width of the sheet / compare image in px, 2..16384 (default 1280); an --at frame is at most this wide and never enlarged")
     ap.add_argument("--compare", help="second video: place its frame next to the first (needs --at)")
-    ap.add_argument("--no-timecode", action="store_true")
+    ap.add_argument("--compare-at", action="append", metavar="TIME",
+                    help="seek time in the comparison file, one per --at. By default both use --at.")
+    ap.add_argument("--no-timecode", action="store_true", help="no burnt-in timecode stamps (a way out if drawtext itself is unusable, see doctor)")
     ap.add_argument("--safe", choices=PLATFORM_CHOICES, help="shade the zones this platform's UI covers (its description bar, "
                                                        "like column, status bar) so you can see whether anything readable is under them")
     ap.add_argument("--guides", metavar="LIST",
@@ -238,13 +243,16 @@ def main() -> int:
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
+    if args.compare_at and not args.compare:
+        die("--compare-at needs --compare FILE")
+    if args.compare and not args.at:
+        die("--compare needs --at TIME")
+    if args.compare_at and len(args.compare_at) != len(args.at):
+        die("give one --compare-at TIME per --at TIME")
 
     meta = probe(args.input)
     if not meta.get("video"):
         die("input has no video stream")
-    if args.width < 2:
-        # a width of 0 or below wrote a sheet two pixels a tile, or a still at the source's size
-        die(f"--width must be at least 2 px, got {args.width}")
     dur = meta.get("duration") or 0.0
     stem = Path(args.input).stem
     outdir = str(Path(args.output).parent) if args.output else str(Path(args.input).parent)
@@ -312,6 +320,7 @@ def main() -> int:
     if tm:
         tc = "," + tm + tc
     outputs: List[str] = []
+    comparisons = []
     # An untagged SDR source is BT.709 (what players and every encoder line here take it as), but the
     # conversion to the PNG's RGB reads "unknown" as BT.601: C03028 came out B31F28 (#410). Its
     # frames are labelled first (tags only), so that conversion reads them as BT.709.
@@ -325,9 +334,9 @@ def main() -> int:
         note(square_pixels_note(meta["video"]))
 
     if args.compare:
-        if not args.at:
-            die("--compare needs --at TIME")
         cmeta = probe(args.compare)
+        if not cmeta.get("video"):
+            die("--compare input has no video stream")
         if guides and any(g.get("guide") == "4:3" for g in guides):
             # the guides are drawn on both pictures: the second must be wider than 4:3 as well
             cw, ch = display_size(cmeta.get("video") or {})
@@ -339,10 +348,15 @@ def main() -> int:
         lab2 = bt709_label_filter(cmeta)
         lab2 = lab2 + "," if lab2 else ""
         csq = (square_pixels(cmeta.get("video")) + ",") if square_pixels(cmeta.get("video")) else ""
+        pairs = []
         for idx, t in enumerate(args.at):
             sec = time_arg(t, "--at", meta["video"].get("fps") if meta.get("video") else None)
             _refuse_past_end(t, sec, meta, args.input)
-            _refuse_past_end(t, sec, cmeta, args.compare, "--compare clip")
+            comparison = args.compare_at[idx] if args.compare_at else t
+            compare_sec = time_arg(comparison, "--compare-at", cmeta["video"].get("fps")) if args.compare_at else sec
+            _refuse_past_end(comparison, compare_sec, cmeta, args.compare, "--compare clip")
+            pairs.append((sec, compare_sec))
+        for idx, (sec, compare_sec) in enumerate(pairs):
             if args.output and len(args.at) == 1 and Path(args.output).suffix.lower() in IMAGE_EXTS:
                 out = args.output  # one frame, one named image file: the caller's -o is the contract
             else:
@@ -351,7 +365,6 @@ def main() -> int:
                 stem_part = (args.output and Path(args.output).stem) or stem
                 out = os.path.join(outdir, f"{stem_part}_vs_{Path(args.compare).stem}_{idx}_{sec:.3f}s.png")
             half = args.width // 2
-            stamp = "" if args.no_timecode else f",drawtext=text='{escape_drawtext(fmt_hms(sec))}':{font_prefix}{FONT}"
             # the tone map and the --safe / --guides boxes go on each picture as scaled, before the
             # pad: drawn after it, a picture letterboxed in the box got guides from the padded
             # height (a 2:1 clip beside a 16:9 one); the timecode stamp is drawn on the box
@@ -361,16 +374,20 @@ def main() -> int:
             # second's size, so a 4:3 beside a 16:9 came out squashed (#411)
             box_h = max(_half_height(half, display_size(meta["video"])),
                         _half_height(half, display_size(cmeta.get("video"))))
-            def fit(conv):
+            def fit(conv, seek):
                 conv = "," + conv if conv else ""
+                stamp = "" if args.no_timecode else f",drawtext=text='{escape_drawtext(fmt_hms(seek))}':{font_prefix}{FONT}"
+                # Each side starts at its own first selected frame, even if the frame grids differ.
                 return (f"scale={half}:{box_h}:force_original_aspect_ratio=decrease{conv}{pre},"
-                        f"pad={half}:{box_h}:(ow-iw)/2:(oh-ih)/2:color=0x202020,setsar=1{stamp}")
-            fc = (f"[0:{PROBED_VIDEO}]{lab}{sq}{fit(tm)}[a];[1:{PROBED_VIDEO}]{lab2}{csq}{fit(tm2)}[b];"
+                        f"pad={half}:{box_h}:(ow-iw)/2:(oh-ih)/2:color=0x202020,setsar=1{stamp},setpts=PTS-STARTPTS")
+            (seek1, trim1), (seek2, trim2) = _seek(sec, meta), _seek(compare_sec, cmeta)
+            fc = (f"[0:{PROBED_VIDEO}]{trim1}{lab}{sq}{fit(tm, sec)}[a];[1:{PROBED_VIDEO}]{trim2}{lab2}{csq}{fit(tm2, compare_sec)}[b];"
                   f"[a][b]hstack=inputs=2[out]")
-            cmd = ffmpeg_base() + [*_seek(sec, meta), *still_input_args(args.input), "-i", args.input, *_seek(sec, cmeta), *still_input_args(args.compare), "-i", args.compare,
+            cmd = ffmpeg_base() + [*seek1, *still_input_args(args.input), "-i", args.input, *seek2, *still_input_args(args.compare), "-i", args.compare,
                                    "-filter_complex", fc, "-map", "[out]", "-frames:v", "1", "-update", "1", out]
             run(cmd)
             outputs.append(out)
+            comparisons.append({"output": out, "input_seek": sec, "compare_seek": compare_sec})
     elif args.at:
         for t in args.at:
             sec = time_arg(t, "--at", meta["video"].get("fps") if meta.get("video") else None)
@@ -381,7 +398,8 @@ def main() -> int:
                 # several frames, or -o given as a stem/prefix without an image extension
                 out = os.path.join(outdir, f"{args.output and Path(args.output).stem or stem}_{sec:.3f}s.png")
             stamp = "" if args.no_timecode else f",drawtext=text='{escape_drawtext(fmt_hms(sec))}':{font_prefix}{FONT}"
-            cmd = ffmpeg_base() + [*_seek(sec, meta), *still_input_args(args.input), "-i", args.input, "-map", f"0:{PROBED_VIDEO}", "-vf", f"{lab}{sq}scale={args.width}:-2{tc.replace(',' + timecode_filter(font_prefix), '')}{stamp}", "-frames:v", "1", "-update", "1", out]
+            seek, trim = _seek(sec, meta)
+            cmd = ffmpeg_base() + [*seek, *still_input_args(args.input), "-i", args.input, "-map", f"0:{PROBED_VIDEO}", "-vf", f"{trim}{lab}{sq}scale='min({args.width},iw)':-2{tc.replace(',' + timecode_filter(font_prefix), '')}{stamp}", "-frames:v", "1", "-update", "1", out]
             run(cmd)
             outputs.append(out)
     else:
@@ -412,14 +430,13 @@ def main() -> int:
         # sample at the middle of each slice so the first/last tiles are not black lead-in/out frames
         # with only a handful of frames a mid-slice seek skips past them all: start at 0 instead
         seek = 0.0 if frames_avail < 4 else step / 2
-        # -copyts -start_at_zero keeps each frame's own timestamp through the seek, counted from
-        # the file's start, so the stamp is the frame's pts as it is. What an input -ss alone
-        # resets pts to differs by container: an MPEG-TS (which starts at 1.4 s) came out
-        # labelled one seek late when the seek was added back (#411)
-        tc_sheet = tc
-        vf = (f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{step * 0.98:.6f})',{lab}{sq}scale={tile_w}:-2{tc_sheet},"
+        # each frame keeps its own time on the file's clock (picture_seek), so the stamp is its pts as
+        # it is: an input -ss alone reset an MPEG-TS's pts one seek late (#411), -start_at_zero to the
+        # picture's start (#766); on MPEG-TS the seek starts early (#696)
+        pre, head = picture_seek(meta, seek, 0.0)
+        vf = (f"{head}select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{step * 0.98:.6f})',{lab}{sq}scale={tile_w}:-2{tc},"
               f"tile={cols}x{rows}:padding=2:margin=2:color=0x202020")
-        cmd = ffmpeg_base() + ["-copyts", "-start_at_zero", "-ss", f"{seek:.6f}", *still_input_args(args.input), "-i", args.input, "-map", f"0:{PROBED_VIDEO}", "-vf", vf, "-frames:v", "1", "-update", "1", out]
+        cmd = ffmpeg_base() + [*pre, *still_input_args(args.input), "-i", args.input, "-map", f"0:{PROBED_VIDEO}", "-vf", vf, "-frames:v", "1", "-update", "1", out]
         run(cmd)
         outputs.append(out)
         info(f"contact sheet: {n} frames every {step:.2f}s")
@@ -450,7 +467,7 @@ def main() -> int:
             ink = {"frames": [measure_ink(o) for o in outputs]}
 
     emit(outputs[0] if len(outputs) == 1 else None, outputs=outputs, **({"ink": ink} if ink is not None else {}),
-         **({"guides": guides} if guides else {}))
+         **({"guides": guides} if guides else {}), **({"comparisons": comparisons} if comparisons else {}))
     if len(outputs) > 1 and not args.json:
         for o in outputs:
             print(o)

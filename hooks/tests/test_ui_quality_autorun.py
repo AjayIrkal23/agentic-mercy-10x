@@ -1,108 +1,110 @@
-"""ui-quality-autorun (PostToolUse, 2026-11-03): the UI linters run by themselves after a UI file edit."""
+"""ui-quality-autorun.py (SubagentStop): the pages an agent built are measured once, for faults a visitor would meet."""
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
-import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 HOOKS = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("ui_quality_autorun_u", HOOKS / "ui-quality-autorun.py")
-ui = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ui)  # type: ignore[union-attr]
+sys.path.insert(0, str(HOOKS))
+from lib import impeccable_engine, platform as plat  # noqa: E402
 
-FAKE_DETECT = """import json, sys
-print(json.dumps([{"antipattern": "overused-font", "name": "Overused font", "severity": "warning",
-                   "line": 3, "snippet": "Primary font: inter", "file": sys.argv[-1]}]))
-"""
-FAKE_SLOPLINT = """import sys
-print(sys.argv[-1])
-print("  FAIL 7a :1 pure #000: color: #000 (body) | fix: tint it")
-print("  REFLEX 26b :1 no :active styling anywhere")
-print("sloplint: 1 FAIL, 1 REFLEX across 1 file(s).")
-"""
+spec = importlib.util.spec_from_file_location("ui_quality_autorun", HOOKS / "ui-quality-autorun.py")
+ui = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ui)
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    root = tmp_path / "app"
-    (root / ".git").mkdir(parents=True)
-    (root / "src").mkdir()
-    det = tmp_path / "fake_detect.py"
-    det.write_text(FAKE_DETECT, encoding="utf-8")
-    slop = tmp_path / "fake_sloplint.py"
-    slop.write_text(FAKE_SLOPLINT, encoding="utf-8")
-    monkeypatch.setattr(ui, "_impeccable_cmd", lambda: [sys.executable, str(det)])
-    monkeypatch.setattr(ui, "_sloplint_cmd", lambda: [sys.executable, str(slop)])
-    monkeypatch.setenv("CLAUDE_HOOK_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.delenv("CLAUDE_HOOK_DOCTOR", raising=False)
-    return root
+def run(tmp_path, monkeypatch):
+    """A repository, a transcript writer and a detector that reports what the test tells it to."""
+    repo = tmp_path / "app"
+    (repo / ".git").mkdir(parents=True)
+    log = tmp_path / "agent.jsonl"
+    log.write_text("", encoding="utf-8")
+    seen: list[list[str]] = []
+
+    class Run:
+        findings: list[dict] = []
+
+        def wrote(self, rel: str, tool: str = "Write", root: Path = repo) -> str:
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+            row = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": tool, "input": {"file_path": str(path)}}]}}
+            with log.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+            return str(path)
+
+        def stop(self, **more) -> dict:
+            return ui.answer({"agent_type": "frontend-uiux-designer", "agent_transcript_path": str(log), **more})
+
+        measured = seen
+
+    def fake(cmd, **kw):
+        seen.append(list(cmd[3:]))
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(Run.findings), "")
+
+    monkeypatch.setattr(impeccable_engine, "cached_binary", lambda: tmp_path / "engine")
+    monkeypatch.setattr(plat, "run", fake)
+    Run.findings = [{"antipattern": "low-contrast", "file": "/x/hero.css", "snippet": "1.9:1 (need 4.5:1)"}]
+    return Run()
 
 
-def _payload(fp: Path, sid: str = "s1") -> dict:
-    return {"session_id": sid, "tool_name": "Edit", "tool_input": {"file_path": str(fp)}, "cwd": str(fp.parent)}
+@pytest.mark.parametrize("agent", ["frontend-uiux-designer", "frontend-implementor-specialist"])
+def test_a_fault_sends_the_builder_of_a_screen_back_once(run, agent):
+    page = run.wrote("src/hero.css")
+    out = run.stop(agent_type=agent)
+    assert out["decision"] == "block" and "low-contrast in hero.css: 1.9:1" in out["reason"]
+    assert run.measured == [[page]]
+    assert run.stop(agent_type=agent, stop_hook_active=True) == {}
 
 
-def test_detect_runs_on_a_ui_file(repo):
-    fp = repo / "src" / "Hero.tsx"
-    fp.write_text("export const Hero = () => <h1>Hi</h1>\n", encoding="utf-8")
-    text = ui.advise(_payload(fp))
-    assert "UI auto-check ran on src/Hero.tsx" in text and "overused-font:3" in text
-    assert "hallmark" not in text                         # no stamp -> no sloplint
+def test_style_opinions_are_left_out(run):
+    run.wrote("src/hero.css")
+    type(run).findings = [{"antipattern": rule, "file": "a", "snippet": ""} for rule in ("overused-font", "side-tab", "gradient-text")]
+    assert run.stop() == {}
 
 
-def test_sloplint_runs_only_on_a_hallmark_page(repo):
-    fp = repo / "src" / "page.css"
-    fp.write_text("/* Hallmark · v2.0.0 · theme: coral */\nbody { color: #000 }\n", encoding="utf-8")
-    text = ui.advise(_payload(fp))
-    assert "hallmark FAIL 7a:1" in text and "hallmark REFLEX 26b:1" in text
+def test_only_what_the_agent_wrote_in_the_repository(run, tmp_path):
+    kept = run.wrote("src/App.tsx", "Edit")
+    run.wrote("src/api.ts")
+    run.wrote("dist/app.css")
+    run.wrote(".claude/runs/x/draft.html")
+    run.wrote("draft.html", root=tmp_path / "scratch")
+    run.wrote("src/seen.css", "Read")
+    Path(run.wrote("src/gone.css")).unlink()
+    run.stop()
+    assert run.measured == [[kept]]
 
 
-def test_same_findings_reported_once_per_session(repo):
-    fp = repo / "src" / "Hero.tsx"
-    fp.write_text("x\n", encoding="utf-8")
-    assert ui.advise(_payload(fp))
-    assert ui.advise(_payload(fp)) == ""
-    assert ui.advise(_payload(fp, sid="s2"))                # a new session reports again
+def test_repeats_are_counted_and_the_list_is_cut(run):
+    run.wrote("a.css")
+    type(run).findings = [{"antipattern": "tiny-text", "file": f"f{i % 12}.css", "snippet": "9px"} for i in range(24)]
+    reason = run.stop()["reason"]
+    assert "(2 places)" in reason and "and 4 more" in reason
 
 
-@pytest.mark.parametrize("name", ["api.py", "README.md", "node_modules/pkg/a.tsx", "dist/app.css"])
-def test_non_ui_and_vendor_files_are_skipped(repo, name):
-    fp = repo / name
-    fp.parent.mkdir(parents=True, exist_ok=True)
-    fp.write_text("x\n", encoding="utf-8")
-    assert ui.advise(_payload(fp)) == ""
+def test_other_agents_and_missing_pieces_are_silent(run, monkeypatch, capsys):
+    run.wrote("a.css")
+    assert run.stop(agent_type="backend-implementor-specialist") == {}
+    monkeypatch.setattr(impeccable_engine, "cached_binary", lambda: None)
+    assert run.stop() == {}
+    for raw in ("", "[]", json.dumps({"agent_type": "frontend-uiux-designer", "agent_transcript_path": "/no/such"})):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+        assert ui.main() == 0 and json.loads(capsys.readouterr().out) == {}
 
 
-def test_outside_a_repo_and_missing_engine_are_silent(repo, tmp_path, monkeypatch):
-    loose = tmp_path / "loose.tsx"
-    loose.write_text("x\n", encoding="utf-8")
-    assert ui.advise(_payload(loose)) == ""
-    monkeypatch.setattr(ui, "_impeccable_cmd", lambda: None)
-    fp = repo / "src" / "Hero.tsx"
-    fp.write_text("x\n", encoding="utf-8")
-    assert ui.advise(_payload(fp)) == ""
-
-
-def test_engine_lookup_needs_the_verified_stamp(tmp_path, monkeypatch):
+def test_only_a_verified_engine_is_used(tmp_path, monkeypatch):
     monkeypatch.delenv("IMPECCABLE_BIN", raising=False)
     monkeypatch.setenv("IMPECCABLE_HOME", str(tmp_path))
-    version = (HOOKS.parent / "skills" / "impeccable" / "scripts" / "VERSION").read_text(encoding="utf-8").strip()
-    binary = tmp_path / "bin" / version / ("impeccable.exe" if os.name == "nt" else "impeccable")
+    binary = tmp_path / "bin" / impeccable_engine.version() / ("impeccable.exe" if plat.IS_WINDOWS else "impeccable")
     binary.parent.mkdir(parents=True)
     binary.write_text("", encoding="utf-8")
-    assert ui._impeccable_cmd() is None                    # never an unverified binary
-    Path(f"{binary}.verified").write_text("abc 0\n", encoding="utf-8")
-    assert ui._impeccable_cmd() == [str(binary)]
-
-
-def test_main_prints_valid_json(repo, monkeypatch, capsys):
-    fp = repo / "src" / "Hero.tsx"
-    fp.write_text("x\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "stdin", type("S", (), {"read": staticmethod(lambda: json.dumps(_payload(fp)))})())
-    ui.main()
-    out = json.loads(capsys.readouterr().out)
-    assert out["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
+    assert impeccable_engine.cached_binary() is None
+    Path(f"{binary}.verified").write_text("ok", encoding="utf-8")
+    assert impeccable_engine.cached_binary() == binary

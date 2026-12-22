@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """statusline.py — Claude Code status line: one line from the statusLine JSON on stdin.
 
-    ◆ Opus 4.7 (xhigh) │ ▰▰▰▰▱▱▱▱▱▱ 42% │ $1.36 │ 5h 31% ↻18:40 │ ⎇ main +1 ~1 ?1 ↑1 │ ⏱ 12m │ +120 −34
+    ◆ Opus 5.6 (medium) ultra │ agents: opus only │ ▰▰▰▰▱▱▱▱▱▱ 42% 168k │ $1.36 │ 5h 31% ↻18:40 │ ⎇ main +1 ~1 ?1 ↑1 │ ⏱ 12m │ +120 −34
 
-Stdlib only, Python >= 3.10, any OS. Segments hide when their data is missing; bad input
+``agents:`` shows what the owner set for the agents, a model mode, a model he does not want, or an effort (state/model-modes/sessions/<sid>.json,
+lib/model_state). ``effort.level`` is what he picked for the session itself, so this is also where a level that he picks after his words shows first.
+Behind the model stands the level that goes out: with the mercy mod his words count for the main session too, and Claude Code does not report that.
+The bar is the way to the next compaction: since 2.1.336 Claude Code reports the percentage of the auto-compact window, not of
+the model's window, so the tokens stand beside it. ``cache miss`` appears for an hour after Claude Code had to send the
+conversation again uncached, with the cause it names. The weekly window shows from 50 %, or always as ``7d 42% ↻Tue`` when there is no 5-hour block
+(verified Ultra accounts have only the weekly limit). Stdlib only, Python >= 3.10, any OS. Segments hide when their data is missing; bad input
 prints ``◆ Claude`` and exits 0. Env: NO_COLOR, COLUMNS (drops segments right-to-left),
 CLAUDE_STATUSLINE_CACHE_DIR (git cache, 5 s per directory; default $XDG_RUNTIME_DIR / temp).
 
 OOM guard (docs/OOM-GUARD.md): ``mem 11G sw99% wf4`` from state/mem-pressure.json (droppable, hidden
-when stale), a plan-tier suffix (``20x``) and ``↓`` while the usage guard is active. Every 10 s it
+when stale), a plan-tier suffix (``ultra``) and ``↓`` while the usage guard is active. Every 10 s it
 writes state/session-bridge/<sid>.json and refreshes ``seen`` in state/live-sessions/<sid>.json.
 The heartbeat replaces the whole ledger dict atomically instead of taking hooks/lib's locked_update:
 importing hooks/lib would cost import time on every refresh, and the only other ledger writer is
@@ -20,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import sys
 import time
 import zlib
@@ -28,7 +35,7 @@ SEP = " │ "
 GIT_TTL = 5.0
 GIT_STALE = 60.0  # a timed-out git may fall back on the last good summary for this long, no longer
 GIT_TIMEOUT = 1.5 if os.name == "nt" else 0.5  # Windows git on NTFS is 3-5x slower
-GIT_ARGV = ["git", "--no-optional-locks", "status", "--porcelain=v2", "--branch"]  # a module constant: a test seam
+GIT_ARGV = ["git", "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"]  # a module constant: a test seam
 GREEN, YELLOW, RED, CYAN, PURPLE, DIM = 78, 220, 203, 117, 141, 245
 MEM_STALE = 30.0  # state/mem-pressure.json older than this hides the memory segment
 BRIDGE_EVERY = 10.0  # session bridge + ledger heartbeat refresh period
@@ -49,7 +56,8 @@ def _get(d, *path):
 
 
 def _text(x, limit=24):
-    return x.strip()[:limit] if isinstance(x, str) and x.strip() else None
+    """Only what can be printed: whoever wrote the opened repository chose the names of its branches and agents, and an escape sequence steers the terminal."""
+    return "".join(ch for ch in x if ch.isprintable()).strip()[:limit] or None if isinstance(x, str) else None
 
 
 def _painter(on: bool):
@@ -75,12 +83,15 @@ def _load_json(path):
         return None
 
 
-_TIER = {"pro": "pro", "max5": "5x", "max20": "20x", "api": "api"}
+_TIER = {"pro": "pro", "max5": "max", "ultra": "ultra", "api": "api"}  # Anthropic's plan names
 
 
 def seg_model(d, c):
+    """The level is the one that goes out: after his words the mercy mod sends another one than Claude Code reports here."""
     name = _text(_get(d, "model", "display_name"), 40) or "Claude"
-    eff = _text(_get(d, "effort", "level"), 12)
+    eff, said = _text(_get(d, "effort", "level"), 12), _get(d, "_his", "said")
+    if eff and said and os.environ.get("MERCY_MODEL_ROUTER") == d.get("session_id"):  # the mod is at work in this session
+        eff = said if said != "usual" else "normal" if eff == "max" else eff
     bits = [f"◆ {name}" + (f" ({eff})" if eff else "")]
     tier = _load_json(os.path.join(_state_dir(), "plan-tier.json"))
     short = _TIER.get(tier.get("tier")) if isinstance(tier, dict) else None
@@ -90,6 +101,75 @@ def seg_model(d, c):
     if isinstance(guard, dict) and guard.get("active") is True:
         bits.append("↓")
     return c(CYAN, " ".join(bits)), True
+
+
+def _safe(sid: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sid)
+
+
+def _hooks() -> str:
+    """The hooks folder, importable from now on."""
+    hooks = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    return hooks
+
+
+def _said_effort(sid, his, d, own):
+    """The effort that his words ask for. When the session has another level than when he spoke, he has picked one since:
+    lib/model_state (imported only then) ends the words for the hooks and the mod too."""
+    if not his or not own:
+        return _get(his, "level")
+    name = str(_get(d, "model", "id") or "").lower()
+    model = next((m for m in ("haiku", "sonnet", "opus", "fable") if m in name), "")
+    if his.get("own") == f"{model}/{own}":
+        return his.get("level")
+    _hooks()
+    from lib import model_state  # noqa: PLC0415
+    return model_state.own_effort(sid, model, own)
+
+
+def _plan_end(what: str) -> str:
+    """` → opus` when he named a model that his plan does not reach."""
+    if "fable" not in what:
+        return ""
+    tiers = _get(_load_json(os.path.join(_hooks(), "model-policy.json")), "tiers")
+    block = _get(tiers, _get(_load_json(os.path.join(_state_dir(), "plan-tier.json")), "tier"))
+    end = _get(_get(tiers, block) if isinstance(block, str) else block, "ceiling")
+    return f" → {end}" if end and end != "fable" else ""
+
+
+def _his(d) -> dict:
+    """What he set, as lib/model_state stored it."""
+    sid = _text(d.get("session_id"), 80)
+    his = _load_json(os.path.join(_state_dir(), "model-modes", "sessions", f"{_safe(sid)}.json")) if sid else None
+    return {"mode": _get(his, "active"), "said": _said_effort(sid, _get(his, "effort"), d, _text(_get(d, "effort", "level"), 12)), "least": _text(_get(his, "pin_effort"))}
+
+
+def seg_agents(d, c):
+    """What he set for the agents: `opus only`, `opus (project)`, `sonnet` for this task, `fable plan, opus rest`, `no haiku`, `max effort`."""
+    mode = _get(d, "_his", "mode")
+    level = _get(d, "_his", "said") or ("max" if _get(d, "effort", "level") == "max" else _get(d, "_his", "least"))
+    if not isinstance(mode, dict) or not _text(mode.get("model")) or mode.get("parts") == {}:
+        what = ""
+    elif isinstance(mode.get("parts"), dict):
+        what = ", ".join(f"{m} {'rest' if r == '*' else r}" for r, m in mode["parts"].items())
+    elif isinstance(mode.get("among"), list):
+        what = " or ".join(map(str, mode["among"]))
+    else:
+        what = mode["model"] + {"only": " only", "project": " (project)"}.get(mode.get("scope"), "")
+    no = [f"no {b['model']}" + (" (rest)" if b.get("but") else "" if "*" in b["roles"] else f" ({', '.join(b['roles'])})") for b in _get(mode, "no") or []]
+    shown = ", ".join(filter(None, (what and what + _plan_end(what), *no, level and f"{level} effort")))
+    return (c(YELLOW, f"agents: {shown}"[:60]), True) if shown else None
+
+
+def seg_cache(d, c):
+    """`cache miss tools changed` while the last miss is under an hour old."""
+    at, cause = _num(_get(d, "prompt_cache", "last_miss_at")), _get(d, "prompt_cache", "last_miss_cause", "causes")
+    if at is None or time.time() - at > 3600:
+        return None
+    named = _text(cause[0], 30) if isinstance(cause, list) and cause else None
+    return c(YELLOW, "cache miss" + (f" {named.replace('_', ' ')}" if named else "")), False
 
 
 def seg_mem(d, c):
@@ -115,7 +195,9 @@ def seg_context(d, c):
     if pct is None:
         return None
     cells = max(0, min(10, int(pct // 10)))
-    return c(_level(pct), "▰" * cells + "▱" * (10 - cells) + f" {pct:.0f}%"), True
+    tokens = _num(_get(d, "context_window", "total_input_tokens"))
+    held = "" if not tokens else f" {tokens / 1e6:.1f}M" if tokens >= 999_500 else f" {tokens / 1000:.0f}k"
+    return c(_level(pct), "▰" * cells + "▱" * (10 - cells) + f" {pct:.0f}%{held}"), True
 
 
 def seg_cost(d, c):
@@ -123,16 +205,21 @@ def seg_cost(d, c):
     return (c(DIM, f"${usd:.2f}"), True) if usd and usd >= 0.005 else None
 
 
-def _hhmm(stamp):
+def _hhmm(stamp, fmt="%H:%M"):
     """resets_at as local HH:MM; accepts epoch seconds (or ms) and ISO-8601 strings."""
     try:
         v = _num(stamp)
         if v is None and isinstance(stamp, str):
             from datetime import datetime
             v = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00")).timestamp()
-        return None if v is None else time.strftime("%H:%M", time.localtime(v / 1000 if v > 1e11 else v))
+        return None if v is None else time.strftime(fmt, time.localtime(v / 1000 if v > 1e11 else v))
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def _weekday(stamp):
+    """The weekly reset as a local weekday (``Tue``): the 7-day window resets days away."""
+    return _hhmm(stamp, "%a")
 
 
 def seg_limits(d, c):
@@ -142,8 +229,9 @@ def seg_limits(d, c):
         when = _hhmm(_get(d, "rate_limits", "five_hour", "resets_at"))
         parts.append(c(_level(five), f"5h {five:.0f}%" + (f" ↻{when}" if when else "")))
     week = _num(_get(d, "rate_limits", "seven_day", "used_percentage"))
-    if week is not None and week >= 50:
-        parts.append(c(_level(week), f"7d {week:.0f}%"))
+    if week is not None and (week >= 50 or five is None):  # verified Ultra: the weekly window is the only one
+        when = _weekday(_get(d, "rate_limits", "seven_day", "resets_at")) if five is None else None
+        parts.append(c(_level(week), f"7d {week:.0f}%" + (f" ↻{when}" if when else "")))
     return (" ".join(parts), False) if parts else None
 
 
@@ -162,6 +250,18 @@ def _cache_dir() -> str:
     return os.path.join(tmp, f"claude-statusline-{who}")
 
 
+def _his_alone(folder: str) -> bool:
+    """In a shared temporary folder anybody can make our folder first, to plant a text or to lead a write to another file."""
+    if os.name == "nt" or os.environ.get("CLAUDE_STATUSLINE_CACHE_DIR"):  # his own temporary folder, or one he chose
+        return True
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        st = os.lstat(folder)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077
+
+
 def _cache_path(cwd: str) -> str:
     k = cwd.encode("utf-8", "replace")  # crc32+adler32: no hashlib (its OpenSSL DLL costs ~10 ms on Windows)
     return os.path.join(_cache_dir(), f"{zlib.crc32(k):08x}{zlib.adler32(k):08x}.json")
@@ -174,7 +274,7 @@ def _parse_git(out: str):
         if line.startswith("# branch.oid "):
             oid = line[13:]
         elif line.startswith("# branch.head "):
-            g["b"] = line[14:]
+            g["b"] = _text(line[14:], 250)
         elif line.startswith("# branch.ab "):
             a, b = line[12:].split()
             g["ahead"], g["behind"] = int(a[1:]), int(b[1:])
@@ -215,9 +315,12 @@ def _git_status(cwd: str):
     killed. Not `subprocess.run(timeout=)`: on a timeout it kills only git, then waits for the pipe."""
     import subprocess
     try:
+        # the one small module of the hooks that is loaded here: a repository can name programs that git starts, and this runs every few seconds
+        sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks"))
+        from lib import safe_git
         p = subprocess.Popen(GIT_ARGV, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-                             env={**os.environ, "LC_ALL": "C"},
+                             env={**safe_git.env(cwd), "LC_ALL": "C"},
                              **({} if os.name == "nt" else {"start_new_session": True}))
     except Exception:  # noqa: BLE001 - no git, bad dir: the segment just hides
         return None
@@ -255,6 +358,11 @@ def git_info(cwd: str):
     branch / dirty count would mislead), and re-stamps the entry so the 5 s TTL applies and the next
     refreshes do not each wait out GIT_TIMEOUT. `ok` = when the summary was last really obtained."""
     path, last, ok, now = _cache_path(cwd), None, 0.0, time.time()
+    if not _his_alone(os.path.dirname(path)):  # no cache then
+        try:
+            return _git_status(cwd)
+        except Exception:  # noqa: BLE001 - subprocess.TimeoutExpired
+            return None
     try:
         with open(path, encoding="utf-8") as f:
             hit = json.load(f)
@@ -308,39 +416,50 @@ def seg_mode(d, c):
     return (c(DIM, " ".join(bits)), False) if bits else None
 
 
-SEGMENTS = (seg_model, seg_context, seg_cost, seg_mem, seg_limits, seg_git, seg_duration, seg_lines, seg_mode)
+SEGMENTS = (seg_model, seg_agents, seg_context, seg_cost, seg_cache, seg_mem, seg_limits, seg_git, seg_duration, seg_lines, seg_mode)
 
 
 def _bridge(d) -> None:
-    """Every BRIDGE_EVERY s: state/session-bridge/<sid>.json (context, cost, five-hour numbers for the usage
-    guard and context monitor) and a `seen` heartbeat in state/live-sessions/<sid>.json when that ledger
+    """Every BRIDGE_EVERY s: state/session-bridge/<sid>.json (context, cost, five-hour and weekly numbers for
+    the usage guard and context monitor) and a `seen` heartbeat in state/live-sessions/<sid>.json when that ledger
     entry exists, then lets lib/usage_guard flip state/usage-guard.json on this reading. Never raises."""
     sid = _text(d.get("session_id"), 80)
     if not sid:
         return
-    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sid)
-    base = _state_dir()
+    safe, base = _safe(sid), _state_dir()
     path = os.path.join(base, "session-bridge", f"{safe}.json")
     try:
         if time.time() - os.stat(path).st_mtime < BRIDGE_EVERY:
             return
     except OSError:
         pass
-    _store(path, {"context_pct": _num(_get(d, "context_window", "used_percentage")),
+    guard = login = None
+    try:  # imported only on a bridge write (every BRIDGE_EVERY s)
+        _hooks()
+        from lib import usage_guard as guard  # noqa: PLC0415
+        login = guard.login()
+        old = _load_json(path)
+        # a session open across an account switch keeps showing the old account's numbers until its next
+        # answer: same weekly reset = same reading, so it keeps the login it was read under
+        if isinstance(old, dict) and old.get("login") and old.get("seven_day_resets_at") is not None \
+                and old["seven_day_resets_at"] == _get(d, "rate_limits", "seven_day", "resets_at"):
+            login = old["login"]
+    except Exception:  # noqa: BLE001 - the line never depends on the guard
+        pass
+    _store(path, {"login": login, "context_pct": _num(_get(d, "context_window", "used_percentage")),
                   "cost_usd": _num(_get(d, "cost", "total_cost_usd")),
                   "five_hour_pct": _num(_get(d, "rate_limits", "five_hour", "used_percentage")),
-                  "five_hour_resets_at": _get(d, "rate_limits", "five_hour", "resets_at"), "ts": time.time()})
+                  "five_hour_resets_at": _get(d, "rate_limits", "five_hour", "resets_at"),
+                  "seven_day_pct": _num(_get(d, "rate_limits", "seven_day", "used_percentage")),
+                  "seven_day_resets_at": _get(d, "rate_limits", "seven_day", "resets_at"),
+                  "effort": _text(_get(d, "effort", "level"), 12), "ts": time.time()})
     ledger = os.path.join(base, "live-sessions", f"{safe}.json")
     cur = _load_json(ledger)
     if isinstance(cur, dict):
         cur["seen"] = time.time()
         _store(ledger, cur)
     try:  # flip state/usage-guard.json now, so the `↓` follows this very reading (only on a bridge write)
-        hooks = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks")
-        if hooks not in sys.path:
-            sys.path.insert(0, hooks)
-        from lib import usage_guard  # noqa: PLC0415
-        usage_guard.state()
+        guard.state()
     except Exception:  # noqa: BLE001 - the line never depends on the guard
         pass
 
@@ -359,6 +478,10 @@ def _width(s: str) -> int:
 
 def render(d: dict, color: bool, columns: int | None) -> str:
     c = _painter(color)
+    try:
+        d = {**d, "_his": _his(d)}
+    except Exception:  # noqa: BLE001 - then the line shows what Claude Code reports
+        pass
     segs = []
     for fn in SEGMENTS:
         try:

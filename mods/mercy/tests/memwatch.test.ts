@@ -3,19 +3,18 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { memBand, memRows } from '../hooks/lib/deckviews'
 import { parseMemPressure } from '../hooks/lib/probes'
+import { BAND, PANE } from './world'
 
 const NOW = 1_761_740_000_000
 const WARN = JSON.stringify({
   schema: 1, ts: 1_761_739_990, level: 'warn', mem_available_mb: 6100, swap_free_pct: 1.2, psi_some_avg10: 12.5,
-  top: [{ name: 'tsserver', rss_mb: 3800, unit: 'ptyxis-spawn-1.scope' }], stuck: [{ sid: 's', since: 1 }], shed: [], notify_owner: 'mod',
+  top: [{ name: 'tsserver', rss_mb: 3800, unit: 'ptyxis-spawn-1.scope' }], stuck: [{ sid: 's', since: 1 }], shed: [],
 })
-const PANE = { title: 'mercy pulse', isFocused: true, bodyColumns: 90, placement: 'dock' as const, scroll: { offset: 0, bodyRows: 40 }, view: {} }
-const BAND = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100, scroll: { offset: 0, bodyRows: 12 }, view: {} }
 
 describe('parseMemPressure', () => {
   test('reads the contract and tolerates missing keys', () => {
     const m = parseMemPressure(WARN, NOW)
-    expect(m).toMatchObject({ level: 'warn', rawLevel: 'warn', stale: false, memAvailableMb: 6100, swapFreePct: 1.2, psi: 12.5, stuck: 1, notifyOwner: 'mod' })
+    expect(m).toMatchObject({ level: 'warn', rawLevel: 'warn', stale: false, memAvailableMb: 6100, swapFreePct: 1.2, psi: 12.5, stuck: 1 })
     expect(m?.top[0]).toEqual({ name: 'tsserver', rssMb: 3800, unit: 'ptyxis-spawn-1.scope' })
     expect(parseMemPressure('{"level":"crit"}', NOW)?.level).toBe('ok') // no ts → stale → ok
     expect(parseMemPressure('{"level":"crit"}', NOW)?.rawLevel).toBe('crit')
@@ -36,7 +35,7 @@ describe('memory rows and band', () => {
     expect(memBand(m)?.line).toContain('6.1 GB free')
     expect(memBand(m)?.command).toBe('open-mem')
     expect(memBand({ ...m, level: 'ok' })).toBeUndefined()
-    expect(memBand({ ...m, level: 'crit' })?.line.startsWith('✗ memory CRIT')).toBe(true)
+    expect(memBand({ ...m, level: 'crit' })?.line.startsWith('✗ memory crit')).toBe(true)
     const rows = memRows(m, NOW, 80).map(r => r.text)
     expect(rows[0]).toMatch(/memory WARN/)
     expect(rows.some(r => r.includes('tsserver') && r.includes('3.8 GB'))).toBe(true)
@@ -59,7 +58,7 @@ function engine(on: On, file: () => string | undefined, windows = false) {
   const reads: string[] = []
   on('fs.read', (_$, e) => {
     reads.push(e.path)
-    const t = e.path.endsWith('mem-pressure.json') ? file() : e.path.endsWith('dispatch.config.json') ? '{"chains":{}}' : undefined
+    const t = e.path.endsWith('mem-pressure.json') ? file() : undefined
     if (t === undefined) throw new Error('ENOENT')
     return { value: t }
   })
@@ -126,6 +125,6 @@ describe('memwatch feature', () => {
     await clock.advance(15_000)
     expect(toasts.filter(t => t.includes('memory'))).toEqual([])
     const band = await $.ui.mount({ plugin: 'mercy', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-    expect(await band.find({ text: /memory WARN/ })).toBeDefined()
+    expect(await band.find({ text: /memory warn/ })).toBeDefined()
   })
 })

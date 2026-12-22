@@ -1,455 +1,237 @@
 #!/usr/bin/env python3
-"""restore_sessions.py — bring killed Claude Code sessions back, gated (MERGE-PLAN 1.3 L4).
+"""restore_sessions.py: brings Claude Code sessions back that nobody closed on purpose, one after the other, into the tmux session `claude`.
 
-Encodes the manual runbook from the memory notes `restore-sessions-after-crash` and
-`oom-kills-terminal-scope`: one tmux session `claude`, one window per session,
-`claude --resume <sid>` with the harness and lean-ctx env stripped, and a stagger between
-launches so the restored sessions do not all build their MCP servers at once.
+Two kinds, in this order (`--resume-after-limit`: only the second):
 
-Candidates come from the session ledger (hooks/session-ledger.py): an entry whose pid is
-dead (or from an earlier boot) and whose `ended` is null is a killed session; it is
-eligible while `max(started, seen)` is younger than --max-age.
+  killed       an entry of the session ledger (hooks/session-ledger.py) whose process is gone, whose `ended` is null and that was seen within
+               --max-age. A `-p` run is never brought back.
+  usage limit  a saved stop (state/<sid>.stop-failure.json, hooks/lib/limit_resume.py) after its reset, when no process holds the session.
+               Before the reset it waits, also when it was killed. A stop goes away when the session went on, or after eight days.
 
-Storm guards, all on every run:
-  * restore flag   --flag-file, else ~/.claude/oomguard.local.json `restore_enabled`
-                   (absent = on); off -> stopped_reason "flag_off"
-  * memory tier    state/mem-pressure.json re-read before EVERY launch; warn/crit stops
-                   the run ("tier <level> after <n>"); missing or stale > 30 s = ok
-  * caps           --max per run, the same number per rolling hour (state/restore.cursor)
-  * stagger        --per-window launches, then sleep --stagger seconds
-  * locks          state/restore.lock (one run at a time) and state/resume-lock/<sid>
-                   (shared with the mod's resume-after-limit path); stale > 600 s retaken
-Contract: ledger-matched, young, tier ok, --per-window per window, at most --max an hour.
+A session counts as restored when it has answered, not when tmux has opened a window (restore_launch.py). Each attempt leaves a row
+{"kind": "restore", "sid", "name", "ok", "why"} in state/oomguard.events; the next session is told about it.
 
-Called by `claude-restore.service` (`--only-if-ok --max-age 7200 --max 6 --per-window 2`)
-and by memwatch after a ledger-matched kill. Every run then also resumes sessions that stopped
-on a usage limit (state/<sid>.stop-failure.json) unless the mod owns that resume (a fresh
-state/mercy-mod.active.d/<sid>.json) or the ledger says the session is still alive; `--resume-after-limit` runs that resume pass alone.
-The tmux server is born under `systemd-run --user --scope` when the user bus exists, so it
-outlives the caller's cgroup. Each launch appends a {"kind": "restore"} row to
-state/oomguard.events.
-Windows: unsupported (tmux), reported as stopped_reason "unsupported".
-Exit 0 always; prints one JSON summary on stdout.
+What keeps a bad start from becoming worse, in every run (`restore_enabled: false` in ~/.claude/oomguard.local.json switches all of it off):
+  memory    looked at right before each launch: the guard's level has to be `ok`, and there has to be room for one session with its tool servers
+  pace      the next one starts --stagger seconds after the last one has answered; --max launches per run and per hour
+  later     a killed session that did not come back, or that did not fit, gets the mark `<sid>.stopped`; the guard starts another run while there is one
+  no loop   a session that was brought back twice without coming to the end of a turn is left alone: its own work may bring the machine down
+  no twin   nothing is opened that a process has open already; one run at a time; the same session not twice within ten minutes
+
+Called by `claude-restore.service` after a start of the machine and by the memory guard. Windows: unsupported (tmux). Exit 0 always.
 """
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import itertools
 import json
 import os
 import re
-import shlex
 import shutil
 import sys
 import time
 from pathlib import Path
+from typing import Iterator
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "hooks"))
+sys.path[:0] = [str(ROOT / "hooks"), str(ROOT / "scripts")]
+import restore_launch  # noqa: E402
+from lib import limit_resume, memwatch_state, oomguard_config  # noqa: E402
 from lib import platform as plat  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("session_ledger", ROOT / "hooks" / "session-ledger.py")
 _sl = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_sl)
 
-ENV_STRIP = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CONFIG_DIR_SESSION",
-             "LEAN_CTX_AGENT", "BASH_ENV", "MCP_TIMEOUT", "NoDefaultCurrentDirectoryInExePath",
-             "MERCY_MOD_SESSION", "MERCY_MOD_LOADED", "MERCY_MOD_OWNED", "MERCY_MOD_BEAT", "TMUX", "TMUX_PANE")
-ENV_STRIP_PREFIXES = ("CLAUDE_CODE_", "LEAN_CTX_", "CLAUDE_WORKBENCH_")  # subprocess env only
-CONTINUE_PROMPT = ("Session restored automatically after a crash or OOM kill. Background tasks, agents and "
-                   "workflows from before are gone. Check real state first (git status, files on disk), "
-                   "then continue the last step.")
-LIMIT_PROMPT = "continue"
-LOCK_STALE_S = 600
-TIER_STALE_S = 30
-HOUR_S = 3600
-MOD_FRESH_S = 60
-_TIERS = ("ok", "warn", "crit")
-# Claude Code session ids are UUIDs; `claude --resume` of anything else cannot resume (fixture / verifier ids, O6).
+# lib/prompt_text.py knows how these begin: they are not the owner's words
+_GONE = ("Background tasks, agents and workflows from before are gone. Check real state first (git status, files on disk), "
+         "then continue the last step.")
+CONTINUE_PROMPT = "Session restored automatically after a crash or OOM kill. " + _GONE
+LIMIT_PROMPT = "Session restored automatically after a usage limit reset. " + _GONE
+AGAIN_S, HOUR_S = 600, 3600
+ROOM_MB = 5000  # a session takes about 2 GB; the rest keeps the machine out of `crit`
+# Claude Code session ids are UUIDs; `claude --resume` of anything else cannot resume (fixture and verifier ids)
 _SID_OK = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+_WHY_NOT = {"gone": "went on, or too old", "live": "live", "waits": "waits for the reset"}
 
 
-def _now() -> float:
-    return time.time()
-
-
-def _sleep(s: float) -> None:
-    time.sleep(s)
+_now, _sleep = time.time, time.sleep
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Restore killed Claude Code sessions into tmux, gated.")
+    p = argparse.ArgumentParser(description="Bring killed or limited Claude Code sessions back into tmux.")
     p.add_argument("--dry-run", action="store_true", help="plan only; write nothing, launch nothing")
     p.add_argument("--max", type=int, default=6, help="launches per run and per rolling hour (6)")
-    p.add_argument("--max-age", type=int, default=7200, help="eligible while started/seen is younger (s)")
-    p.add_argument("--per-window", type=int, default=2, help="launches before each stagger sleep (2)")
-    p.add_argument("--stagger", type=float, default=15, help="seconds between launch windows (15)")
-    p.add_argument("--only-if-ok", action="store_true",
-                   help="launch only at memory tier ok (always enforced; documents the unit's intent)")
+    p.add_argument("--max-age", type=int, default=7200, help="a killed session counts while it was seen within this many seconds (7200)")
+    p.add_argument("--stagger", type=float, default=15, help="seconds between an answer and the next launch (15)")
     p.add_argument("--tmux-session", default="claude", help="tmux session name (claude)")
-    p.add_argument("--resume-after-limit", action="store_true",
-                   help="resume sessions stopped on a usage limit (state/<sid>.stop-failure.json)")
-    p.add_argument("--state-dir", help="state dir (overrides CLAUDE_HOOK_STATE_DIR)")
+    p.add_argument("--resume-after-limit", action="store_true", help="only sessions that a usage limit stopped")
+    p.add_argument("--state-dir", help="state folder (overrides CLAUDE_HOOK_STATE_DIR)")
     p.add_argument("--flag-file", help="JSON with restore_enabled (default ~/.claude/oomguard.local.json)")
-    p.add_argument("--claude-bin", help="claude binary (default ~/.claude/bin/claude, else claude on PATH)")
+    p.add_argument("--claude-bin", help="claude program (default ~/.claude/bin/claude, else claude on PATH)")
+    # the service of version 5 passes these until the installer has written the new one; a crash in between must not leave the sessions behind
+    p.add_argument("--only-if-ok", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--per-window", help=argparse.SUPPRESS)
     return p
 
 
-def _read_json(path: Path):
+def _read_json(path: Path) -> dict:
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else None
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
-        return None
+        return {}
 
 
-def restore_enabled(flag_file) -> bool:
-    if flag_file:
-        d = _read_json(Path(flag_file))
-        return True if d is None else bool(d.get("restore_enabled", True))
-    try:
-        from lib import oomguard_config  # oom-sentinel; optional
-        fn = getattr(oomguard_config, "restore_enabled", None)
-        if callable(fn):
-            return bool(fn())
-    except Exception:  # noqa: BLE001
-        pass
-    d = _read_json(plat.claude_dir() / "oomguard.local.json")
-    return True if d is None else bool(d.get("restore_enabled", True))
+# --------------------------------------------------------------------------- which sessions
+def _skip(out: dict, sid: str, reason: str) -> None:
+    out["plan"].append({"sid": sid, "action": "skip", "reason": reason})
 
 
-def read_tier(state: Path) -> str:
-    d = _read_json(state / "mem-pressure.json")
-    if not d or d.get("level") not in _TIERS:
-        return "ok"
-    try:
-        if _now() - float(d.get("ts", 0)) > TIER_STALE_S:
-            return "ok"
-    except (TypeError, ValueError):
-        return "ok"
-    return d["level"]
+def killed(args, out: dict, state: Path) -> Iterator[dict]:
+    groups = _sl.classify(args.max_age, now=_now())
+    for kind in ("stale", "ended"):
+        out["skipped"][kind] = len(groups[kind])
+        for e in groups[kind]:
+            _skip(out, e["sid"], kind)
+    waiting = {s["sid"] for s in limit_resume.stops(state) if limit_resume.look(s, (), _now()) == "waits"}
+    for e in groups["eligible"]:
+        if e["sid"] in waiting:
+            _skip(out, e["sid"], _WHY_NOT["waits"])
+        else:  # nothing was going on in a session that the guard stopped as idle: it only has to be there again
+            yield {**e, "prompt": "" if _sl.stop_mark(e["sid"]) == "idle" else CONTINUE_PROMPT}
 
 
-def take_lock(path: Path, owner: str) -> bool:
-    """O_EXCL lock file {owner, pid, ts}; a stale one (older than LOCK_STALE_S, or for
-    restore.lock a dead pid) is removed and retaken once."""
-    for attempt in range(2):
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-        except FileExistsError:
-            if attempt:
-                return False
-            d = _read_json(path) or {}
-            try:
-                old = _now() - float(d.get("ts", 0)) > LOCK_STALE_S
-            except (TypeError, ValueError):
-                old = True
-            pid = d.get("pid")
-            dead = path.name == "restore.lock" and not (isinstance(pid, int) and plat.pid_alive(pid))
-            if not (old or dead):
-                return False
-            try:
-                path.unlink()
-            except OSError:
-                return False
+def limited(args, out: dict, state: Path) -> Iterator[dict]:
+    for stop in limit_resume.stops(state):
+        entry = _sl.read_entry(stop["sid"]) or {}
+        # a live session goes on by itself: resuming it would open a second copy. An entry without a pid may be alive.
+        live = _sl.is_live(entry) or (bool(entry) and entry.get("pid") is None and entry.get("ended") is None)
+        verdict = limit_resume.look(stop, {stop["sid"]} if live else (), _now())
+        if verdict == "due":
+            yield {**stop, **{k: v for k, v in entry.items() if v is not None}, "sid": stop["sid"], "prompt": LIMIT_PROMPT, "stop": stop["path"]}
             continue
-        except OSError:
-            return False
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps({"owner": owner, "pid": os.getpid(), "ts": int(_now())}))
+        _skip(out, stop["sid"], _WHY_NOT[verdict])
+        if verdict == "gone" and not args.dry_run:
+            stop["path"].unlink(missing_ok=True)
+
+
+# --------------------------------------------------------------------------- one session
+def _event(job: dict, why: str) -> None:
+    name = Path(restore_launch.folder_of(job)).name
+    memwatch_state.append_event({"kind": "restore", "sid": job["sid"], "name": name, "ok": not why, "why": why, "ts": round(_now(), 3)})
+
+
+def _tried(out: dict) -> int:
+    return sum(p["action"] != "skip" for p in out["plan"])
+
+
+def _hopeless(job: dict, out: dict, dry: bool) -> bool:
+    """Not a session, or tried a moment ago, or brought back often enough. The last is said once."""
+    sid, before = job["sid"], job.get("restores") or []
+    wrong = "bad sid" if not _SID_OK.match(sid) else "tried within the last ten minutes" if before and _now() - before[-1] < AGAIN_S else ""
+    if wrong:
+        _skip(out, sid, wrong)
+        return True
+    if _sl.may_come_back(job):
+        return False
+    why = f"given up after {_sl.MOST_TRIES} tries: {job.get('failed') or 'it came back, but no turn has ended since'}"
+    _skip(out, sid, why)
+    if not dry:
+        if not job.get("given_up"):
+            _event(job, why)
+            _sl.amend(sid, job, given_up=int(_now()))
+        for f in (_sl.mark_file(sid), job.get("stop")):
+            if f:
+                f.unlink(missing_ok=True)
+    return True
+
+
+def _gate(args, out: dict, state: Path) -> bool:
+    """False, with the reason in `stopped_reason`, when a cap or the memory says stop."""
+    hour = [t for t in _read_json(state / "restore.cursor").get("launches") or [] if isinstance(t, (int, float)) and t >= _now() - HOUR_S]
+    level, mem = memwatch_state.read(stale_s=30, now=_now()).level, plat.mem_probe() or {}  # no guard, or one that stopped: `ok`
+    free, room = mem.get("mem_available_mb", ROOM_MB), min(ROOM_MB, 0.4 * mem.get("mem_total_mb", ROOM_MB))
+    if _tried(out) >= args.max:
+        out["stopped_reason"] = f"max {args.max}"
+    elif len(hour) + (_tried(out) if args.dry_run else 0) >= args.max:
+        out["stopped_reason"] = f"hourly cap {args.max}"
+    elif level != "ok":
+        out["stopped_reason"] = f"tier {level} after {out['launched']}"
+    elif free < room:
+        out["stopped_reason"] = f"only {free} MB free"
+    else:
         return True
     return False
 
 
-def classify_ledger(max_age: int) -> dict:
-    return _sl.classify(max_age, now=_now())
+def _ask_again(job: dict) -> None:
+    """The guard starts another run while there is such a mark. For a saved limit stop it looks anyway."""
+    if not job.get("stop") and _SID_OK.match(job["sid"]) and not _sl.stop_mark(job["sid"]):
+        _sl.mark_file(job["sid"]).write_text("killed", encoding="utf-8")
 
 
-def claude_bin(override) -> str:
-    if override:
-        return str(override)
-    wrapper = plat.claude_dir() / "bin" / "claude"
-    return str(wrapper) if wrapper.is_file() and os.access(wrapper, os.X_OK) else "claude"
+def _launch(job: dict, args, out: dict, state: Path) -> None:
+    sid = job["sid"]
+    if _sl.is_live(_sl.read_entry(sid) or {}) or restore_launch.running(sid):
+        _skip(out, sid, "live")  # somebody else was faster, for example a remote control of his own
+        return
+    now = int(_now())
+    plat.locked_update(state / "restore.cursor", lambda d: {"launches": [t for t in d.get("launches") or [] if t >= now - HOUR_S] + [now]})
+    _sl.amend(sid, job, restores=[*(job.get("restores") or []), now])
+    why = restore_launch.bring_back(sid, restore_launch.folder_of(job), job["prompt"], session=args.tmux_session, bin_=restore_launch.claude_bin(args.claude_bin),
+                                    is_back=lambda: _sl.is_live(_sl.read_entry(sid) or {}), sleep=_sleep)
+    _event(job, why)
+    out["plan"].append({"sid": sid, "action": "failed" if why else "launch", "reason": why or "ok"})
+    out["failed" if why else "launched"] += 1
+    if why:
+        _sl.amend(sid, job, failed=why)
+        _ask_again(job)
+    elif job.get("stop"):
+        job["stop"].unlink(missing_ok=True)
 
 
-def pane_command(entry: dict, prompt: str, bin_: str) -> str:
-    argv = ["env"]
-    for v in ENV_STRIP:
-        argv += ["-u", v]
-    # ${SHELL:-sh} stays unquoted, so it goes after shlex.join
-    return shlex.join(argv + [bin_, "--resume", entry["sid"], prompt]) + "; exec ${SHELL:-sh} -i"
+# --------------------------------------------------------------------------- the run
+def summary(**more) -> dict:
+    return {"launched": 0, "failed": 0, "skipped": {"stale": 0, "ended": 0}, "stopped_reason": None, "dry_run": False, "plan": [], **more}
 
 
-def clean_env() -> dict:
-    return {k: v for k, v in os.environ.items()
-            if k not in ENV_STRIP and not k.startswith(ENV_STRIP_PREFIXES)}
-
-
-def _scope_prefix() -> list:
-    """systemd-run --scope argv for the tmux server's birth, so it lives in its own cgroup and not in
-    the caller's (a oneshot unit's control group dies with the unit; memwatch has MemoryMax). [] on
-    Windows, without systemd-run, or without the user bus (same check as index-lifecycle._scoped)."""
-    bus = Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent")) / "bus"
-    if plat.IS_WINDOWS or not shutil.which("systemd-run") or not bus.exists():
-        return []
-    return ["systemd-run", "--user", "--scope", "--quiet", "--collect",
-            "--unit", f"claude-tmux-{int(_now())}-{os.getpid()}"]
-
-
-def tmux(args: list, env: dict, *, scoped: bool = False):
-    pre = _scope_prefix() if scoped else []
-    return plat.run(pre + ["tmux"] + list(args), timeout=10, env=env)
-
-
-def _cwd(entry: dict) -> str:
-    cwd = entry.get("cwd")
-    return cwd if cwd and Path(cwd).is_dir() else str(Path.home())
-
-
-def _window_name(entry: dict) -> str:
-    return str(entry.get("title") or entry["sid"])[:20].replace(" ", "-")
-
-
-def ensure_session(name: str, first_entry: dict, prompt: str, bin_: str, env: dict):
-    """True when the session exists; "created" when it was created with first_entry's
-    window (the caller must not open a second window for it); False on failure."""
-    if tmux(["has-session", "-t", "=" + name], env).returncode == 0:  # "=": exact name, no prefix match
-        return True
-    cp = tmux(["new-session", "-d", "-s", name, "-c", _cwd(first_entry), "-n", _window_name(first_entry),
-               pane_command(first_entry, prompt, bin_)], env, scoped=True)  # only here is a server born
-    return "created" if cp.returncode == 0 else False
-
-
-def launch(entry: dict, prompt: str, args, bin_: str, env: dict) -> bool:
-    cp = tmux(["new-window", "-t", f"={args.tmux_session}:", "-n", _window_name(entry), "-c", _cwd(entry),
-               pane_command(entry, prompt, bin_)], env)
-    return cp.returncode == 0
-
-
-def _prune(launches, now: float) -> list:
-    out = []
-    for t in launches or []:
-        try:
-            if float(t) >= now - HOUR_S:
-                out.append(t)
-        except (TypeError, ValueError):
+def _each(args, out: dict, state: Path) -> dict:
+    jobs = itertools.chain(() if args.resume_after_limit else killed(args, out, state), limited(args, out, state))
+    for job in jobs:
+        if _hopeless(job, out, args.dry_run):
             continue
-    return out
-
-
-def record_launch(state: Path) -> None:
-    now = _now()
-
-    def fn(d: dict) -> dict:
-        d["launches"] = _prune(d.get("launches"), now) + [int(now)]
-        return d
-
-    plat.locked_update(state / "restore.cursor", fn)
-
-
-def hourly_count(state: Path) -> int:
-    d = _read_json(state / "restore.cursor") or {}
-    return len(_prune(d.get("launches"), _now()))
-
-
-def plan_entry(sid, action: str, reason: str) -> dict:
-    return {"sid": sid, "action": action, "reason": reason}
-
-
-class _Launcher:
-    """One tmux session per run: the first launch makes sure it exists."""
-
-    def __init__(self, args, env: dict, bin_: str):
-        self.args, self.env, self.bin, self.ready = args, env, bin_, False
-
-    def __call__(self, entry: dict, prompt: str) -> bool:
-        if not self.ready:
-            created = ensure_session(self.args.tmux_session, entry, prompt, self.bin, self.env)
-            if not created:
-                return False
-            self.ready = True
-            if created == "created":
-                return True
-        return launch(entry, prompt, self.args, self.bin, self.env)
-
-
-def _gate(args, out: dict, state: Path, planned: int) -> bool:
-    """False (and stopped_reason set) when the caps or the memory tier say stop."""
-    if out["launched"] + planned >= args.max:
-        out["stopped_reason"] = f"max {args.max}"
-        return False
-    if hourly_count(state) + planned >= args.max:
-        out["stopped_reason"] = f"hourly cap {args.max}"
-        return False
-    level = read_tier(state)
-    if level != "ok":
-        out["stopped_reason"] = f"tier {level} after {out['launched']}"
-        return False
-    return True
-
-
-def _restore_event(sid: str, ok: bool) -> None:
-    """One {"kind": "restore"} row in state/oomguard.events (read by session_notices.memwatch_line)."""
-    ev = {"kind": "restore", "sid": sid, "ok": bool(ok), "ts": round(_now(), 3)}
-    try:
-        from lib import memwatch_state as mws
-        if mws.append_event(ev):
-            return
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        plat.append_line(plat.state_dir() / "oomguard.events", (json.dumps(ev) + "\n").encode("utf-8"))
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def _ledger_live(entry: dict) -> bool:
-    """The ledger's own liveness rule (session-ledger.classify): not ended, same boot, pid alive."""
-    pid = entry.get("pid")
-    if entry.get("ended") is not None or not isinstance(pid, int) or isinstance(pid, bool):
-        return False
-    boot = _sl.current_boot_id()
-    if entry.get("boot_id") and boot and entry["boot_id"] != boot:
-        return False
-    return plat.pid_alive(pid)
-
-
-def _launch_one(e: dict, prompt: str, out: dict, state: Path, launcher) -> bool:
-    sid = e["sid"]
-    if not take_lock(state / "resume-lock" / sid, "python"):
-        out["skipped"]["locked"] += 1
-        out["plan"].append(plan_entry(sid, "skip", "resume lock held"))
-        return False
-    ok = launcher(e, prompt)
-    _restore_event(sid, ok)
-    note ="cwd missing" if not (e.get("cwd") and Path(e["cwd"]).is_dir()) else ""
-    out["plan"].append(plan_entry(sid, "launch" if ok else "failed", note or ("ok" if ok else "tmux error")))
-    if ok:
-        out["launched"] += 1
-        _sl.mark_restored(sid)
-        record_launch(state)
-    return ok
-
-
-def _restore(args, out: dict, state: Path) -> dict:
-    groups = classify_ledger(args.max_age)
-    out["skipped"]["stale"] = len(groups["stale"])
-    out["skipped"]["ended"] = len(groups["ended"])
-    out["plan"] += [plan_entry(e["sid"], "skip", "stale") for e in groups["stale"]]
-    out["plan"] += [plan_entry(e["sid"], "skip", "ended") for e in groups["ended"]]
-    launcher = _Launcher(args, clean_env(), claude_bin(args.claude_bin))
-    eligible = [e for e in groups["eligible"]]
-    planned = in_window = 0
-    for i, e in enumerate(eligible):
-        sid = str(e.get("sid") or "")
-        if not _SID_OK.match(sid):
-            out["plan"].append(plan_entry(sid, "skip", "bad sid"))
-            continue
-        if e.get("restored") and float(e.get("restored_at") or 0) > float(e.get("seen") or 0):
-            # the resume never reached SessionStart (it refreshes `seen`): a retry fails the same way
-            out["plan"].append(plan_entry(sid, "skip", "restore failed"))
-            continue
-        if not _gate(args, out, state, planned):
-            break
-        if args.dry_run:
-            planned += 1
-            out["plan"].append(plan_entry(sid, "launch", "dry-run"))
-            continue
-        if _launch_one(e, CONTINUE_PROMPT, out, state, launcher):
-            in_window += 1
-        if in_window >= args.per_window and i < len(eligible) - 1:
+        if _tried(out) and not args.dry_run:
             _sleep(args.stagger)
-            in_window = 0
-    return out
-
-
-def _safe(s) -> str:
-    """A session id as a file name, the same rule as hooks/lib/session_notices._safe."""
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(s))[:80]
-
-
-def _mod_owns(state: Path, sid: str) -> bool:
-    p = state / "mercy-mod.active.d" / f"{_safe(sid)}.json"
-    d = _read_json(p)
-    if not d or d.get("sid") != sid:
-        return False
-    try:
-        if "ts" in d:
-            return _now() - float(d["ts"]) < MOD_FRESH_S
-        return time.time() - p.stat().st_mtime < MOD_FRESH_S
-    except (OSError, TypeError, ValueError):
-        return False
-
-
-def _resume_after_limit(args, out: dict, state: Path) -> dict:
-    launcher = _Launcher(args, clean_env(), claude_bin(args.claude_bin))
-    planned = 0
-    for f in sorted(state.glob("*.stop-failure.json")):
-        d = _read_json(f) or {}
-        sid = str(d.get("sid") or f.name[: -len(".stop-failure.json")])
-        if not _SID_OK.match(sid):
-            out["plan"].append(plan_entry(sid, "skip", "bad sid"))
-            continue
-        if _mod_owns(state, sid):
-            out["skipped"]["locked"] += 1
-            out["plan"].append(plan_entry(sid, "skip", "mod owns resume"))
-            continue
-        entry = _sl.read_entry(sid) or {"sid": sid}
-        entry["sid"] = sid
-        if _ledger_live(entry):  # still running: resuming it would open a second copy
-            out["plan"].append(plan_entry(sid, "skip", "live"))
-            continue
-        if not _gate(args, out, state, planned):
+        if not _gate(args, out, state):
+            for left in [job, *jobs] if not args.dry_run else ():
+                _ask_again(left)
             break
         if args.dry_run:
-            planned += 1
-            out["plan"].append(plan_entry(sid, "launch", "dry-run"))
-            continue
-        if _launch_one(entry, LIMIT_PROMPT, out, state, launcher):
-            try:
-                f.unlink()
-            except OSError:
-                pass
+            out["plan"].append({"sid": job["sid"], "action": "launch", "reason": "dry-run"})
+        else:
+            _launch(job, args, out, state)
     return out
 
 
 def run(args) -> dict:
-    out = {"launched": 0, "skipped": {"stale": 0, "ended": 0, "locked": 0, "flag_off": 0},
-           "stopped_reason": None, "dry_run": bool(args.dry_run), "plan": [], "tmux_session": args.tmux_session}
-    if not restore_enabled(args.flag_file):
-        out["skipped"]["flag_off"] = 1
-        out["stopped_reason"] = "flag_off"
-        return out
-    if plat.IS_WINDOWS:
-        out["stopped_reason"] = "unsupported"
-        return out
-    if not args.dry_run and not shutil.which("tmux"):  # a dry run never calls tmux
-        out["stopped_reason"] = "no tmux"
-        return out
+    out = summary(dry_run=bool(args.dry_run), tmux_session=args.tmux_session)
     state = plat.state_dir()
-    lock = state / "restore.lock"
-    if not args.dry_run and not take_lock(lock, "restore"):
-        out["stopped_reason"] = "locked"
-        return out
-    try:
-        if args.resume_after_limit:  # resume pass only (the mod and the tests)
-            return _resume_after_limit(args, out, state)
-        _restore(args, out, state)
-        if out["stopped_reason"]:  # a cap or the tier stopped the run: the resume pass would too
-            return out
-        return _resume_after_limit(args, out, state)  # shares `out`, so the caps hold across both passes
-    finally:
-        if not args.dry_run:
-            try:
-                lock.unlink()
-            except OSError:
-                pass
+    enabled = _read_json(args.flag_file).get("restore_enabled", True) if args.flag_file else oomguard_config.restore_enabled()
+    if not enabled or plat.IS_WINDOWS:
+        return {**out, "stopped_reason": "unsupported" if enabled else "flag_off"}
+    if args.dry_run:
+        return _each(args, out, state)
+    if not shutil.which("tmux"):
+        return {**out, "stopped_reason": "no tmux"}
+    state.mkdir(parents=True, exist_ok=True)
+    with plat.try_lock(state / "restore.lock") as mine:
+        return _each(args, out, state) if mine else {**out, "stopped_reason": "locked"}
 
 
 def main(argv=None) -> int:
-    out = {"launched": 0, "skipped": {"stale": 0, "ended": 0, "locked": 0, "flag_off": 0},
-           "stopped_reason": None, "dry_run": False, "plan": []}
+    out = summary()
     try:
         args = build_parser().parse_args(argv)
         out["dry_run"] = bool(args.dry_run)

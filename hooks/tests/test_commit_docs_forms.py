@@ -26,7 +26,7 @@ REPO = os.path.normpath("/repo")
 
 
 def _one(cmd: str, cwd: str = "/cwd"):
-    commits, add_seen = cdc.git_commits(cmd, cwd)
+    commits, add_seen = cdc.git_commits(cmd, cwd), bool(cdc.git_adds(cmd, cwd))
     assert len(commits) == 1, (cmd, commits)
     return commits[0], add_seen
 
@@ -115,7 +115,7 @@ def test_a_multi_line_message_stays_one_argument():
     'powershell -Command "git status"',
 ])
 def test_no_commit_where_none_runs(cmd):
-    assert cdc.git_commits(cmd, "/cwd")[0] == [], cmd
+    assert cdc.git_commits(cmd, "/cwd") == [], cmd
 
 
 def test_trailing_backslash_from_tab_completion_on_windows(monkeypatch):
@@ -148,10 +148,10 @@ def docrepo(tmp_path):
 
 
 def _verdict(cmd: str, cwd: Path, tool: str, monkeypatch) -> str:
-    spec = importlib.util.spec_from_file_location(f"bde_{uuid.uuid4().hex}", HOOKS / "blocking-doc-enforcer.py")
+    spec = importlib.util.spec_from_file_location(f"bde_{uuid.uuid4().hex}", HOOKS / "commit-gate.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    payload = {"session_id": "s", "tool_name": tool, "cwd": str(cwd), "tool_input": {"command": cmd}}
+    payload = {"session_id": f"s-{tool}-{uuid.uuid4().hex}", "tool_name": tool, "cwd": str(cwd), "tool_input": {"command": cmd}}
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     out = io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)

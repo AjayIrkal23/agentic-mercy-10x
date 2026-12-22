@@ -1,36 +1,14 @@
 ---
 name: hallmark
-description: 'Hallmark anti-slop design skill: a non-waivable Floor, dealt themes so consecutive builds
-  differ, a token scaffold and sloplint (65 gates) for new pages, plus `audit` and `redesign` verbs.'
+description: 'Design a new page that does not look generated: a floor of rules, a dealt theme so that pages differ, and a linter for the result; also audit and redesign. Use when the user names Hallmark. It is one optional way to work, not a step for every page.'
 argument-hint: <prompt> | redesign <path> | audit <path>
-version: 2.0.0
-metadata:
-  opencode/slash: 'true'
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - hallmark
-    - sloplint
-    - anti slop design
-    - deal a theme
-    - looks generated
-    - design floor
-    intents:
-    - design
-when_to_use: Runs automatically inside the design act (frontend-uiux-designer deals the theme for a new
-  surface and runs sloplint). Call it directly when the user names Hallmark (`/hallmark <prompt>`, `audit
-  <path>`, `redesign <path>`). Not for small edits to an existing design.
 ---
 
-> **Local guard (vendor patch, ~/.claude):** this skill lives at `~/.claude/skills/hallmark`; read `<skill-dir>` as that directory (`node ~/.claude/skills/hallmark/scripts/sloplint.mjs …`). Pictures come from Higgsfield (`higgsfield-generate`): never `theme.mjs photos`, the Wikimedia photo library, `imagegen.mjs` or a `TOGETHER_API_KEY` comp; a slot still waiting for a picture says what belongs there. Capture screenshots only from a URL or dev server the user already runs; never start the app, a dev server or a desktop app yourself. The edit-time hook and its installers are not vendored; never install one. `sloplint --render` needs puppeteer-core: without it, run the static tier and say the render tier did not run. Under `/invoke design` the owner has named Hallmark for every run: a new page or surface takes the full Flow, an existing one takes `audit <path>` unless the task is a redesign. Where this file and the `frontend-uiux-designer` constitution disagree, the constitution wins.
+> **In this setup:** `<skill-dir>` is `~/.claude/skills/hallmark`. The user's brief and the design a project already has come before the dealt theme. Pictures are generated (`higgsfield-generate`) or the user's own, so the photo library, `imagegen.mjs` and `TOGETHER_API_KEY` are not used; an empty slot says what belongs there. Screenshots come from an app the user already runs, or from the page shown from its folder (how: `ui-floor-check`). `sloplint --render` needs puppeteer-core; without it run the static part and say so.
 
 # Hallmark
 
 Makes the UIs a coding assistant generates look made, not generated: a hard floor against the defaults every model was trained into, a dealt direction so consecutive builds do not converge, one idea per screen. Above the floor the page is yours: you are a capable designer.
-
-**Powered by Together AI.**
 
 ## The Floor
 

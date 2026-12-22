@@ -1,27 +1,6 @@
 ---
 name: agentation-react
-description: 'Verifies, and restores when missing, the dev-only Agentation annotation overlay in a React web app: the agentation dependency, one wrapper component and its development-gated mount in the root app shell.'
-when_to_use: Use when a repo's docs require Agentation ("use agentation-react"), before React web work in such a repo, or when a change touches the root app shell, package.json or the dev overlay wrapper.
-metadata:
-  schema: 1
-  category: frontend
-  surfaces:
-  - frontend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  triggers:
-    keywords:
-    - agentation
-    - agentation-react
-    - agentation overlay
-    - agentation toolbar
-    - annotation toolbar
-    - AgentationOverlay
-    - dev overlay
-    intents:
-    - VERIFY
+description: "Checks and restores Agentation, the development-only annotation toolbar in the owner's React apps: dependency, one wrapper, mounted once, absent from production. Use when a repository's docs name Agentation or its toolbar is missing, or a change touches that app's root shell."
 ---
 # Agentation (React web)
 
@@ -30,7 +9,7 @@ running web app so an agent gets exact targets. In repos that adopt it, it is to
 team depends on: **never remove it, never ship it to production, never move it into
 feature components.**
 
-The repo's own doc is the contract (in site-sync-vista:
+The repo's own doc is the contract (for example
 `frontend_docs/18-agentation-react.md`). Read it first; it names the wrapper path, the
 mount point and the endpoint. What follows is the generic check.
 
@@ -70,8 +49,7 @@ Keep the diff to those files. Record the restore in the repo's doc if it changed
 
 ## 3. Verify without starting anything
 
-Run the repo's own commands (site-sync-vista: `npm run lint`, `npm run test`,
-`npm run build`). After the build, confirm the overlay is absent from production output:
+Run the repo's own lint, test and build commands. After the build, confirm the overlay is absent from production output:
 
 ```bash
 grep -rl 'agentation' dist/ | head

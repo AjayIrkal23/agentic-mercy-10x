@@ -3,7 +3,6 @@
   state/mem-pressure.json   one State, rewritten atomically by hooks/tools/memwatch.py every pass
   state/oomguard.events     one JSON object per line (tier / kill / shed / restore), append-only
   state/oomguard.cursor     {"reported_until": ts}, advanced by session_notices.memwatch_line
-  state/mercy-mod.active.d/<sid>.json  {"sid","pid","ts"} one per live mod session (written by the mercy mod)
   state/live-sessions/      per-session ledger (written by hooks/session-ledger.py)
   state/session-bridge/     per-session statusline numbers (written by scripts/statusline.py)
 
@@ -25,7 +24,7 @@ except Exception:  # noqa: BLE001
 
 LEVELS = ("ok", "warn", "crit")
 _CONTRACT_KEYS = ("schema", "ts", "level", "mem_available_mb", "swap_free_pct", "psi_some_avg10", "top", "stuck",
-                  "shed", "notify_owner", "kill_policy", "restore_pending", "unsupported")
+                  "shed", "kill_policy", "restore_pending", "unsupported")
 
 
 @dataclass
@@ -38,7 +37,6 @@ class State:
     top: list = field(default_factory=list)
     stuck: list = field(default_factory=list)
     shed: list = field(default_factory=list)
-    notify_owner: str = "memwatch"
     kill_policy: dict = field(default_factory=dict)
     restore_pending: bool = False
     unsupported: bool = False
@@ -84,8 +82,7 @@ class State:
 def paths() -> dict[str, Path]:
     s = _plat.state_dir() if _plat is not None else Path("~/.claude/state").expanduser()
     return {"state": s / "mem-pressure.json", "events": s / "oomguard.events", "cursor": s / "oomguard.cursor",
-            "mod_active": s / "mercy-mod.active.d", "ledger_dir": s / "live-sessions",
-            "bridge_dir": s / "session-bridge"}
+            "ledger_dir": s / "live-sessions", "bridge_dir": s / "session-bridge"}
 
 
 def read(stale_s: float = 30.0, now: float | None = None, path: Path | str | None = None) -> State:
@@ -109,10 +106,11 @@ def write_atomic(state: State, path: Path | str | None = None) -> bool:
 
 
 def append_event(ev: dict, path: Path | str | None = None) -> bool:
-    """One JSON line; ``ts`` filled when absent."""
+    """One JSON line; ``ts`` filled when absent. The command line of a process can hold a password: it is taken out."""
     if _plat is None:
         return False
-    ev = dict(ev)
+    from lib.scrub import scrub
+    ev = {k: scrub(v) if isinstance(v, str) else v for k, v in ev.items()}
     ev.setdefault("ts", round(time.time(), 3))
     target = Path(path or paths()["events"])
     try:

@@ -1,36 +1,13 @@
 ---
-version: 0.13.0
 name: higgsfield-generate
-description: 'Generate images, video, 3D (GLB) and audio through the Higgsfield CLI: generic generation,
-  workflows, Marketing Studio ads and the virality predictor.'
+description: Generate or edit images, video, 3D models (GLB), music and sound effects with Higgsfield, including UGC and product ads. Use when a page, film or app needs a real picture, clip, model or sound, or a photo should move. Not for product photo sets, brand kits or a trained face, which have their own higgsfield skills.
 argument-hint: '[prompt-or-analysis-request] [--model <name>] [--image|--video <path-or-id>]'
 allowed-tools: Bash
-when_to_use: Generate, edit, animate or reframe an image or video, make a 3D model, sound effect or music,
-  or a UGC/product ad. Not for Soul training, brand kits, photoshoots, marketplace cards, thumbnails,
-  explainers, games or TTS (their own higgsfield-* skills).
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - generate an image
-    - make a video
-    - image-to-video
-    - animate this photo
-    - text-to-image
-    - 3d model
-    - glb
-    - sound effect
-    - make music
-    - ugc video
-    - marketing studio
-    - higgsfield
-    intents:
-    - design
 ---
 
-> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.
+> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.
+>
+> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.
 
 # Higgsfield Generate
 
@@ -42,19 +19,20 @@ Before any other command:
 
 1. If `higgsfield` is not on `$PATH`, install it:
    ```bash
-   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)
+   # the installer is the user's step: say that the tool is missing and use the connector
    ```
 2. If `higgsfield account status` fails with `Session expired` / `Not authenticated`, ask the user to run `higgsfield auth login` (interactive) and wait for confirmation.
 
 
 ## UX Rules
 
-1. Be concise. No raw IDs, no JSON dumps in chat. Print the media URL for generated assets, or the text summary for Virality Predictor.
+1. Be concise. No raw IDs, no JSON dumps in chat. Return the media URL from the CLI unchanged for generated assets, or the text summary for Virality Predictor.
 2. No internal jargon. Don't narrate "calling higgsfield cost", "polling job".
 3. Detect the user's language from the first message and reply in it. Technical args (`--aspect_ratio 16:9`) stay English.
 4. Don't batch-ask. Pick a sane default model and ask one thing at a time only if genuinely missing.
-5. Don't pre-estimate cost or optimize for cheaper models unless the user asks. Prefer the quality default first.
+5. Say the expected credits before a batch. Take the quality default first, a cheaper model only when the user asks.
 6. Pass `--wait` to `generate create` so the command blocks until done and prints the result URL itself. Avoid the two-step `create` → `wait` pattern.
+7. Prompt-only or explanation-only requests return text without submitting a job.
 
 ## Discovery guardrail
 
@@ -76,7 +54,7 @@ If the user says "analyze this video", "score this ad", "evaluate the hook", or 
 
 1. **Pick a model.** Start with the core defaults:
 
-   - **GPT Image 2.5** → default image model for high-fidelity general generation, graphic design, UI, banners, typography, and on-image text.
+   - **GPT Image 2.6 Sunburst** (`gpt_image_2_6`) → default image model for high-fidelity general generation, graphic design, UI, banners, typography, and on-image text. Flare is the separate model `gpt_image_2_6_flare`, not a `variant` parameter.
    - **Seedance 2.5** (`seedance_2_5`) → SOTA default video model for serious motion, cinematic clips, multi-shot work, and image-to-video. Supports 4–30s output up to 1080p; use Seedance 2.0 when native 4K is required.
    - **Nano Banana 2** (`nano_banana_flash`) → cartoon and illustrated characters.
    - **Marketing Studio** → default for ads, UGC, product demos, unboxing, TV spots, presenter videos, and brand/product workflows.
@@ -89,6 +67,7 @@ If the user says "analyze this video", "score this ad", "evaluate the hook", or 
    - YouTube thumbnail, Shorts cover, or Instagram video cover → use `higgsfield-youtube-thumbnail` instead.
    - Brand product visual (Pinterest pin, lifestyle, hero banner, ad pack, virtual try-on) → use `higgsfield-product-photoshoot` instead. NOT this skill.
    - Branded ad image with avatar + product (Marketing Studio shape) → Marketing Studio Image (see Marketing Studio below)
+   - Standalone animated GIF or SVG → GPT Image 2.6, before subject/style auto-picks. Set `--output_format gif` or `--output_format svg` **before the first submission**; mentioning GIF/SVG in the prompt does not select the format. A GIF request is not a video/conversion workflow. SVG accepts no reference images. Preserve explicit model choices and specialized workflow pins; check the named model's format support instead of silently changing it. See `references/model-catalog.md` for frame controls and examples.
    - Soul Character (reference id from `higgsfield-soul-id`) → Soul 2.0 for stills, Soul Cinema (`soul_cinematic`) for cinematic
    - New original person — UGC, editorial, fashion, lifestyle → Soul 2.0
    - Cinematic still frame → Soul Cinema (`soul_cinematic`)
@@ -96,23 +75,22 @@ If the user says "analyze this video", "score this ad", "evaluate the hook", or 
    - Locations / environments / no-people scenes → Soul Location
    - Logo, icon, vector-like illustration, brand mark, controlled-palette graphic → Recraft V4.1 (`recraft_v4_1`, often with `--model_type vector`)
    - Cartoon or illustrated characters, heavily textured photos → Nano Banana 2 (`nano_banana_flash`). The id `nano_banana_2` is an alias for Nano Banana Pro, not Nano Banana 2
-   - **Default for everything else → GPT Image 2.5.** Graphic design, UI, banners, typography, product concepts, editing, and high-fidelity general generation.
+   - **Default for everything else → GPT Image 2.6 Sunburst** (`gpt_image_2_6`). Graphic design, UI, banners, typography, product concepts, editing, and high-fidelity general generation.
    - User asks for cheaper or faster → Nano Banana 2 Lite (`nano_banana_2_lite`) for reference edits, Z Image for drafts.
 
    **Video:**
-   - Complete narrated explainer from a topic, story, or document → use `higgsfield-video-explainer`, not generic video generation.
+   - Complete narrated explainer from a topic, story, or document → use `higgsfield-faceless-video`, not generic video generation.
    - All advertising / commercial / branded ad video → Marketing Studio (see Marketing Studio below)
    - Edit existing video from sketch/timestamp, or reframe to another aspect ratio → workflow (`draw_to_video` or `reframe`), not a model. See `references/workflows.md`.
    - **Default for everything else → Seedance 2.5** (`seedance_2_5`): multi-shot, consistent identity, motion-heavy, image-to-video, editing, extension, 4–30s. Modes `t2v` / `omni_reference` / `video_edit` / `video_extension`; use `omni_reference` for reference inputs, including start/end frames; `t2v` accepts no media. Up to 1080p. Do not downgrade because another model's schema looks simpler.
    - User asks for 4K → Seedance 2.0 (`seedance_2_0`); say why you switched.
    - User asks for cheaper or faster → Kling 3.0 Turbo (`kling3_0_turbo`), Veo 3.1 Lite, or Seedance 1.5 Pro.
-   - Named by the user → use it, e.g. Cinema Studio 4.0 (`cinematic_studio_video_4_0`), Kling 3.0, Veo 3.1, Gemini Omni Flash (`gemini_omni`), or Grok Video 1.5 (`grok_video_v15`: one `--start-image` or `--image`, duration 2–15s, up to `1080p` without reference media).
+   - Named by the user → use it, e.g. Cinema Studio 4.0 (`cinematic_studio_video_4_0`), Kling 3.0, Veo 3.1, Gemini Omni Flash 1.1 (`gemini_omni_flash_1_1`), or Grok Video 1.5 (`grok_video_v15`: one `--start-image` or `--image`, duration 2–15s, up to `1080p` without reference media).
 
    **Video analysis:**
    - Rate a finished video's hook, virality potential, attention, retention, or distraction risk → Virality Predictor (`brain_activity`). This is a video analysis model that returns a text score/report, not a generated media asset.
 
    **3D:**
-   - A 3D asset within a playable game or game-wide asset system → use `higgsfield-websites` (game product type).
    - Create an actual 3D mesh/model/GLB from one or more object/product reference images → Multi-Image to 3D (`multi_image_to_3d`). Pass 1–4 images with repeated `--image`; use `--should_texture true` when the asset needs texture. If the user only asks for a 3D-rendered picture, use an image model instead.
 
    **Audio:**
@@ -135,7 +113,7 @@ For workflow jobs, use `higgsfield generate workflow <workflow_name> ... --wait`
 
 | Flag | Purpose | Models that accept it |
 |---|---|---|
-| `--image <path-or-id>` | reference image | most image models, `grok_video_v15`, `multi_image_to_3d`, `seedance_2_0`, `seedance_2_5`, `veo3`, `marketing_studio_video` |
+| `--image <path-or-id>` | reference image | most image models, `grok_video_v15`, `multi_image_to_3d`, `seedance_2_0`, `seedance_2_5`, `veo3_1`, `marketing_studio_video` |
 | `--start-image <path-or-id>` | first frame for image-to-video transitions | `grok_video_v15`, `kling3_0`, `kling3_0_turbo`, `kling2_6`, `veo3_1`, `seedance_2_0`, `seedance_2_5`, `marketing_studio_video` |
 | `--end-image <path-or-id>` | last frame for transitions | `kling3_0`, `seedance_2_0`, `seedance_2_5`, `marketing_studio_video` |
 | `--video <path-or-id>` | reference or analyzed video | `seedance_2_0`, `seedance_2_5`, `brain_activity` |
@@ -150,7 +128,7 @@ Each flag accepts either a local file path (auto-uploaded) or a UUID (upload id 
 Flags pass through to model schema. Use `higgsfield model get <jst>` to discover.
 
 ```bash
-higgsfield generate create gpt_image_2_5 --prompt "neon city at dusk" --aspect_ratio 16:9 --resolution 2k --wait
+higgsfield generate create gpt_image_2_6 --prompt "neon city at dusk" --aspect_ratio 16:9 --resolution 2k --wait
 higgsfield generate create nano_banana_flash --prompt "anime character concept, expressive pose" --image ./ref.png --wait
 higgsfield generate create seedance_2_5 --prompt "camera dollies in" --mode omni_reference --start-image ./first.png --duration 12 --resolution 1080p --wait
 higgsfield generate create grok_video_v15 --prompt "cinematic handheld shot, neon rainy street" --start-image ./image.png --duration 5 --resolution 720p --wait
@@ -172,111 +150,7 @@ Soul style presets: `text2image_soul_v2` accepts `--style_id <uuid>`; list curat
 
 ## Marketing Studio
 
-Branded image/video gen: avatars + products + optional setup hooks/settings + ad-style modes. Use models `marketing_studio_video` and `marketing_studio_image`.
-
-### Concepts
-
-- **Avatar** — presenter face. Curated `preset` (browse `higgsfield marketing-studio avatars list`) or `custom` (uploaded photos via `higgsfield marketing-studio avatars create`). For UGC modes, an avatar is optional if the brief clearly mentions a person; the backend can create a Soul Character automatically. Pass an avatar when the user wants a specific presenter.
-- **Product** — brand item with title + reference images. Imported from URL (`higgsfield marketing-studio products fetch --url ...`) or created from uploaded images (`higgsfield marketing-studio products create`).
-- **Webproduct** — App Store / web page version. Auto-routes when fetching App Store URLs.
-- **Hook** — reusable opening angle / ad hook. Browse with `higgsfield marketing-studio hooks list`. Hook text is prepended to the user's prompt; it does not replace `--prompt`.
-- **Setting** — reusable environment / scene context. Browse with `higgsfield marketing-studio settings list`.
-- **Ad reference** — reusable inspiration video that can be bound to an avatar and/or product. Created from an uploaded video (`--video-input <upload_id>`) or a previous generation job (`--job <job_id>`). Browse with `higgsfield marketing-studio ad-references list`. See `references/marketing-ad-references.md`.
-- **Brand kit** — captures a brand's identity (name, logo, hero images, colours, fonts, tone) for reuse across image generations. Created by handing in a website URL (`higgsfield marketing-studio brand-kits fetch --url https://… --wait`). See `references/marketing-brand-kits.md`.
-- **Ad format** — presets that drives the visual structure of a generated image (`headline`, `bullet-points`, etc.). Read-only, browse with `higgsfield marketing-studio ad-formats list`. Required input for `dtc-ads generate`.
-
-### Discovery commands
-
-Use these exact list commands when the user asks what already exists:
-
-```bash
-higgsfield marketing-studio avatars list --json
-higgsfield marketing-studio products list --json
-higgsfield marketing-studio hooks list --json
-higgsfield marketing-studio settings list --json
-higgsfield marketing-studio ad-references list --json
-higgsfield marketing-studio brand-kits list --json
-higgsfield marketing-studio ad-formats list --json
-```
-
-`--hook_id` and `--setting_id` are supported by `marketing_studio_video` only; do not pass them to `marketing_studio_image`.
-
-### UX rules (additional)
-
-- One question per phase. Don't ask product+avatar+mode upfront.
-- **Two ad approaches are mutually exclusive.** Either the user gives an ad reference video (reference-driven) **or** picks hook/setting blocks (composed-from-blocks) — never both. If the user has an ad reference selected, do not offer hook/setting; if hook/setting are picked, do not offer to attach an ad reference.
-- **Ad reference source.** The only valid inputs are a local video file (uploaded via `higgsfield upload create ... --video`) or a prior video job. If the user provides anything else, ask for a local file.
-- **`dtc-ads` ad format is mandatory.** Always ask the user to pick from `ad-formats list`. There is no auto-default — both the CLI and server reject calls without `--format-id`.
-- **`dtc-ads` optional inputs.** Suggest avatars, products, and reference media when the brief calls for them; only attach what the user picks.
-
-### Workflow — quick ad video
-
-1. **Get product.**
-   - Existing product → `higgsfield marketing-studio products list --json`
-   - URL → `higgsfield marketing-studio products fetch --url <url> --wait` (polls until import done)
-   - Local images → `higgsfield upload create <photo>...` then `higgsfield marketing-studio products create --title "..." --image <id>...`
-   Capture product id. When using `--hook_id`, strongly prefer passing `--product_ids`; hooks are designed to pivot into a product and work poorly without product context.
-2. **Pick avatar if needed.**
-   - Default: `higgsfield marketing-studio avatars list` and pick a preset matching the brand voice.
-   - Custom: `higgsfield marketing-studio avatars create --name "..." --image <upload_id>`.
-   For UGC modes, you may omit `--avatars` when no specific presenter is required and the brief mentions a person; the backend can synthesize a Soul Character.
-3. **Optionally pick setup items.**
-   - Hook: `higgsfield marketing-studio hooks list --json`
-   - Setting: `higgsfield marketing-studio settings list --json`
-   Pass selected IDs as `--hook_id <hook_id>` and `--setting_id <setting_id>` for `marketing_studio_video` only. Do not copy the hook's prompt into `--prompt` unless the user explicitly wants to reinforce the same wording.
-4. **Pick mode if needed.** Default is `ugc`; `--mode` is not required just because `--hook_id` is present. Other current slugs: `ugc_how_to`, `ugc_unboxing`, `product_showcase`, `product_review`, `tv_spot`, `wild_card`, `ugc_virtual_try_on`, `virtual_try_on`. **Hook/setting are valid only for `ugc`, `ugc_how_to`, `ugc_unboxing`, `product_review`, `ugc_virtual_try_on`** — do not pass `--hook_id` / `--setting_id` with the other modes. See `references/marketing-modes.md`.
-5. **Generate (one-shot).**
-   ```bash
-   PRODUCT_IDS_JSON=$(mktemp)
-   AVATARS_JSON=$(mktemp)
-   printf '["<product_id>"]' > "$PRODUCT_IDS_JSON"
-   printf '[{"id":"<avatar_id>","type":"preset"}]' > "$AVATARS_JSON"
-
-   higgsfield generate create marketing_studio_video \
-     --prompt "..." \
-     --avatars @"$AVATARS_JSON" \
-     --product_ids @"$PRODUCT_IDS_JSON" \
-     --mode ugc \
-     --duration 15 \
-     --resolution 720p \
-     --aspect_ratio 9:16 \
-     --wait
-   ```
-   Add `--hook_id <hook_id>` and/or `--setting_id <setting_id>` when a setup hook/setting was selected.
-   `product_ids` and `avatars` are JSON arrays; pass them via `@/path/to/file.json`. Do not pass a bare UUID to `--product_ids`.
-   Resolution is `480p`, `720p`, or `1080p`. Aspect ratio is one of `auto`/`21:9`/`16:9`/`4:3`/`1:1`/`3:4`/`9:16`. `--generate-audio true` is supported here (default `false`). `--wait` blocks until done; bump `--wait-timeout 30m` for longer ad runs.
-6. **Deliver.** URL + one-line summary (mode, duration).
-
-### Click-to-Ad shortcut (URL-driven)
-
-When the user gives a product URL and wants a marketing video in one go:
-
-```bash
-# 1. Trigger fetch (returns the product id, import runs in the background)
-higgsfield marketing-studio products fetch --url https://shop.example.com/sneakers --wait
-
-# 2. Generate the marketing video against the same URL — backend reuses the entity
-higgsfield generate create marketing_studio_video \
-  --url https://shop.example.com/sneakers \
-  --mode ugc \
-  --duration 15 \
-  --aspect_ratio 9:16 \
-  --wait
-```
-
-Backend dedupes by URL, so repeated runs reuse the existing entity instead of re-fetching.
-
-### Workflow — marketing image
-
-Same as above but use `marketing_studio_image` model:
-
-```bash
-higgsfield generate create marketing_studio_image \
-  --prompt "..." \
-  --aspect_ratio 1:1 \
-  --resolution 2k \
-  --wait
-```
+Read `marketing-studio.md` for this part (Concepts; Discovery commands; UX rules (additional); Workflow — quick ad video; Click-to-Ad shortcut (URL-driven); Workflow — marketing image).
 
 ## Virality Predictor video scoring
 

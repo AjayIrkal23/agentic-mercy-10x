@@ -10,7 +10,8 @@ RestartSec=5
 OOMPolicy=continue
 ManagedOOMPreference=omit
 MemoryMax=200M
-Nice=10
+MemorySwapMax=0
+Slice=session.slice
 Environment=PYTHONUNBUFFERED=1
 
 [Install]

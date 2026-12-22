@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from _common.decision import _unspaced_script, fmt_srt_time, parse_time
-from _common.emit import die, info, warn
-from _common.runner import parse_json, read_json, read_text_or_die
+from _common.emit import die, info
+from _common.runner import parse_json, read_json, read_text_or_die, write_sidecar
 
 # The engines this skill knows how to drive, and how to install each -- one string, so every
 # tool that needs a transcript refuses in the same words. The two Parakeet engines are
@@ -68,28 +68,29 @@ class Transcription:
       engine  the engine that produced them, or None
       facts   the result document's `transcription` block, in its key order:
               {routing, detected_language?, engine, model, language}
-      notes   sentences for the result document's top-level `notes`
     """
 
     def __init__(self, cues: Optional[List[Tuple[float, float, str]]] = None,
                  words: "Optional[List[Dict[str, Any]]]" = None, engine: Optional[str] = None,
-                 facts: Optional[Dict[str, Any]] = None, notes: Optional[List[str]] = None) -> None:
+                 facts: Optional[Dict[str, Any]] = None) -> None:
         self.cues: List[Tuple[float, float, str]] = list(cues or [])
         self.words: "List[Dict[str, Any]]" = [dict(w) for w in (words or [])]
         self.engine = engine
         self.facts: Dict[str, Any] = dict(facts or {})
-        self.notes: List[str] = list(notes or [])
 
     def __repr__(self) -> str:
         return (f"Transcription(engine={self.engine!r}, cues={len(self.cues)}, words={len(self.words)}, "
-                f"facts={self.facts!r}, notes={self.notes!r})")
+                f"facts={self.facts!r})")
 
 
 # A line that starts a cue even with no blank line before it: a clock time, "-->", a clock time,
 # then nothing or whitespace (ffmpeg's position fields, X1:.. Y1:..). ffmpeg's SRT demuxer starts
 # an event at every such line; the first line of a block holding "-->" is a timing line whatever
-# its shape.
-_SRT_CUE_START = re.compile(r"^\s*\d+:\d+[\d:.,]*\s*-->\s*\d+:\d+[\d:.,]*(\s|$)")
+# its shape. ASCII digits only: ffmpeg's reader takes 0-9, where Python's \d also takes full-width
+# and other digits (#765); _SRT_CUE_ANY_DIGITS finds such a line to refuse it.
+_SRT_CUE_SHAPE = r"^\s*\d+:\d+[\d:.,]*\s*-->\s*\d+:\d+[\d:.,]*(\s|$)"
+_SRT_CUE_START = re.compile(_SRT_CUE_SHAPE, re.ASCII)
+_SRT_CUE_ANY_DIGITS = re.compile(_SRT_CUE_SHAPE)
 
 
 def srt_blocks(text: str) -> List[Tuple[str, List[str]]]:
@@ -109,7 +110,7 @@ def srt_blocks(text: str) -> List[Tuple[str, List[str]]]:
         timing, body = lines[first], []
         for ln in lines[first + 1:]:
             if _SRT_CUE_START.match(ln):
-                if body and body[-1].strip().isdigit():
+                if body and re.fullmatch(r"[0-9]+", body[-1].strip()):
                     body.pop()
                 out.append((timing, body))
                 timing, body = ln, []
@@ -117,6 +118,20 @@ def srt_blocks(text: str) -> List[Tuple[str, List[str]]]:
                 body.append(ln)
         out.append((timing, body))
     return out
+
+
+def srt_file_blocks(path: str) -> Tuple[str, List[Tuple[str, List[str]]]]:
+    """The text and srt_blocks() of the SRT at `path`, refused (kind input) when a timing line is
+    written in digits other than 0-9: ffmpeg refuses such a file or burns that line as text (#765)."""
+    source = read_text_or_die(path, "--srt")
+    blocks = srt_blocks(source)
+    for times, body in blocks:
+        bad = times if any(c.isdigit() and not c.isascii() for c in "".join(srt_timing_times(times))) else next(
+            (ln for ln in body if _SRT_CUE_ANY_DIGITS.match(ln)), None)
+        if bad is not None:
+            die(f"{path}: the timing line {bad.strip()!r} is not written in the digits 0-9, the only ones "
+                "ffmpeg's SRT reader takes", kind="input", hint="write the times in ASCII digits: 00:00:01,000 --> 00:00:02,000")
+    return source, blocks
 
 
 def srt_timing_times(line: str) -> Tuple[str, str]:
@@ -135,17 +150,17 @@ _VTT_INLINE = re.compile(r"<\d{1,2}:\d{2}(?::\d{2})?\.\d{3}>|</?(?:c|v|lang)(?:[
 
 def parse_srt(path: str) -> List[Tuple[float, float, str]]:
     cues: List[Tuple[float, float, str]] = []
-    source = read_text_or_die(path, "--srt")
+    source, blocks = srt_file_blocks(path)
     # only in a file that says it is WebVTT: ffmpeg's own WebVTT reader drops these tags, and the
     # cues this function returns were burned with them in the text (#404)
     vtt = source.lstrip().upper().startswith("WEBVTT")
-    for times, body in srt_blocks(source):
+    for times, body in blocks:
         a, b = srt_timing_times(times)
         text = "\n".join(body).strip()
         if vtt:
             text = _VTT_INLINE.sub("", text).strip()
         try:
-            cues.append((parse_time(a), parse_time(b), text))
+            cues.append((parse_time(a, bounded=False), parse_time(b, bounded=False), text))  # read as FFmpeg reads an .srt (#846)
         except ValueError as e:  # includes MissingFpsError: SRT timings are hh:mm:ss,ms, never frames
             die(f"{path}: cannot read the timing line {times.strip()!r}: {e}", kind="input")
     if not cues:
@@ -192,11 +207,11 @@ def die_engines_failed(tried: "List[Dict[str, str]]", video: str, flag: str, alt
     `reason` is "english_only" when the only engines found were Parakeet engines auto passed over
     for a language that is not English, else "engine_failed"; `engines` lists them all."""
     failed = [t for t in tried if t["reason"] != ENGLISH_ONLY_REASON]
-    if failed:
-        hint = "fix the engine that failed (its own message is in engines[].detail)"
-    else:
-        hint = ("install a Whisper engine for this language (see --help), or name a Parakeet engine with --engine "
-                "and give it a multilingual (v3) model")
+    hints = ["fix the engine that failed (its own message is in engines[].detail)"] if failed else []
+    if len(failed) < len(tried):
+        hints.append("name the spoken language when it is not known (engines[].detail says with which flag), install a Whisper "
+                     "engine for this language (see --help), or name a Parakeet engine with --engine and give it a multilingual (v3) model")
+    hint = "; or ".join(hints)
     die(f"no installed speech-to-text engine could transcribe {video} for {flag}:\n"
         + "\n".join(f"  {t['engine']} {t['detail']}" for t in tried) + "\n" + alternative,
         kind="input", reason=ENGINE_FAILED_REASON if failed else ENGLISH_ONLY_REASON,
@@ -242,20 +257,19 @@ def _engine_cues(srt: str, engine: str, video: str) -> List[Tuple[float, float, 
 
 
 def write_srt(cues: List[Tuple[float, float, str]], path: str) -> None:
-    with open(path, "w", encoding="utf-8") as fh:
-        for i, (s, e, t) in enumerate(cues, 1):
-            # A blank line is SRT's own block separator (index/timecode/text, blank, next block).
-            # Cue text can contain one -- parse_text_cues() turns a bare "|" into "\n", so a source
-            # line with two adjacent pipes ("a||b") becomes "a\n\nb" -- and writing that blank line
-            # raw would split one cue into two malformed half-blocks (the second missing its own
-            # index/timecode). Collapse any run of blank lines within the cue text to a single
-            # newline so the cue's own text can never fake the format's block boundary. A line of
-            # only spaces or tabs is blank to every SRT reader too, so it goes the same way.
-            t = "\n".join(ln for ln in t.split("\n") if ln.strip())
-            fh.write(f"{i}\n{fmt_srt_time(s)} --> {fmt_srt_time(e)}\n{t}\n\n")
-    # under batch.py: this SRT as written is the run's own (an edit made after it is not)
-    from _common.runner import report_committed
-    report_committed(path)
+    blocks = []
+    for i, (s, e, t) in enumerate(cues, 1):
+        # A blank line is SRT's own block separator (index/timecode/text, blank, next block).
+        # Cue text can contain one -- parse_text_cues() turns a bare "|" into "\n", so a source
+        # line with two adjacent pipes ("a||b") becomes "a\n\nb" -- and writing that blank line
+        # raw would split one cue into two malformed half-blocks (the second missing its own
+        # index/timecode). Collapse any run of blank lines within the cue text to a single
+        # newline so the cue's own text can never fake the format's block boundary. A line of
+        # only spaces or tabs is blank to every SRT reader too, so it goes the same way.
+        t = "\n".join(ln for ln in t.split("\n") if ln.strip())
+        blocks.append(f"{i}\n{fmt_srt_time(s)} --> {fmt_srt_time(e)}\n{t}\n\n")
+    # rechecked as an output is (#696); under batch.py, this SRT as written is the run's own
+    write_sidecar(path, "".join(blocks))
 
 
 def transcribe_result(video: str, out_srt: str, language: Optional[str], model: Optional[str], audio_stream: int = 0,
@@ -303,37 +317,28 @@ def _asr_run(cmd: List[str], subprocess, name: str, env: "Optional[Dict[str, str
     return None  # unreachable
 
 
-def assumed_english_note(language_flag: str = "--language", whisper_failed: bool = False,
-                         parakeet_model: bool = False) -> str:
-    """The top-level `notes` line for a transcript the English-only Parakeet model made from speech
-    whose language nobody named and nothing here could detect. The fix it names: the Whisper
-    engine that failed (`whisper_failed`), a multilingual Parakeet model when --model named a
-    Parakeet one (`parakeet_model`), else a Whisper engine to install."""
-    if whisper_failed:
-        fix = "or fix the Whisper engine that failed (the log names it)"
-    elif parakeet_model:
-        fix = "or name a multilingual (v3) Parakeet model with --model"
-    else:
-        fix = "or install a Whisper engine with a multilingual model, which --engine auto then uses for speech it cannot identify"
-    return (f"English was assumed: no {language_flag} was given and the spoken language could not be "
-            "detected here (that needs whisper.cpp with a multilingual ggml model), so the English-only "
-            "Parakeet model made this transcript. If the speech is not English the transcript is wrong: "
-            f"name the language with {language_flag}, " + fix)
-
-
 def _parakeet_attempt(engines: "List[str]", facts: Dict[str, Any], wanted: str, language: Optional[str],
                       wav: str, tmpdir: str, model: Optional[str], shutil, subprocess, video: str,
                       language_flag: str, need_words: bool = False,
                       tried: "Optional[List[Dict[str, str]]]" = None) -> Optional[Tuple[Transcription, str]]:
     """(Transcription, the model's file name) from the first of `engines` that transcribes, or None.
 
-    Under --engine auto with no language named or detected, the English-only model ran on an
-    assumption: the Transcription then carries assumed_english_note(), and a warning is logged. A
-    multilingual (v3) model assumed nothing, so it gets no note and its routing drops "assumed
-    English". `need_words`: an engine whose cues read but whose word times do not is passed over
+    Under --engine auto with no language named or detected, an English-only model does not run:
+    it would write English words for whatever was said, and a note in the result is read after the
+    captions are burned (4.0.0). It is added to `tried` as english_only, with the flag that names
+    the language, and the caller's refusal lists it. A multilingual (v3) model assumes nothing and
+    runs; its routing says so. `need_words`: an engine whose cues read but whose word times do not is passed over
     (silence.py --filler can cut nothing on cues), unless it was asked for by name. An engine that
     ran and did not transcribe is added to `tried`."""
+    unknown = wanted == "auto" and not language and not facts.get("detected_language")
     for eng in engines:
+        if unknown and _parakeet_available(eng, shutil, model) and not _parakeet_multilingual(_parakeet_model_for(eng, model, None)):
+            info(f"{eng} not run: its model is English-only and the spoken language is not known")
+            if tried is not None:
+                tried.append({"engine": eng, "reason": ENGLISH_ONLY_REASON,
+                              "detail": "is installed, but its model is English-only and the spoken language is not known here: "
+                                        f"name it with {language_flag} (en when the speech is English)"})
+            continue
         got = run_parakeet(eng, wav, tmpdir, model, language, shutil, subprocess, video, tried)
         if got and need_words and not got[1] and wanted not in PARAKEET_ENGINES:
             # cues read but no word times (a caption could use them; this caller cannot); a
@@ -347,13 +352,8 @@ def _parakeet_attempt(engines: "List[str]", facts: Dict[str, Any], wanted: str, 
         cues, words, chosen = got
         run = Transcription(cues=cues, words=words, engine=eng,
                             facts=dict(facts, engine=eng, model=chosen, language=language or facts.get("detected_language")))
-        if wanted == "auto" and not language and not facts.get("detected_language"):
-            if _parakeet_multilingual(chosen):
-                run.facts["routing"] = run.facts["routing"].replace(", assumed English", "; the Parakeet model is multilingual")
-            else:
-                run.notes.append(assumed_english_note(language_flag, whisper_failed=facts.get("routing") == ROUTING_LAST_RESORT,
-                                                      parakeet_model=facts.get("routing") == ROUTING_PARAKEET_MODEL))
-                warn(run.notes[-1], "asr_language_assumed")
+        if unknown:
+            run.facts["routing"] += ROUTING_MULTILINGUAL
         return run, os.path.basename(chosen)
     return None
 
@@ -482,7 +482,7 @@ def _transcribe_in(tmpdir: str, video: str, out_srt: str, language: Optional[str
         tried.append(_failed("openai-whisper", "found but failed: " + line))
     # 4. Parakeet after all, when the language was never known and every Whisper engine failed
     if route.last:
-        info("no Whisper engine transcribed it; trying Parakeet with English assumed")
+        info("no Whisper engine transcribed it; a multilingual Parakeet model may")
         done = parakeet(list(route.last), {"routing": ROUTING_LAST_RESORT})
         if done:
             return done
@@ -825,10 +825,12 @@ def detect_language(wav: str, shutil, subprocess) -> Optional[str]:
     return m.group(1) if m else None
 
 
-ROUTING_ASSUMED_ENGLISH = "auto: language not detectable here and no Whisper engine, assumed English"
+ROUTING_ASSUMED_ENGLISH = "auto: language not detectable here and no Whisper engine"
 ROUTING_UNDETECTED_WHISPER = "auto: language not detectable here, Whisper first (Parakeet is English-only)"
-ROUTING_LAST_RESORT = "auto: language not detectable here and no Whisper engine transcribed it, assumed English"
-ROUTING_PARAKEET_MODEL = "auto: --model names a Parakeet model and the language is not detectable here, assumed English"
+ROUTING_LAST_RESORT = "auto: language not detectable here and no Whisper engine transcribed it"
+ROUTING_PARAKEET_MODEL = "auto: --model names a Parakeet model and the language is not detectable here"
+# appended to those three when a Parakeet engine ran: only a multilingual model does, with the language unknown
+ROUTING_MULTILINGUAL = "; the Parakeet model is multilingual"
 # appended to the routing auto chose Parakeet for, when no Parakeet engine transcribed it and a
 # Whisper engine did
 ROUTING_PARAKEET_FAILED = ", no Parakeet engine transcribed it"
@@ -851,8 +853,8 @@ def parakeet_route(engine: str, language: Optional[str], wav: str, shutil, subpr
     When neither can say, the English-only model is not trusted with it: a Whisper engine that
     can run (`whisper_model`, default `model`) goes first and Parakeet only after every Whisper
     engine failed; with no Whisper engine (or a --model that names a Parakeet model, which no
-    Whisper engine can load), Parakeet runs on English assumed and the caller's result carries
-    assumed_english_note(). A named Parakeet engine always runs; with a non-English --language it
+    Whisper engine can load), only a multilingual Parakeet model runs (_parakeet_attempt()): an
+    English-only one is refused, naming the flag for the language. A named Parakeet engine always runs; with a non-English --language it
     needs a multilingual (v3) model, which _parakeet_model_for() checks.
     """
     if engine in PARAKEET_ENGINES:
@@ -1060,8 +1062,11 @@ def engine_wav(ffmpeg: str, video: str, audio_stream: int, wav: str) -> None:
     --dry-run gate, not recorded); it keeps the time limit and reports an unreadable input as
     kind ffmpeg instead of a CalledProcessError traceback."""
     from _common import run_analysis
-    run_analysis([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video,
-                  "-map", f"0:a:{audio_stream}", "-vn", "-af", "aresample=async=1:first_pts=0",
+    from _common.probe import probe as probe_meta, sound_clock
+    # -copyts and the shift: on an MPEG-TS/PS a sound-only decode would count from the sound's own
+    # first sample instead of the file's start (#787)
+    run_analysis([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-copyts", "-i", video,
+                  "-map", f"0:a:{audio_stream}", "-vn", "-af", sound_clock(probe_meta(video, required=False)),
                   "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
 
 
@@ -1088,7 +1093,7 @@ def transcribe_words_result(video: str, language: "Optional[str]" = None, model:
     when the engine ran but its build produced no word-level timings, so the caller can refuse
     naming that engine instead of pretending the audio had no words in it. No engine at all
     raises through die_no_engine(), the same refusal caption.py gives. `language_flag` is the
-    caller's flag for the language, named in assumed_english_note(). `prompt` is passed to a
+    caller's flag for the language, named in the refusal of an English-only model. `prompt` is passed to a
     Whisper engine as its initial prompt (whisper.cpp --prompt, faster-whisper initial_prompt,
     openai-whisper --initial_prompt): Whisper writes clean text and leaves out "uh"/"um" unless
     the context shows it that they are wanted, so silence.py --filler primes it with its own list.
@@ -1232,7 +1237,7 @@ def transcribe_words_result(video: str, language: "Optional[str]" = None, model:
 
         # 4. Parakeet after all, when the language was never known and no Whisper engine gave words
         if route.last:
-            info("no Whisper engine produced word timings; trying Parakeet with English assumed")
+            info("no Whisper engine produced word timings; a multilingual Parakeet model may")
             done = parakeet(list(route.last), {"routing": ROUTING_LAST_RESORT})
             if done:
                 return done

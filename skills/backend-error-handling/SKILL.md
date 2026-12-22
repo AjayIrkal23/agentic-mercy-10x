@@ -1,36 +1,6 @@
 ---
 name: backend-error-handling
-description: Backend error taxonomy, centralized handler behavior, safe logging, redaction, and client-safe error mapping.
-when_to_use: Use when defining error types, middleware error handlers, logging or redaction, or how errors map to HTTP responses.
-paths:
-- '**/errors/**'
-- '**/middleware/**'
-- '**/*error*.{go,ts,py}'
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 482
-  triggers:
-    keywords:
-    - error handler
-    - error handling
-    - central error handler
-    - error taxonomy
-    - error mapping
-    - apperror
-    - client-safe errors
-    - error logging
-    - redact errors
-    - status codes
-    paths: []
-    intents:
-    - backend
+description: "The owner's server error rules: typed domain errors, one central handler, mapping to status and client-safe message, redacted logs. Use when adding error types, an error handler or middleware, server logging, or when an endpoint returns the wrong error."
 ---
 # Backend Error Handling
 

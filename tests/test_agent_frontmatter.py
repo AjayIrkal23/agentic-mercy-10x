@@ -1,9 +1,4 @@
-"""Agent frontmatter and body contracts (ECC merge, package agents-skills, 2026-10-29).
-
-Every agent is capped (`maxTurns`), cheap to list (description <= 1,200 chars, one example),
-runs on the `tiers.max20` model column, and does not restate the boilerplate that the
-SubagentStart block already injects."""
-
+"""The agent files: what Claude Code reads from them is valid, small and points only at things that exist."""
 from __future__ import annotations
 
 import json
@@ -11,173 +6,147 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS = ROOT / "agents"
-POLICY = json.loads((ROOT / "hooks" / "model-policy.json").read_text(encoding="utf-8"))
-TURNS = POLICY["turn_caps"]["agents"]  # the one cap table (hooks/model-policy.json turn_caps)
-REPORT_AGENTS = {"santa-reviewer", "spec-architect", "planning-director", "audit-specialist",
-                 "debug-detective", "qa-verifier", "security-sentinel"}
-OMIT = {"memory-codex"}  # C-06: qa-verifier decides "done" and deadcode-reaper deletes: both load CLAUDE.md
-COMPACT: set = set()  # C-06: no agent compacts at 120k of a 1M window any more
-MEMORY_LOCAL = {"audit-specialist", "debug-detective", "santa-reviewer", "security-sentinel"}
-IMPLEMENTOR_CLASS = {"implementation-engineer", "backend-implementor-specialist",
-                     "frontend-implementor-specialist", "refactor-specialist", "integrator-specialist"}
-_FM = re.compile(r"---\n(.*?)\n---\n?(.*)", re.S)
+sys.path.insert(0, str(ROOT / "hooks"))
+from lib import model_mode  # noqa: E402
+
+AGENTS = {p.stem: p.read_text(encoding="utf-8") for p in sorted((ROOT / "agents").glob("*.md"))
+          if p.name not in ("CLAUDE.md", "AGENTS.md")}
+POLICY = json.loads((ROOT / "hooks/model-policy.json").read_text(encoding="utf-8"))
+MANIFEST = json.loads((ROOT / "installer/manifest.json").read_text(encoding="utf-8"))
+NAMES = {"backend-implementor-specialist", "frontend-implementor-specialist", "implementation-engineer",
+         "frontend-uiux-designer", "debug-detective", "planning-director", "researcher", "audit-specialist",
+         "santa-reviewer", "security-sentinel", "qa-verifier", "release-engineer", "media-producer"}
+# they judge and never repair; planning-director is not among them, because it corrects its own document round after round
+REPORTERS = {"researcher", "audit-specialist", "santa-reviewer", "security-sentinel", "qa-verifier"}
+# Claude Code 2.1.354 ignores an unknown field without a word
+FIELDS = {"name", "description", "tools", "disallowedTools", "model", "permissionMode", "autoCompactWindow", "skills",
+          "mcpServers", "hooks", "memory", "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt"}
+NATIVE = {"Bash", "Read", "Edit", "Write", "Skill", "ToolSearch", "SendMessage", "Monitor", "TaskStop", "LSP", "WebFetch",
+          "WebSearch"}
+# servers that are no part of the package: claude.ai connectors and per-project database servers
+OUTSIDE = {"claude_ai_Higgsfield", "supabase", "mongodb"}
+MAX_PRELOAD_BYTES = 20_000
 
 
-def _parse(text: str) -> tuple[dict, str, str]:
-    m = _FM.match(text)
-    if not m:
-        return {}, "", text
-    fm: dict = {}
-    for key, val in re.findall(r"^(\w+):\s*(.+?)\s*$", m.group(1), re.M):
-        fm.setdefault(key, val)  # first hit wins; example lines inside description come later
-    return fm, m.group(1), m.group(2)
+def fields(name: str) -> dict[str, str]:
+    head = AGENTS[name].split("\n---\n", 1)[0].removeprefix("---\n")
+    return dict(re.findall(r"^(\w+): (.+)$", head, re.M))
 
 
-def _agents() -> dict[str, tuple[dict, str]]:
-    out = {}
-    for p in sorted(AGENTS.glob("*.md")):
-        if p.stem in ("README", "CLAUDE", "AGENTS"):
+def body(name: str) -> str:
+    return AGENTS[name].split("\n---\n", 1)[1]
+
+
+def items(value: str) -> list[str]:
+    return [x.strip() for x in value.strip("[]").split(",") if x.strip()]
+
+
+def description(name: str) -> str:
+    raw = fields(name)["description"]
+    assert raw[0] == raw[-1] == "'" and "'" not in raw[1:-1].replace("''", ""), f"{name}: one single-quoted YAML line"
+    return raw[1:-1].replace("''", "'")
+
+
+def skill_file(skill: str) -> Path | None:
+    if ":" not in skill:
+        return ROOT / "skills" / skill / "SKILL.md"
+    shipped = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("installer/manifest.json", "settings.template.json"))
+    assert f'"{skill.split(":")[0]}@' in shipped, f"{skill}: the package does not install this plugin"
+    return None
+
+
+def test_the_thirteen_agents():
+    assert set(AGENTS) == NAMES
+    assert all(fields(n)["name"] == n for n in NAMES)
+
+
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_every_field_is_one_that_claude_code_reads(name):
+    head = AGENTS[name].split("\n---\n", 1)[0].removeprefix("---\n")
+    assert len(fields(name)) == len(head.splitlines())  # one line per field, nothing left over
+    assert set(fields(name)) <= FIELDS  # and no maxTurns: a cap ended one run in seven and looked like success
+    assert "mcpServers" not in fields(name) and "memory" not in fields(name)
+
+
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_model_and_effort_are_the_ones_of_the_policy(name):
+    role = POLICY["roles"][name]
+    assert (fields(name)["model"], fields(name)["effort"]) == tuple(model_mode.cell(POLICY, "ultra", role))
+
+
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_the_description_says_when_to_use_it(name):
+    text = description(name)
+    assert len(text) <= 350 and "se proactively" in text
+    assert "<example>" not in text and "/invoke" not in text
+
+
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_tools_are_named_in_a_form_that_resolves(name):
+    tools = items(fields(name).get("tools") or fields(name)["disallowedTools"])
+    servers = {s["name"] for s in MANIFEST["mcp_servers"]} | OUTSIDE
+    for tool in tools:
+        if tool in NATIVE | {"Agent", "Workflow", "NotebookEdit"}:
             continue
-        fm, raw, body = _parse(p.read_text(encoding="utf-8"))
-        if fm:
-            out[p.stem] = (fm, body, raw)
-    return out
+        # `mcp__server`, `mcp__server__*` or a full name; `mcp__serv*` and `mcp__server__get_*` match nothing (tried)
+        m = re.fullmatch(r"mcp__([\w-]+?)(?:__([\w-]+|\*))?", tool)
+        assert m and m.group(1) in servers, tool
+    assert len(tools) == len(set(tools))
 
 
-def _desc(fm_text: str) -> str:
-    """The unquoted `description:` value (one double-quoted line with \\n escapes)."""
-    m = re.search(r'^description:\s*(".*")\s*$', fm_text, re.M)
-    assert m, "description must be one double-quoted YAML line"
-    return json.loads(m.group(1))
+def test_only_the_main_session_starts_agents():
+    for name in NAMES:
+        f = fields(name)
+        assert "Agent" not in items(f.get("tools", "")) and ("tools" in f or "Agent" in items(f["disallowedTools"])), name
 
 
-AGENT_MAP = _agents()
-_EDIT_DISALLOWED = {n for n, (fm, _, _) in AGENT_MAP.items() if "Edit" in str(fm.get("disallowedTools", ""))}
+def test_agents_that_report_cannot_edit():
+    for name in REPORTERS:
+        assert "Edit" not in items(fields(name)["tools"]), name
+    assert {n for n in NAMES if fields(n).get("omitClaudeMd") == "true"} == REPORTERS  # what they need stands in the brief
 
 
-def test_every_agent_has_maxturns():
-    expected = TURNS
-    assert set(AGENT_MAP) == set(expected) and len(expected) == 17
-    for name, (fm, _, _) in AGENT_MAP.items():
-        assert int(fm["maxTurns"]) == expected[name], name
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_preloaded_skills_exist_and_really_load(name):
+    for skill in items(fields(name).get("skills", "")):
+        path = skill_file(skill)
+        if path is None:
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"^paths:", text.split("\n---", 1)[0], re.M), f"{skill}: a skill with `paths:` is not preloaded"
+        assert len(text.encode("utf-8")) <= MAX_PRELOAD_BYTES, skill
 
 
-def test_report_agents_carry_the_turn_budget_protocol():
-    for name in REPORT_AGENTS:
-        fm, body, _ = AGENT_MAP[name]
-        assert "## Turn budget" in body, name
-        assert f"{fm['maxTurns']} turns" in body, name  # the body states its own cap
-        assert "INCOMPLETE" in body and "StructuredOutput" in body, name
-        assert "notes file your prompt names" in body, name  # parallel runs never share one artifact
-    for name in set(AGENT_MAP) - REPORT_AGENTS:
-        assert "## Turn budget" not in AGENT_MAP[name][1], name  # executors keep their own contracts
+def test_the_structure_rules_reach_the_implementors():
+    backend, frontend = (set(items(fields(n)["skills"])) for n in
+                         ("backend-implementor-specialist", "frontend-implementor-specialist"))
+    assert {"backend-standards-always-follow", "service-layer-standards", "backend-api-standards", "backend-error-handling",
+            "api-contract-standards", "project-reference-linkage"} <= backend
+    assert {"frontend-standards-always-follow", "frontend-structure-standards", "frontend-response-handling",
+            "frontend-server-data-patterns", "project-reference-linkage"} <= frontend
 
 
-def test_omit_claude_md_exactly_three():
-    assert {n for n, (fm, _, _) in AGENT_MAP.items() if fm.get("omitClaudeMd") == "true"} == OMIT
-    for name in ("docs-sync-agent", "test-author"):
-        assert "omitClaudeMd" not in AGENT_MAP[name][0]
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_the_body_is_short_and_names_nothing_that_is_gone(name):
+    text = body(name)
+    assert 1000 <= len(text) <= 3700
+    gone = {p.stem for p in (ROOT / "docs/archive").glob("*/agents/*.md")} - NAMES
+    gone |= {p.name for p in (ROOT / "docs/archive").glob("*/skills/*") if not (ROOT / "skills" / p.name).is_dir()}
+    assert not gone & set(re.findall(r"`([\w-]+)`", text + description(name)))
+    for script in re.findall(r"~/\.claude/([\w./-]+\.py)", text):
+        assert (ROOT / script).is_file(), script
 
 
-def test_autocompact_only_on_haiku_log_readers():
-    for name, (fm, _, _) in AGENT_MAP.items():
-        if name in COMPACT:
-            assert fm.get("autoCompactWindow") == "120000", name
-        else:
-            assert "autoCompactWindow" not in fm, name
-
-
-def test_model_is_the_max20_column():
-    col = POLICY["tiers"]["max20"]["roles"]
-    for name, (fm, _, _) in AGENT_MAP.items():
-        assert fm["model"] == col[POLICY["roles"]["agents"].get(name, "default")], name
-
-
-def test_description_budget_and_one_example():
-    total = 0
-    for name, (_, _, raw) in AGENT_MAP.items():
-        desc = _desc(raw)
-        total += len(desc)
-        assert len(desc) <= 1200, (name, len(desc))
-        assert desc.count("<example>") == 1, name
-    assert total <= 17 * 1000, total
-
-
-def test_memory_local_agents_name_the_gitignore_line():
-    for name, (fm, body, _) in AGENT_MAP.items():
-        if name in MEMORY_LOCAL:
-            assert fm.get("memory") == "local", name
-            assert ".claude/agent-memory-local/" in body and "gitignore" in body, name
-            if name in _EDIT_DISALLOWED:  # santa-reviewer, audit-specialist, security-sentinel
-                assert "with Edit" not in body and "memory not gitignored" in body, name
-            else:  # debug-detective can Edit, so it adds the line itself
-                assert "add the line with Edit" in body, name
-        else:
-            assert "memory" not in fm, name
-
-
-def test_boilerplate_is_not_pasted_per_agent():
-    for name, (_, body, _) in AGENT_MAP.items():
-        assert "No commits** (CLAUDE.md §2)" not in body, name
-        assert "No file may exceed 250 lines" not in body, name
-        if name in IMPLEMENTOR_CLASS:
-            assert "SubagentStart block" in body, name
-
-
-def test_implementor_class_states_the_250_cap():
-    for name in IMPLEMENTOR_CLASS:
-        body = AGENT_MAP[name][1]
-        assert re.search(r"no file >\s?250 lines", body), name  # the cap is a hard rule in the body
-        assert "the 250-line file cap and MCP-first are not restated here" not in body, name
-
-
-def test_subagent_block_is_not_credited_with_the_cap():
-    hook = (ROOT / "hooks" / "subagent-context.py").read_text(encoding="utf-8")
-    if "250" in hook:  # the block may carry the cap later; then the claim is true
-        return
-    gen = (ROOT / "hooks" / "gen-agent-skill-blocks.py").read_text(encoding="utf-8")
-    readme = (AGENTS / "README.md").read_text(encoding="utf-8")
-    for text, where in ((gen, "gen-agent-skill-blocks.py"), (readme, "agents/README.md")):
-        assert not re.search(r"250-line cap[^.]*SubagentStart block", text), where
-        assert not re.search(r"\(write protocol, no commits, no servers, the 250-line cap", text), where
-
-
-def test_santa_reviewer_review_quality_rules():
-    body = AGENT_MAP["santa-reviewer"][1]
-    for needle in ("Pre-report gate", ">= 80", "CRITICAL", "false-positive", "Dedupe",
-                   "defaults to refuted", "never yields APPROVE", "| CRITICAL |", "| LOW |"):
-        assert needle in body, needle
-
-
-def test_implementation_engineer_build_resolver_discipline():
-    body = AGENT_MAP["implementation-engineer"][1]
-    for needle in ("three attempts", "never `rm -rf`", "never start", "never commit"):
-        assert needle in body, needle
-
-
-def test_team_lead_contract_and_cascade():
-    text = (AGENTS / "team-lead.md").read_text(encoding="utf-8")
-    for needle in ("Delegation completion contract", "cascade", "minimum viable parallelism"):
-        assert needle in text, needle
-    sys.path.insert(0, str(ROOT / "hooks"))
-    from lib.invoke_templates import RUN_JSON  # noqa: PLC0415
-    assert RUN_JSON in text
-
-
-def test_readme_counts_and_tables():
-    text = (AGENTS / "README.md").read_text(encoding="utf-8")
-    routing = text.split("## Routing table", 1)[1].split("\n## ", 1)[0]
-    rows = re.findall(r"^\| `([\w-]+)` \|", routing, re.M)
-    assert sorted(rows) == sorted(AGENT_MAP), rows  # exactly one row per agent
-    for needle in ("omitClaudeMd", "maxTurns", "autoCompactWindow", "## Plan tiers", "## ECC equivalents"):
-        assert needle in text, needle
-    tier_header = next((ln for ln in text.splitlines() if ln.startswith("|") and "max20" in ln and "pro" in ln), "")
-    assert "max5 / api" in tier_header, tier_header
-    ecc = text.split("## ECC equivalents", 1)[1]
-    for name in ("architect", "planner", "doc-updater", "e2e-runner", "refactor-cleaner",
-                 "security-reviewer", "tdd-guide", "code-reviewer", "build-error-resolver"):
-        assert re.search(rf"^\| `?{re.escape(name)}`?[ (|]", ecc, re.M), name
-    assert "17 specialists + `team-lead`" not in text
-    assert "`memory: user`" not in text
+def test_every_act_leads_to_an_agent_that_exists():
+    table = re.findall(r"^\| (`.+?) \| (.+) \|$", (ROOT / "skills/invoke/SKILL.md").read_text(encoding="utf-8"), re.M)
+    acts = {act for names, _ in table for act in re.findall(r"`(\w+)`", names)}
+    typed = {p.parent.name.removeprefix("invoke-"): p.read_text(encoding="utf-8") for p in ROOT.glob("skills/invoke-*/SKILL.md")}
+    assert set(typed) - {"session"} <= acts
+    # visible to the model they would cost a listing line each; `invoke` stands for all of them
+    assert all("disable-model-invocation: true" in text for text in typed.values())
+    exists = NAMES | {p.name for p in (ROOT / "skills").iterdir()} | {p.stem for p in (ROOT / "workflows").glob("*.js")}
+    for text in [who for _, who in table] + list(typed.values()):
+        assert set(re.findall(r"`([\w-]+)`", text)) <= exists

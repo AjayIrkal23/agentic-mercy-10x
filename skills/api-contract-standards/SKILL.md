@@ -1,42 +1,6 @@
 ---
 name: api-contract-standards
-description: Backend response envelopes, list metadata, error shapes, versioning, and the separation between table, card, and summary contracts.
-when_to_use: 'Use when defining or reviewing an API contract: envelope, pagination metadata, error shape, OpenAPI/GraphQL/gRPC schema, DTO or shared types.'
-paths:
-- '**/schemas/**'
-- '**/dto/**'
-- '**/*.proto'
-- '**/openapi*.{yaml,yml,json}'
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - general
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 642
-  triggers:
-    keywords:
-    - api contract
-    - response envelope
-    - response shape
-    - error envelope
-    - error shape
-    - pagination metadata
-    - breaking change
-    - backward compatible
-    - api versioning
-    - openapi
-    - graphql schema
-    - grpc
-    - dto
-    paths:
-    - src/schemas/
-    - src/types/
-    intents:
-    - general
+description: "The owner's API contract: success and error envelope, list metadata, separate table, card and summary contracts, versioning. Use when defining or changing what an endpoint returns, a DTO, shared types or an OpenAPI schema, or when client and server disagree on a shape."
 ---
 ## Use When
 

@@ -1,163 +1,145 @@
 {
-  "agentPushNotifEnabled": true,
-  "autoCompactWindow": 900000,
-  "cleanupPeriodDays": 30,
-  "contextWindow": 1000000,
-  "effortLevel": "xhigh",
-  "enabledPlugins": {
-    "andrej-karpathy-skills@karpathy-skills": true,
-    "claude-session-driver@superpowers-marketplace": false,
-    "egm@egm": true,
-    "elements-of-style@superpowers-marketplace": true,
-    "firecrawl@claude-plugins-official": true,
-    "frontend-design@claude-plugins-official": true,
-    "gopls-lsp@claude-plugins-official": true,
-    "nateherk-design@nateherk": true,
-    "ponytail@ponytail": true,
-    "pyright-lsp@claude-plugins-official": true,
-    "superpowers-lab@superpowers-marketplace": true,
-    "superpowers@claude-plugins-official": true,
-    "tokeneconomizer@tokeneconomizer": true,
-    "typescript-lsp@claude-plugins-official": true
+  "minimumVersion": "2.1.348",
+  "modelSettings": {
+    "claude-opus-5-6": {"effortLevel": "medium"},
+    "claude-sonnet-5-6": {"effortLevel": "medium"},
+    "claude-haiku-5-5": {"effortLevel": "medium"},
+    "claude-fable-5-2": {"effortLevel": "medium"}
   },
-  "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-    "CLAUDE_CODE_PLUGIN_DIRS": "{{MOD_DIRS}}",
-    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
-    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2",
-    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "5",
-    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "4",
-    "CLAUDE_CODE_TOOL_MEMORY_LIMIT": "6G",
-    "CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE": "all-new",
-    "CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH": "4000",
-    "PLAYWRIGHT_MCP_OUTPUT_DIR": "{{CLAUDE_TMP}}",
-    "MCP_TIMEOUT": "30000",
-    "RETICLE_TELEMETRY": "0",
-    "VALIDATION_CLIENT": "sdk",
-    "TDD_GUARD_MODEL_VERSION": "claude-sonnet-5-5",
-    "EIO_BACKEND": "posix",
-    "PONYTAIL_SUBAGENT_MATCHER": "^(implementation-engineer|backend-implementor-specialist|frontend-implementor-specialist|frontend-uiux-designer|integrator-specialist|refactor-specialist|test-author|deadcode-reaper|docs-sync-agent)$"
-  },
-  "extraKnownMarketplaces": {
-    "egm": {
-      "autoUpdate": false,
-      "source": {
-        "repo": "google/elephant-goldfish-model",
-        "source": "github"
-      }
-    },
-    "karpathy-skills": {
-      "autoUpdate": false,
-      "source": {
-        "repo": "forrestchang/andrej-karpathy-skills",
-        "source": "github"
-      }
-    },
-    "nateherk": {
-      "autoUpdate": false,
-      "source": {
-        "repo": "nateherkai/scroll-craft",
-        "source": "github"
-      }
-    },
-    "ponytail": {
-      "autoUpdate": false,
-      "source": {
-        "repo": "DietrichGebert/ponytail",
-        "source": "github"
-      }
-    },
-    "superpowers-marketplace": {
-      "autoUpdate": true,
-      "source": {
-        "repo": "obra/superpowers-marketplace",
-        "source": "github"
-      }
-    }
-  },
-  "maxEffortLevel": "xhigh",
-  "hooks": {
-    "PreToolUse": [
-      {"matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob|Agent|Task|Workflow|mcp__lean.ctx__(ctx_read|ctx_search|ctx_patch|ctx_shell|shell|ctx_call)|mcp__claude_ai_.*|mcp__plugin_.*|mcp__github__.*|mcp__playwright__browser_navigate",
-       "hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py pre-tool-use", "timeout": 30, "statusMessage": "dispatch: gates"}]}
-    ],
-    "PostToolUse": [
-      {"matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Agent|Task|Skill|mcp__jcodemunch__.*|mcp__semgrep__.*|mcp__lean.ctx__(ctx_patch|ctx_shell|shell|ctx_call)",
-       "hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py post-tool-use", "timeout": 25}]}
-    ],
-    "PostToolUseFailure": [
-      {"matcher": "Edit|Write|Bash|PowerShell|mcp__.*",
-       "hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py post-tool-use-failure", "timeout": 5}]}
-    ],
-    "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py user-prompt-submit", "timeout": 15}]}
-    ],
-    "SessionStart": [
-      {"matcher": ".*",
-       "hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py session-start", "timeout": 45, "statusMessage": "session bootstrap"}]}
-    ],
-    "SubagentStart": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py subagent-start", "timeout": 5}]}
-    ],
-    "SubagentStop": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py subagent-stop", "timeout": 10}]}
-    ],
-    "TeammateIdle": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py teammate-idle", "timeout": 10}]}
-    ],
-    "Stop": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py stop", "timeout": 40, "statusMessage": "completion gates"}]}
-    ],
-    "StopFailure": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py stop-failure", "timeout": 5}]}
-    ],
-    "InstructionsLoaded": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py instructions-loaded", "timeout": 3}]}
-    ],
-    "PreCompact": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py pre-compact", "timeout": 10}]}
-    ],
-    "ConfigChange": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py config-change", "timeout": 5}]}
-    ],
-    "SessionEnd": [
-      {"hooks": [{"type": "command", "command": "{{PYTHON}} {{CLAUDE_DIR}}/hooks/dispatch.py session-end", "timeout": 10}]}
-    ]
-  },
+  "switchModelsOnFlag": true,
   "outputStyle": "caveman",
-  "skillOverrides": {
-    "invoke-audit": "name-only",
-    "invoke-clean": "name-only",
-    "invoke-debug": "name-only",
-    "invoke-design": "name-only",
-    "invoke-docs": "name-only",
-    "invoke-impl": "name-only",
-    "invoke-plan": "name-only",
-    "invoke-refactor": "name-only",
-    "invoke-review": "name-only",
-    "invoke-security": "name-only",
-    "invoke-session": "name-only",
-    "invoke-spec": "name-only",
-    "invoke-status": "name-only",
-    "invoke-test": "name-only",
-    "invoke-update": "name-only",
-    "invoke-verify": "name-only",
-    "mmx-cli": "name-only",
-    "workflow-audit": "name-only"
-  },
+  "skillListingBudgetFraction": 0.03,
+  "remoteControlAtStartup": false,
   "permissions": {
+    "defaultMode": "auto",
     "allow": [
       "Read(~/.claude/plugins/cache/egm/egm/*/agents/**)",
       "Read(~/.claude/plugins/cache/egm/egm/*/docs/**)",
       "Read(~/.claude/plugins/cache/egm/egm/*/resources/**)",
       "Read(~/.claude/plugins/cache/egm/egm/*/skills/**)"
-    ],
-    "defaultMode": "bypassPermissions",
-    "deny": []
+    ]
   },
-  "remoteControlAtStartup": true,
-  "skillListingBudgetFraction": 0.3,
-  "skipDangerousModePermissionPrompt": true,
-  "statusLine": {"type": "command", "command": "{{PYTHON_EXE}} {{CLAUDE_DIR}}/scripts/statusline.py", "padding": 0, "refreshInterval": 10},
-  "theme": "dark"
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+    "CLAUDE_CODE_PLUGIN_DIRS": "{{MOD_DIRS}}",
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2",
+    "CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE": "all-new",
+    "PLAYWRIGHT_MCP_OUTPUT_DIR": "{{CLAUDE_TMP}}",
+    "EIO_BACKEND": "posix",
+    "GH_TELEMETRY": "0",
+    "GRAPHIFY_NO_AUTO_REFRESH": "1",
+    "HYPERFRAMES_NO_TELEMETRY": "1",
+    "HYPERFRAMES_NO_UPDATE_CHECK": "1",
+    "PONYTAIL_MAP": "0",
+    "PONYTAIL_SUBAGENT_MATCHER": "^(implementation-engineer|backend-implementor-specialist|frontend-implementor-specialist)$"
+  },
+  "skillOverrides": {
+    "agentation-react": "name-only",
+    "brand": "name-only",
+    "caveman": "name-only",
+    "create-design-md": "name-only",
+    "debug-broken-ui": "name-only",
+    "debug-investigation": "name-only",
+    "deployment-watch": "name-only",
+    "design-system-compliance": "name-only",
+    "false-green-tests": "name-only",
+    "ghost-editor": "name-only",
+    "hallmark": "name-only",
+    "higgsfield-faceless-video": "name-only",
+    "higgsfield-marketplace-cards": "name-only",
+    "higgsfield-soul-id": "name-only",
+    "higgsfield-youtube-thumbnail": "name-only",
+    "hookify-rules": "name-only",
+    "img2threejs": "name-only",
+    "impeccable": "name-only",
+    "mmx-cli": "name-only",
+    "owasp-security": "name-only",
+    "santa-review": "name-only",
+    "shipping-and-launch": "name-only",
+    "tech-debt-audit": "name-only",
+    "test-error-states": "name-only",
+    "ui-ux-pro-max": "name-only",
+    "verify-ui-change": "name-only",
+    "claude-approvals": "name-only",
+    "eval-builder": "name-only",
+    "fewer-permission-prompts": "name-only",
+    "keybindings-help": "name-only",
+    "run": "user-invocable-only"
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "\"{{PYTHON}}\" \"{{CLAUDE_DIR}}/scripts/statusline.py\"",
+    "padding": 0,
+    "refreshInterval": 10
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|mcp__(?!(?:jcodemunch|jdocmunch|graphify|memory|context7|semgrep|sequential-thinking|lightpanda|playwright|reticle|drawio|mercy)__).*",
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "pre-tool-use"], "timeout": 20, "onFailure": "block"}]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Grep|Agent|Task|Workflow",
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "pre-tool-use"], "timeout": 20}]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "post-tool-use"], "timeout": 20}]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "if": "Bash(git *)", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "post-tool-use"], "timeout": 20}]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [{"type": "command", "if": "PowerShell(git *)", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "post-tool-use"], "timeout": 20}]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Edit|Write|Bash|PowerShell|mcp__.*",
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "post-tool-use-failure"], "timeout": 5}]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "user-prompt-submit"], "timeout": 15}]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "session-start"], "timeout": 30, "statusMessage": "session start"}]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "subagent-start"], "timeout": 5}]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "subagent-stop"], "timeout": 60}]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "stop"], "timeout": 15},
+          {"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "stop-checks"], "timeout": 600, "asyncRewake": true}
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "stop-failure"], "timeout": 5}]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "session-end"], "timeout": 10}]
+      }
+    ]
+  }
 }

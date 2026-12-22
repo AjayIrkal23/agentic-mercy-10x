@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workbench Installer · agentic-mercy</title>
+<title>Installer · agentic-mercy</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2334e0c4'/><path d='M16 7l9 9-9 9-9-9z' fill='%2308131a'/></svg>">
 <style>
   :root{
@@ -34,7 +34,7 @@
   code,.mono{font-family:var(--mono)}
   .reveal{opacity:0; transform:translateY(10px); animation:rise .55s cubic-bezier(.2,.7,.2,1) forwards}
   @keyframes rise{to{opacity:1; transform:none}}
-  @media (prefers-reduced-motion:reduce){.reveal{animation:none;opacity:1;transform:none}}
+  
 
   /* header */
   header{display:flex; align-items:center; gap:16px; margin-bottom:8px}
@@ -61,40 +61,11 @@
     margin:0 0 4px;font-family:var(--mono)}
   .card .hint{color:var(--muted);font-size:13px;margin:0 0 16px}
 
-  /* target selector */
-  .picker{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
-  .picker input,.picker select{flex:1 1 340px;min-width:0;font-family:var(--mono);font-size:13px;
-    background:var(--bg2);border:1px solid var(--hair);color:var(--ink);border-radius:10px;padding:11px 13px}
-  .picker input:focus,.picker select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px #34e0c422}
-  button{font-family:var(--sans);font-size:13.5px;font-weight:600;border-radius:10px;cursor:pointer;
-    border:1px solid var(--hair);background:var(--panel);color:var(--ink);padding:11px 16px;transition:.15s}
-  button:hover{border-color:var(--accent);color:#fff}
-  button.primary{background:linear-gradient(140deg,var(--accent),var(--accent2));color:#06121a;border:0;font-weight:700}
-  button.primary:hover{filter:brightness(1.08)}
-  button:disabled{opacity:.5;cursor:not-allowed}
   .autobadge{font-family:var(--mono);font-size:11px;color:var(--accent);background:var(--accent-dim);
     border:1px solid #2a5a52;border-radius:999px;padding:3px 9px;margin-left:8px}
 
-  /* status sections grid */
-  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
-  @media(max-width:720px){.grid{grid-template-columns:1fr}}
-  .sec{background:var(--panel);border:1px solid var(--hair);border-radius:14px;padding:16px 16px 8px;position:relative;overflow:hidden}
-  .sec::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--faint)}
-  .sec.allok::before{background:var(--ok)} .sec.hasmiss::before{background:var(--fail)} .sec.haswarn::before{background:var(--warn)}
-  .sec h3{margin:0 0 2px;font-size:14px;font-weight:640}
-  .sec .st{color:var(--faint);font-size:11px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px}
-  .rowi{display:grid;grid-template-columns:16px 1fr auto;gap:9px;align-items:baseline;padding:5px 0;border-top:1px dashed var(--hair)}
-  .rowi:first-of-type{border-top:0}
   .mk{font-size:12px;line-height:1.2;transform:translateY(1px)}
-  .mk.ok{color:var(--ok)} .mk.miss{color:var(--fail)} .mk.warn{color:var(--warn)} .mk.conn{color:var(--conn)}
-  .rn{font-weight:600;font-size:13px} .rd{color:var(--muted);font-size:11.5px;font-family:var(--mono);word-break:break-word}
-  .pill{font-family:var(--mono);font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;align-self:center}
-  .pill.ok{color:var(--ok);background:#0f2a1c;border:1px solid #1f5a3a}
-  .pill.miss{color:var(--fail);background:#2c1417;border:1px solid #5e2b30}
-  .pill.warn{color:var(--warn);background:#2a2211;border:1px solid #5b4a22}
-  .pill.conn{color:var(--conn);background:#20173a;border:1px solid #43356e}
-  .fix{grid-column:2/-1;font-family:var(--mono);font-size:11px;color:var(--accent2);background:var(--bg2);
-    border:1px solid var(--hair);border-radius:7px;padding:6px 9px;margin:4px 0 2px;overflow-x:auto;white-space:pre}
+  .mk.ok{color:var(--ok)} .mk.miss{color:var(--fail)} .mk.warn{color:var(--warn)}
 
   /* action + progress */
   .action{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
@@ -111,7 +82,8 @@
     padding:7px 14px;border-top:1px solid #121a26;font-family:var(--mono);font-size:12px;animation:rise .3s}
   .logrow:first-child{border-top:0}
   .lk{color:var(--faint);text-transform:uppercase;font-size:10px;letter-spacing:.08em}
-  .ln{color:var(--ink)} .ld{color:var(--muted);font-size:11px;text-align:right;white-space:nowrap}
+  .ln{color:var(--ink)} .ld{color:var(--muted);font-size:11px;text-align:right;overflow-wrap:anywhere}
+  #health .lk{display:none} #health .logrow{grid-template-columns:18px 130px 1fr} #health .ld{text-align:left}
   .spin{width:11px;height:11px;border-radius:50%;border:2px solid #ffffff22;border-top-color:var(--run);
     display:inline-block;animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(1turn)}}
@@ -123,10 +95,12 @@
   #done.fail{border-color:#5e2b30;background:linear-gradient(180deg,#2c1417,#160c0e)}
   #done h2{color:var(--ok);font-size:20px;margin:0 0 6px;letter-spacing:.02em}
   #done.fail h2{color:var(--fail)}
+  #todo{color:var(--muted);text-align:left;font-size:13px;margin:12px 0 0;padding-left:18px}
   #done p{color:var(--muted);margin:0;font-size:13.5px}
 
   footer{color:var(--faint);font-family:var(--mono);font-size:11px;margin-top:26px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
   .muted{color:var(--muted)}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -135,113 +109,66 @@
   <header class="reveal">
     <div class="logo"></div>
     <div>
-      <h1>Workbench Installer</h1>
-      <div class="sub"><span class="livedot"></span>agentic-mercy · the ~/.claude workflow · Ubuntu &amp; Windows · no root needed</div>
+      <h1>Installer</h1>
+      <div class="sub"><span class="livedot"></span>agentic-mercy for Claude Code on Linux, macOS and Windows</div>
     </div>
   </header>
 
-  <div class="env" id="env"></div>
-
-  <!-- automatic install -->
   <div class="card reveal" style="animation-delay:.05s">
-    <h2>Installing automatically <span class="autobadge">no action needed</span></h2>
-    <p class="hint">Target <code id="tgt">~/.claude</code> — auto-detected &amp; relocated. This installs deps → MCP servers → plugins → post-steps, then <b>repairs and re-checks in a loop until every check is green</b>. You don't click anything.</p>
+    <h2>Installing by itself <span class="autobadge">nothing to click</span></h2>
+    <p class="hint">Into <code id="tgt">~/.claude</code>. Programs, servers and plugins first, then every part is checked; what is broken is repaired once more.</p>
     <div class="action">
       <div class="bar run" id="bar"><i></i></div>
-      <div class="pmsg" id="pmsg">starting…</div>
+      <div class="pmsg" id="pmsg" role="status">starting</div>
     </div>
     <div id="log"></div>
-    <div id="done"><h2>◈ WORKFLOW ACTIVE</h2><p id="donemsg"></p></div>
+    <div id="done"><h2></h2><p id="donemsg"></p><ul id="todo"></ul></div>
   </div>
 
-  <!-- live preflight -->
-  <div class="card reveal" style="animation-delay:.1s">
-    <h2>Live status</h2>
-    <p class="hint">Every part of your workflow, refreshed automatically. <span class="muted" id="recheckhint"></span></p>
-    <div class="grid" id="sections"></div>
+  <div class="card reveal" id="healthcard" style="animation-delay:.1s" hidden>
+    <h2>Health</h2>
+    <p class="hint">The same rows as <code>python3 check.py</code>.</p>
+    <div id="health"></div>
   </div>
-
-  <footer>
-    <span>agentic-mercy · visual installer</span>
-    <span id="foot">stdlib · localhost · offline</span>
-  </footer>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
-const api = (u, o) => fetch(u, o).then(r => r.json());
-const PILL = {ok:"OK", miss:"MISSING", warn:"WARN", conn:"UI"};
-const MK   = {ok:"●", miss:"✕", warn:"▲", conn:"◇"};
+const MARK = {ok:["ok","\u2713"], warn:["warn","\u25B2"], fail:["miss","\u2715"]};
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-function chip(name, on){ return `<div class="chip"><span class="d ${on?'on':'off'}"></span>${name}</div>`; }
-function esc(t){ return String(t).replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
-
-async function loadStatus(){
-  let s;
-  try { s = await api("/api/status"); } catch(e){ $("#recheckhint").textContent="server not reachable"; return; }
-  if (s.error){ $("#recheckhint").textContent = s.error; return; }
-  const e = s.env;
-  $("#env").innerHTML =
-    chip("os "+e.os,true)+chip("python "+(e.python||""),true)+chip("node",e.node&&e.node!=="node"?true:!!e.node)
-    +chip("git",e.git)+chip("claude",e.claude)+chip("uv",e.uv)+chip("npm",e.npm);
-  if (s.target) $("#tgt").textContent = s.target;
-  $("#sections").innerHTML = (s.sections||[]).map(renderSection).join("");
-  $("#recheckhint").textContent = s.hard===0 ? "all required checks green ✓" : (s.hard+" required gap(s) — auto-repairing…");
-  return s;
+function row(s){
+  const [cls, sign] = MARK[s.status];
+  return `<div class="logrow"><span class="mk ${cls}">${sign}</span><span class="lk">${esc(s.kind)}</span>`
+    + `<span class="ln">${esc(s.name)}</span><span class="ld">${esc(s.detail)}</span></div>`;
 }
+const working = '<div class="logrow"><span class="spin"></span><span class="lk"></span><span class="ln muted">working</span><span class="ld"></span></div>';
 
-function renderSection(sec){
-  const marks = sec.rows.map(r=>r.mark);
-  const cls = marks.includes("miss") ? "hasmiss" : (marks.includes("warn") ? "haswarn" : "allok");
-  const rows = sec.rows.map(r=>{
-    const fix = (r.fix && (r.mark==="miss"||r.mark==="warn")) ? `<div class="fix">${esc(r.fix)}</div>` : "";
-    return `<div class="rowi"><span class="mk ${r.mark}">${MK[r.mark]}</span>
-      <span><span class="rn">${esc(r.name)}</span> ${r.detail?`<span class="rd">${esc(r.detail)}</span>`:""}</span>
-      <span class="pill ${r.mark}">${PILL[r.mark]}</span>${fix}</div>`;
-  }).join("");
-  return `<div class="sec ${cls}"><h3>${esc(sec.title)}</h3><div class="st">${esc(sec.subtitle||"")}</div>${rows}</div>`;
-}
-
-// --- fully automatic: the server auto-starts the loop on boot; we just watch. ---
-let polling = null, statusTimer = null;
-function logrow(s){
-  if (s.kind==="round")  return `<div class="logrow"><span class="mk warn">↻</span><span class="lk">round</span><span class="ln">${esc(s.name)}</span><span class="ld">${esc(s.detail)}</span></div>`;
-  const mk = s.status==="ok"?`<span class="mk ok">✓</span>`:s.status==="warn"?`<span class="mk warn">▲</span>`:`<span class="mk miss">✕</span>`;
-  return `<div class="logrow">${mk}<span class="lk">${esc(s.kind)}</span><span class="ln">${esc(s.name)}</span><span class="ld">${esc(s.detail).slice(0,52)}</span></div>`;
-}
-function spinRow(){ return `<div class="logrow"><span class="spin"></span><span class="lk">…</span><span class="ln muted">working…</span><span class="ld"></span></div>`; }
-
-async function pollProgress(){
-  let j; try{ j = await api("/api/progress"); }catch(e){ return; }
-  const steps = j.steps||[];
-  $("#log").innerHTML = steps.map(logrow).join("") + (j.running?spinRow():"");
+function show(j){
+  const steps = j.steps.filter(s => s.kind !== "doctor");
+  const health = new Map(j.steps.filter(s => s.kind === "doctor").map(s => [s.name, s]));
+  $("#tgt").textContent = j.target;
+  $("#log").innerHTML = steps.map(row).join("") + (j.done ? "" : working);
   $("#log").scrollTop = $("#log").scrollHeight;
-  const done = steps.filter(s=>s.status!=="run").length;
-  $("#bar").querySelector("i").style.width = (j.done?100:Math.min(95, 8+done*3))+"%";
-  const rnd = j.rounds ? ("round "+j.rounds+" · ") : "";
-  $("#pmsg").textContent = j.running ? (rnd+steps.length+" steps · repairing to 100%…") : (j.done?"done":"starting…");
-  if (j.done){
-    clearInterval(polling); polling=null;
-    $("#bar").classList.remove("run");
-    const s = await loadStatus();
-    const bad = (j.success===false) || (s && s.hard>0);
-    const dn = $("#done");
-    dn.className = "show" + (bad?" fail":"");
-    dn.querySelector("h2").textContent = bad ? "◈ FINISHED WITH GAPS" : "◈ WORKFLOW ACTIVE — 100%";
-    $("#donemsg").textContent = bad
-      ? "A few items need a prerequisite that couldn't be auto-installed (e.g. the claude CLI / network for MCP registration). Everything else is wired — install the prereq and it self-completes on next launch."
-      : ("Everything installed, repaired and verified in "+(j.rounds||1)+" round(s). Start a new Claude Code session in any repo — you're ready.");
-  }
+  $("#healthcard").hidden = !health.size;
+  $("#health").innerHTML = [...health.values()].map(row).join("");
+  $("#bar i").style.width = (j.done ? 100 : Math.min(95, 5 + steps.length * 1.5)) + "%";
+  $("#pmsg").textContent = j.done ? "done" : steps.length + " steps";
+  if (!j.done) return;
+  $("#bar").classList.remove("run");
+  $("#done").className = "show" + (j.success ? "" : " fail");
+  $("#done h2").textContent = j.success ? "Ready" : "Not everything works yet";
+  $("#donemsg").textContent = j.success ? "Open a new terminal and start claude in any project."
+    : "The red rows below say what is missing. Running the installer again repairs what it can.";
+  $("#todo").innerHTML = j.todo.map(t => `<li>${esc(t)}</li>`).join("");
 }
-
-// The server already launched the loop at boot. Belt-and-suspenders: ask it to
-// start (idempotent — the loop self-guards), then poll. No button, no click.
-(async function auto(){
-  await loadStatus();
-  try { await api("/api/install", {method:"POST"}); } catch(e){}
-  polling = setInterval(pollProgress, 600);
-  statusTimer = setInterval(loadStatus, 4000);
-})();
+const timer = setInterval(async () => {
+  try {
+    const j = await (await fetch("/api/progress")).json();
+    show(j);
+    if (j.done) clearInterval(timer);
+  } catch (e) { $("#pmsg").textContent = "the installer has ended; its lines are in the terminal"; clearInterval(timer); }
+}, 600);
 </script>
 </body>
 </html>

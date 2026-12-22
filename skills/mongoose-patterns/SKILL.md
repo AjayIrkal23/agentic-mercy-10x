@@ -1,105 +1,58 @@
 ---
 name: mongoose-patterns
-description: 'Mongoose and MongoDB patterns for Node services: lean reads with projections, index-backed filters and sorts, ObjectId casting in aggregation pipelines, timestamps, soft-delete filters and safe one-off backfills.'
-when_to_use: Use when writing or reviewing Mongoose models, queries, aggregations, indexes or data backfills, or when a Mongo query is slow.
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  triggers:
-    keywords:
-    - mongoose
-    - mongodb
-    - mongo query
-    - mongoose schema
-    - mongoose model
-    - mongoose lean
-    - use lean
-    - projection
-    - aggregate pipeline
-    - aggregation pipeline
-    - objectid
-    - compound index
-    - slow mongo query
-    - soft delete
-    - backfill
-    - explain plan
-    intents: []
+description: "Mongoose and MongoDB patterns from the owner's apps: lean reads, tenant scope, indexes, casting in aggregations, soft delete, safe backfills, what changed in Mongoose 9. Use when writing a model, query, aggregation, index or data repair, or when a Mongo query is slow."
 ---
 # Mongoose patterns
 
-The project contract wins: read the repo's `CLAUDE.md` / `CODEX.md` / `server_docs/`
-first (site-sync-vista: tenant scope from `req.user`, `.lean()` + projection, index-backed
-filters, `{ timestamps: true }`, `AppError` for failures). These are the defaults when the
-repo is silent.
+The repository's `CLAUDE.md`, `CODEX.md` and `server_docs/` win. These are the defaults where it is silent.
+
+## Traps
+
+- **Aggregation pipelines are not cast.** Mongoose casts query filters only. A string id in `$match` matches nothing and raises no
+  error: `{ $match: { companyId: new Types.ObjectId(companyId), createdAt: { $gte: new Date(from) } } }`.
+- **Validate an id before casting** (`Types.ObjectId.isValid(id)`) and throw the repository's 400 error, or a cast error escapes as 500.
+- **Soft delete is a filter on every read and every count** (`deletedAt` or `isDeleted`). Prefer one shared filter helper or a query
+  middleware over remembering it, and add the field to the compound indexes.
+- **Tenant scope comes from the signed-in user**, never from a client-sent `companyId`, and is in the filter of every read and
+  every write.
+- **Which major?** Look in `package.json`; his apps run 8 and 9.
+  - `{ returnDocument: "after" }` works in both. `{ new: true }` is the old form and logs a warning in 9.
+  - In 9: pre hooks get no `next()` (return a promise), update pipelines throw unless enabled, `FilterQuery` is `QueryFilter`.
 
 ## Reads
 
-- Read paths use `.lean()` and an explicit projection: `Model.find(filter, "name status
-  updatedAt").lean()`. Hydrated documents are for code that calls `save()` or document
-  methods.
-- Every query is tenant-scoped from the authenticated user, never from a client-sent
-  `companyId`: `{ companyId: req.user.companyId, ... }` (site-sync-vista derives it with
-  `resolveHomeCompanyId`).
-- Lists paginate server-side: `sort` on a whitelisted key, then `skip`/`limit` (or a
-  range cursor on `_id`/`createdAt` for deep pages), and `countDocuments` with the same
-  filter. Never fetch everything and slice in JS.
-- `populate` costs one extra query per path; for lists, prefer a projection on the
-  populate (`populate({ path: "owner", select: "name" })`) or a `$lookup` in one
-  aggregation.
+- `.lean()` and an explicit projection: `Model.find(filter, "name status updatedAt").lean()`. Hydrated documents are for code that
+  calls `save()` or document methods.
+- Lists paginate on the server: `sort` on a whitelisted key, `skip` / `limit` (a range cursor on `_id` or `createdAt` for deep pages),
+  and `countDocuments` with the same filter.
+- `populate` costs one extra query per path; in lists give it a `select`, or use one `$lookup`.
 
 ## Indexes
 
-- Every field in a list filter, sort or `$match` is backed by an index. Compound order:
-  equality fields first, then sort fields, then range fields (ESR).
-- Declare indexes on the schema (`schema.index({ companyId: 1, status: 1, updatedAt: -1 })`)
-  and let the repo's index-management step build them; do not call `createIndex` from
-  request code.
-- Check a suspect query with `explain("executionStats")`: `IXSCAN` and
-  `totalDocsExamined` close to `nReturned` is healthy; `COLLSCAN` on a large collection
+- Every field in a list filter, sort or `$match` is backed by an index. Compound order: equality, then sort, then range. A very
+  selective range may go before the sort.
+- Declare indexes on the schema (`schema.index({ companyId: 1, status: 1, updatedAt: -1 })`) and let the repository's index step
+  build them; request code never calls `createIndex`.
+- `explain("executionStats")`: `IXSCAN` with `totalDocsExamined` close to `nReturned` is healthy, `COLLSCAN` on a large collection
   needs an index.
+- In a pipeline: `$match` and `$sort` first, where an index can serve them; `$limit` before `$lookup` when the result is paged; the
+  foreign field of a `$lookup` has an index. A `$project` at the start only repeats what the database does by itself; put it last.
+- `$facet` for "page plus total" reads the whole match set and is limited to one 16 MB document: two queries are usually faster.
 
-## Aggregation
+MongoDB's own guides are in `references/mongodb/`; read the one that fits when a query is slow:
+`core-indexing-principles.md` (compound and covered indexes, collation), `aggregation-optimization.md` (`$lookup`, `$group`, memory),
+`antipattern-examples.md` (`$regex`, `$exists`, `$where`, sorting in memory), `update-query-examples.md`. Their examples are for the
+shell; Mongoose casting and tenant scope still apply.
 
-- Mongoose casts query filters but **not** aggregation pipelines. Cast ids and dates
-  yourself: `{ $match: { companyId: new Types.ObjectId(companyId), createdAt: { $gte:
-  new Date(from) } } }`. A string id in `$match` silently matches nothing.
-- Put `$match` (index-backed) first, `$project` early to drop wide fields, `$limit`
-  before `$lookup` when the result is paged.
-- Validate an id before casting (`Types.ObjectId.isValid(id)`) and throw the repo's 400
-  error instead of letting a cast error escape as 500.
+## Schemas and writes
 
-## Schemas
-
-- `{ timestamps: true }` on every schema (site-sync-vista non-negotiable 8).
-- Soft delete = a field (`deletedAt` or `isDeleted`) plus a filter on **every** read and
-  count. Prefer one shared filter helper or a query middleware over remembering it per
-  call; add the field to the relevant compound indexes.
-- Enumerations: `enum` on the schema path and the same values in the route schema.
-- Keep models thin: statics or services own logic, not pre-save hooks with side effects.
-
-## Writes and backfills
-
-- Updates are atomic operators (`$set`, `$inc`, `$push`) with the tenant in the filter;
-  `findOneAndUpdate(..., { new: true, runValidators: true })` when you need the result.
-- Multi-document invariants use a session/transaction only when the deployment is a
-  replica set; say so instead of assuming.
-- One-off backfills: a script that is idempotent (filter on "not yet migrated"), batched
-  (`bulkWrite` in chunks of a few hundred), dry-run by default, and logs counts. Run it
-  only with the user's OK against a real database.
-
-## Tests
-
-Use the repo's existing setup (vitest with an in-memory Mongo or mocked models). Assert
-on the filter and projection a service builds, the tenant scope, and the cast types in
-pipelines.
-
-## Not this skill
-
-SQL / Postgres (`postgres-patterns`), API envelope design (`api-contract-standards`),
-general service layering (`service-layer-standards`).
+- `{ timestamps: true }` on every schema. `enum` on the path and the same values in the route schema. Models stay thin: services own
+  logic, not pre-save hooks with side effects.
+- Updates are atomic operators with the tenant in the filter: `findOneAndUpdate(filter, { $set }, { returnDocument: "after",
+  runValidators: true })`.
+- A transaction works only on a replica set; say so instead of assuming.
+- Tests use the repository's set-up (in-memory Mongo or mocked models) and look at the filter and projection a service builds, the tenant
+  scope, and the types in a pipeline.
+- A backfill is a script that is idempotent (its filter is "not yet migrated"), batched (`bulkWrite` in chunks of a few hundred),
+  a dry run by default, and prints counts before and after. Against a real database it runs only with the owner's word; on
+  production also with a fresh backup.

@@ -1,75 +1,27 @@
 ---
 name: fix-lint-format
-description: Use when you have lint errors, formatting issues, CI failures, or before committing code to ensure it passes project checks. Adapts commands to the repo (Go, Node, React upstream examples).
-when_to_use: Use on lint errors, formatting failures, CI red on style checks, or before committing; also when editing linter/formatter configs.
+description: "Fixing lint, format and type errors: which command to run where, and the changed defaults of TypeScript 6 and 7, ESLint 10 and golangci-lint 2. Use when CI is red on style or types, after an upgrade of a linter or compiler, or when editing their config."
 paths:
 - '**/.golangci.y*ml'
 - '**/eslint.config.*'
+- '**/.eslintrc*'
 - '**/biome.json'
 - '**/.prettierrc*'
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - general
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 436
-  triggers:
-    keywords:
-    - lint
-    - lint errors
-    - lint step
-    - linter
-    - eslint
-    - prettier
-    - ruff
-    - formatting
-    - format the code
-    - no-explicit-any
-    - golangci-lint
-    - type errors
-    paths: []
-    intents:
-    - general
+- '**/tsconfig*.json'
 ---
-# Fix lint and formatting
+# Lint, format and types
 
-## Goal
+Run the commands the repository declares (`package.json` scripts, `Makefile`, CI), from the package that owns the change: a client
+lint does not check the server. Format first, then lint, then types, then the tests of what you touched. Fix the cause; a disabled
+rule needs a reason in the comment. If an error was there before your change, say so.
 
-Get the working tree to a state that would pass the project’s automated checks (format, lint, tests where appropriate) **before** commit or PR.
+## Changed defaults
 
-## Portable workflow
+- **TypeScript 6 and 7:** `types` defaults to `[]` (list `node`, `vite/client` yourself), `strict` to `true`, `rootDir` to `./`;
+  `baseUrl`, `moduleResolution: node10` and target `es5` are gone. TypeScript 7 has no `tsserver.js`, and typescript-eslint supports
+  up to 6.0.
+- **ESLint 10:** only flat config (`eslint.config.*`); `.eslintrc*` is no longer read.
+- **golangci-lint:** versions 1 and 2 reject each other's config file. Look at `golangci-lint version` and at what CI installs; both
+  forms are in `golang-patterns`.
 
-1. **Detect the project** from the workspace root and changed paths:
-   - `go.mod` + `Makefile` → likely Go; prefer `make lint` and `go test ./...` when documented
-   - `package.json` → use `npm run lint`, `pnpm lint`, or `yarn lint` as defined in `scripts`
-2. **Format first** when the repo documents a formatter (`gofmt`/`goimports`, Prettier, etc.)
-3. **Lint / static analysis second**
-4. **Tests** for substantial logic changes when quick to run locally
-
-## Multi-package / monorepo layouts
-
-If the repository has **sibling packages** (e.g. `client/` and `server/`, or `apps/web` and `services/api`), run each package’s documented lint, format, and test commands from **that package’s root**—not from a parent folder unless the docs say so. Follow `AGENTS.md` or `README` when the repo defines a matrix of commands.
-
-## Example — facebook/react monorepo (upstream reference)
-
-From [facebook/react `fix` skill](https://github.com/facebook/react/tree/main/.claude/skills/fix):
-
-1. Run `yarn prettier` to fix formatting (repo-specific)
-2. Run `yarn linc` to check for remaining lint issues
-3. Report any remaining manual fixes
-
-Use this block **only** when actually working inside the React repository.
-
-## Common mistakes
-
-- Running a **client** lint command against **server** changes (or vice versa)
-- Assuming `npm run preflight` exists — prefer reading `package.json` and `Makefile`
-- Ignoring errors that will fail CI — fix or explicitly call out blockers
-
-## References
-
-- [command-cheatsheet.md](references/command-cheatsheet.md)
+He uses ESLint and Prettier. Biome or oxlint only where a repository already has them.

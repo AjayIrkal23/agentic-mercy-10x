@@ -4,7 +4,6 @@ import {
   applyTodo, crossed, flags, GIT_CHANGE, GIT_PUSH, gitState, inQuietHours, overall, parsePr, parseRuns, playerCmds, resetLabel, shouldSound, sparkCells,
 } from '../hooks/lib/deck'
 import { gitRows } from '../hooks/lib/deckviews'
-import { npmFailed, parseOutdated, parsePorts } from '../hooks/lib/probes'
 
 const OPTS = { sound: true, notify: true, paneAuto: true }
 
@@ -133,36 +132,6 @@ describe('ci', () => {
     expect(parseRuns('[]', 1).overall).toBe('none')
     expect(overall([{ name: 'a', state: 'pending' }, { name: 'b', state: 'pass' }])).toBe('pending')
     expect(parsePr('not json', 1).source).toBe('error')
-  })
-})
-
-describe('ports and deps', () => {
-  test('ss -ltnpH: port, address, process; one row per port', () => {
-    const text = [
-      'LISTEN 0      511          0.0.0.0:5173       0.0.0.0:*    users:(("node",pid=12345,fd=21))',
-      'LISTEN 0      511             [::]:5173          [::]:*    users:(("node",pid=12345,fd=22))',
-      'LISTEN 0      4096       127.0.0.1:27017      0.0.0.0:*',
-    ].join('\n')
-    expect(parsePorts(text)).toEqual([
-      { port: 5173, address: '0.0.0.0', process: 'node', pid: 12345, label: 'vite' },
-      { port: 27017, address: '127.0.0.1', label: 'mongodb' },
-    ])
-  })
-  test('npm outdated: majors first', () => {
-    const rows = parseOutdated(JSON.stringify({
-      zod: { current: '3.22.0', wanted: '3.23.8', latest: '3.23.8' },
-      react: { current: '18.2.0', wanted: '18.3.1', latest: '19.1.0' },
-      vite: { wanted: '5.0.0', latest: '5.0.0' },
-    }))
-    expect(rows.map(r => [r.name, r.bump])).toEqual([['react', 'major'], ['zod', 'minor'], ['vite', 'other']])
-    expect(parseOutdated('')).toEqual([])
-  })
-  test('an npm error object (offline, bad registry) is no package called "error"', () => {
-    expect(parseOutdated('{"error":{"code":"ECONNREFUSED","summary":"FetchError: connect ECONNREFUSED"}}')).toEqual([])
-    expect(npmFailed('{ "error": { "code": "ECONNREFUSED", "summary": "x" } }')).toBe(true)
-    expect(npmFailed('{"react":{"current":"18.2.0","latest":"19.1.0"}}')).toBe(false)
-    expect(npmFailed('')).toBe(false)
-    expect(npmFailed('not json')).toBe(false)
   })
 })
 

@@ -1,17 +1,23 @@
-// Pure auto-resume timing. When a turn dies on a usage limit ("You've hit your session
-// limit · resets 5:10am (Asia/Kolkata)"), the lifecycle feature schedules a prompt that
-// continues the interrupted task once the limit resets, so long tasks finish unattended.
+// Pure auto-resume timing. Claude Code itself continues an open terminal session after a usage
+// limit that resets within a day (`autoContinueAtUsageLimit`). It does not in a Remote Control
+// session, for a reset further away, after three times in a row, in a session that was closed
+// in between, or after an API overload. The mod cannot see which of these holds, so it plans
+// every stop and, where Claude Code might act, comes a few minutes later: the first turn that
+// starts cancels the plan.
 
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 const GRACE_MS = 90_000
+const HEAD_START_MS = 5 * 60_000
+/** "resets 7am" can arrive some seconds after seven: that is now, not tomorrow. */
+const JUST_NOW_MS = 10 * 60_000
 const TRANSIENT_RETRY_MS = 3 * 60_000
 const UNKNOWN_RETRY_MS = 30 * 60_000
 const DAY_MS = 86_400_000
 
 export const RESUME_PROMPT =
-  'mercy auto-resume: the usage limit that stopped the last turn has reset. Continue the interrupted task exactly where it stopped. ' +
-  'Re-read any checkpoint or progress file you were keeping, resume unfinished subagents with SendMessage instead of restarting them, and do not redo finished work.'
+  'mercy auto-resume: what stopped the last turn (a usage limit or an API error) is over. Continue the interrupted task where it stopped. ' +
+  'If you kept a progress file, read it again first. Subagents that were cut off can be continued with SendMessage; finished work stays as it is.'
 
 /** Minutes east of UTC for an IANA zone at a moment; undefined when the zone or Intl is unavailable. */
 function tzOffsetMinutes(tz: string, at: number): number | undefined {
@@ -28,11 +34,11 @@ function tzOffsetMinutes(tz: string, at: number): number | undefined {
   }
 }
 
-/** The next moment the wall clock in `tz` (or UTC+offsetFallback) reads h:m after `now`. */
+/** The next moment the wall clock at this offset reads h:m; one that has only just passed counts too. */
 export function nextWallClock(now: number, hour: number, minute: number, offsetMinutes: number): number {
   const wall = new Date(now + offsetMinutes * 60_000)
   let at = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), hour, minute) - offsetMinutes * 60_000
-  if (at <= now) at += DAY_MS
+  if (at <= now - JUST_NOW_MS) at += DAY_MS
   return at
 }
 
@@ -51,7 +57,7 @@ function zoneOffset(zone: string, now: number): number | undefined {
   return (m[1] === '-' ? -1 : 1) * (Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0))
 }
 
-/** Parses "resets 5:10am (Asia/Kolkata)", "resets at 17:00", "resets Mon 5am", "resets Oct 6, 5am UTC" into an epoch ms (H-09). */
+/** Parses "resets 5:10am (Asia/Kolkata)", "resets at 17:00", "resets Mon 5am", "resets Oct 6, 5am UTC" into an epoch ms. */
 export function parseResetText(text: string, now: number, hostOffsetMinutes: number): number | undefined {
   const m = RESET.exec(text)
   if (!m) return undefined
@@ -67,41 +73,52 @@ export function parseResetText(text: string, now: number, hostOffsetMinutes: num
   const today = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), hour, minute) - offset * 60_000
   if (m[1]) {
     let at = today + ((DAYS.indexOf(m[1].toLowerCase()) - wall.getUTCDay() + 7) % 7) * DAY_MS
-    if (at <= now) at += 7 * DAY_MS
+    if (at <= now - JUST_NOW_MS) at += 7 * DAY_MS
     return at
   }
   if (m[2]) {
     const month = MONTHS.indexOf(m[2].toLowerCase())
     let at = Date.UTC(wall.getUTCFullYear(), month, Number(m[3]), hour, minute) - offset * 60_000
-    if (at <= now) at = Date.UTC(wall.getUTCFullYear() + 1, month, Number(m[3]), hour, minute) - offset * 60_000
+    if (at <= now - JUST_NOW_MS) at = Date.UTC(wall.getUTCFullYear() + 1, month, Number(m[3]), hour, minute) - offset * 60_000
     // a reset is days away, never most of a year: a date already past is stale text
     return at - now <= 32 * DAY_MS ? at : undefined
   }
   return nextWallClock(now, hour, minute, offset)
 }
 
-/** Unreadable reset text is retried this many times in a row, no more (H-09). */
+/** A limit without a readable reset time is retried this many times in a row, no more. */
 const MAX_GUESSES = 2
 
+/** `native`: Claude Code may continue this session by itself at the reset, so `at` leaves it a head start. */
+export type Plan = { at: number; native: boolean }
+
+/** What a stop looked like: `error` and `details` from StopFailure, the live windows, his settings. */
+export type Stop = { error: string; details?: string; limits: readonly RateLimit[]; offsetMinutes: number; nativeOn: boolean; attempts?: number }
+
 /**
- * When to resume after a turn stopped on an API error, or undefined for errors a retry
- * cannot fix. Exhausted rate-limit windows win; then the error text; then a fixed retry,
- * only while `attempts` (auto-resumes in a row) is under MAX_GUESSES.
+ * When to go on after a turn stopped on an API error; undefined for errors a retry cannot fix.
+ * The reset in the message is the limit that was hit; without one the exhausted windows decide,
+ * then a fixed retry while `attempts` in a row is small.
  */
-export function resumeAt(now: number, error: string, limits: readonly RateLimit[], details: string | undefined, hostOffsetMinutes: number, attempts = 0): number | undefined {
-  if (error === 'overloaded' || error === 'server_error') return now + TRANSIENT_RETRY_MS
-  if (error !== 'rate_limit') return undefined
-  const resets = limits
+export function resumePlan(now: number, s: Stop): Plan | undefined {
+  if (s.error === 'overloaded' || s.error === 'server_error') return { at: now + TRANSIENT_RETRY_MS, native: false }
+  if (s.error !== 'rate_limit') return undefined
+  const resets = s.limits
     .filter(l => l.percentUsed >= 99 && l.resetsAt)
     .map(l => Date.parse(l.resetsAt as string))
     .filter(t => Number.isFinite(t) && t > now)
-  if (resets.length) return Math.max(...resets) + GRACE_MS
-  const parsed = parseResetText(details ?? '', now, hostOffsetMinutes)
-  if (parsed !== undefined) return parsed + GRACE_MS
-  return attempts < MAX_GUESSES ? now + UNKNOWN_RETRY_MS : undefined
+  const reset = parseResetText(s.details ?? '', now, s.offsetMinutes) ?? (resets.length ? Math.max(...resets) : undefined)
+  if (reset !== undefined) {
+    const native = s.nativeOn && reset - now <= DAY_MS
+    return { at: Math.max(reset, now) + (native ? HEAD_START_MS : GRACE_MS), native }
+  }
+  return (s.attempts ?? 0) < MAX_GUESSES ? { at: now + UNKNOWN_RETRY_MS, native: false } : undefined
 }
 
-export function clockLabel(at: number, offsetMinutes: number): string {
+/** `05:10` in local time, with the weekday in front when it is more than a day away. */
+export function clockLabel(at: number, now: number, offsetMinutes: number): string {
   const d = new Date(at + offsetMinutes * 60_000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  const time = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  const day = DAYS[d.getUTCDay()] ?? ''
+  return at - now > DAY_MS ? `${day.charAt(0).toUpperCase()}${day.slice(1)} ${time}` : time
 }

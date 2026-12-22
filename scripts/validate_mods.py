@@ -13,12 +13,14 @@ Static checks (stdlib, every OS, CI included) for each id in
   M6  no file of the engine-laid ``.claude-plugin/types/`` is tracked by git          [HARD]
   M7  monitors (``experimental.monitors`` or ``monitors/monitors.json``) are well formed:
       name/command/description, optional ``when``, no unknown keys, unique names, no
-      ``${user_config``; an ``oomguard`` monitor filters with ``grep -E '"kind": ?"tier"'`` [HARD]
+      ``${user_config``; an ``oomguard`` monitor passes only changes to or from ``crit``
+      (``TIER_FILTER``), because every line it prints reaches the model                [HARD]
 
 Then, unless ``--static`` or the ``claude`` CLI is absent: ``claude plugin validate
 --json [--strict] <dir>`` must report success, and ``claude plugin test <dir>`` must
-exit 0 (skipped with ``--no-tests``; only a WARN while Claude Code's remote rollout switch
-has mods off, since nothing loads then). Exit non-zero on any HARD failure.
+exit 0. A mod whose tests did not run (``--static``, ``--no-tests``, no ``claude``, or Claude
+Code's remote rollout switch has mods off) is reported as SKIPPED with the reason, never as OK.
+Exit non-zero on any HARD failure.
 """
 from __future__ import annotations
 
@@ -35,7 +37,7 @@ MANIFEST = ROOT / "installer" / "manifest.json"
 SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
 FORBIDDEN = re.compile(r"\bimport\s*\(|\brequire\s*\(|\bconsole\.|\bset(?:Timeout|Interval)\s*\(")
 ROLLOUT_OFF = "hooks modules are turned off"  # `claude plugin test` when the remote switch is off
-TIER_FILTER = '"kind": ?"tier"'  # grep -E; memwatch_state writes json.dumps' "kind": "tier"
+TIER_FILTER = '"kind": ?"tier".*"(from|to)": ?"crit"'  # grep -E, over the rows of memwatch_state.append_event
 
 
 def enabled_mods(manifest: Path = MANIFEST) -> list[str]:
@@ -114,7 +116,7 @@ def monitor_problems(folder: Path, plugin: dict) -> list[str]:
     """M7: each monitor has string name/command/description, an optional ``when``
     (``always`` | ``on-skill-invoke:<skill>``), no other key (the engine fails the plugin
     load on unknown keys), a unique name and no ``${user_config`` in ``command``. A monitor
-    named ``oomguard`` must filter to tier lines with ``grep -E`` and ``TIER_FILTER``."""
+    named ``oomguard`` must filter with ``grep -E`` and ``TIER_FILTER``."""
     mons = _monitors(folder, plugin)
     if isinstance(mons, str):
         return [mons]
@@ -156,10 +158,15 @@ def _git_tracked(path: Path, root: Path) -> list[str]:
 
 
 def cli_problems(mod_id: str, strict: bool, run_tests: bool, root: Path = ROOT,
-                 warn: list[str] | None = None) -> list[str]:
+                 skipped: list[str] | None = None) -> list[str]:
+    """The problems; ``skipped`` receives the reason when the tests did not run."""
+    skipped = [] if skipped is None else skipped
     claude = shutil.which("claude")
     if not claude:
+        skipped.append("no claude on PATH")
         return []
+    if not run_tests:
+        skipped.append("--no-tests")
     folder = str(root / "mods" / mod_id)
     problems: list[str] = []
     cmd = [claude, "plugin", "validate", "--json"] + (["--strict"] if strict else []) + [folder]
@@ -175,14 +182,14 @@ def cli_problems(mod_id: str, strict: bool, run_tests: bool, root: Path = ROOT,
         problems.append(f"validate could not run: {type(exc).__name__}")
     if run_tests:
         try:
-            test = subprocess.run([claude, "plugin", "test", folder], capture_output=True,
-                                  encoding="utf-8", errors="replace", timeout=300)
-            output = test.stdout + test.stderr
-            if ROLLOUT_OFF in output:
-                # mods are off on this machine (whatever the exit code): nothing loaded, nothing
-                # was tested, and dispatch.py runs every link
-                if warn is not None:
-                    warn.append("tests skipped: Claude Code's rollout switch has mods off here")
+            for _ in range(2):  # one retry: the engine's fixed five seconds per test run out on a busy machine
+                test = subprocess.run([claude, "plugin", "test", folder], capture_output=True,
+                                      encoding="utf-8", errors="replace", timeout=300)
+                output = test.stdout + test.stderr
+                if test.returncode == 0 or ROLLOUT_OFF in output:
+                    break
+            if ROLLOUT_OFF in output:  # whatever the exit code: nothing loaded, so nothing was tested
+                skipped.append("Claude Code's rollout switch has mods off here")
             elif test.returncode != 0:
                 problems.append("tests failed: " + " | ".join(output.strip().splitlines()[-6:]))
         except (OSError, subprocess.SubprocessError) as exc:
@@ -203,14 +210,15 @@ def main(argv: list[str]) -> int:
     failed = False
     for mod_id in mods:
         hard, warn = static_problems(mod_id)
+        skipped = ["--static"] if args.static else []
         if not args.static and not hard:
-            hard += cli_problems(mod_id, args.strict, not args.no_tests, warn=warn)
+            hard += cli_problems(mod_id, args.strict, not args.no_tests, skipped=skipped)
         for line in warn:
             print(f"WARN {mod_id}: {line}")
         for line in hard:
             print(f"FAIL {mod_id}: {line}")
         if not hard:
-            print(f"OK   {mod_id}")
+            print(f"SKIPPED {mod_id}: static checks passed, tests did not run ({skipped[0]})" if skipped else f"OK   {mod_id}")
         failed = failed or bool(hard)
     return 1 if failed else 0
 

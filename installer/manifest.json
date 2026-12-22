@@ -1,379 +1,95 @@
 {
- "_about": "Declarative install contract for the ~/.claude workbench, read by installer/{deps,verify,doctor,selfheal}.py. Idempotent + fail-visible. Tokens: {PYTHON} {NODE} {CLAUDE_DIR} (from detect.py). `network:true` / `ci_stub:true` steps only PLAN (WOULD-*) under `install.py --ci` / `--dry-run`. `env_from` adds `-e NAME=$NAME` to an MCP registration only when NAME is set in the installer's environment (secrets never live in this file). MCP servers are registered user-scope into ~/.claude.json (the single live MCP store; settings.template.json has no mcpServers). Counts (skills, agents) are always computed from disk, never pinned here.",
- "version": "5.4.0",
- "min_python": "3.10",
- "prereqs": [
-  {
-   "id": "python3",
-   "which": "python3",
-   "probe": "python",
-   "min": "3.10",
-   "required": true,
-   "note": "The installer itself is Python. 3.10+. Windows: `py -3` or a python.exe that runs >= 3.10 and is not the Microsoft Store stub (installer/wintools.pick_python).",
-   "install_posix": "sudo apt install python3 python3-pip   # or: brew install python@3.12",
-   "install_windows": "run install.cmd: it installs the pinned Python per user, no admin (or https://www.python.org/downloads/windows/)"
-  },
-  {
-   "id": "node",
-   "which": "node",
-   "min": "18",
-   "required": true,
-   "note": "npm installs lean-ctx (scripts off), tdd-guard, pyright, mmx and runs the npx-launched MCP servers; the installer links their CLIs into ~/.local/bin from npm's own prefix, so a node prefix off PATH works (F1). nvm recommended (user-writable -g prefix).",
-   "install_posix": "nvm: curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash && nvm install --lts   # or apt/brew",
-   "install_windows": "the installer unpacks the pinned Node.js per user (installer/wintools.py); or https://nodejs.org"
-  },
-  {
-   "id": "git",
-   "which": "git",
-   "required": true,
-   "note": "Repo clone, vendored-skill pinning, hook git calls.",
-   "install_posix": "sudo apt install git   # or: brew install git",
-   "install_windows": "the installer unpacks the pinned PortableGit (with bash.exe) per user (installer/wintools.py)"
-  },
-  {
-   "id": "claude",
-   "which": "claude",
-   "required": true,
-   "note": "Claude Code CLI — registers MCP servers and installs plugins.",
-   "install_posix": "npm install -g @anthropic-ai/claude-code",
-   "install_windows": "the installer runs the pinned claude.exe install per user (installer/wintools.py)"
-  },
-  {
-   "id": "gh",
-   "which": "gh",
-   "required": false,
-   "note": "GitHub CLI — the github MCP reads its token via `gh auth token`. Run `gh auth login` once.",
-   "install_posix": "sudo apt install gh   # or: brew install gh",
-   "install_windows": "the installer unpacks the pinned GitHub CLI zip per user (installer/wintools.py)"
-  }
+ "_about": "What a machine needs so that everything in this package works. Read by installer/*.py. Versions of downloads stand in tools.lock.json, of Python tools in python/<id>.txt, of npm packages in node/package-lock.json; `installer/CLAUDE.md` explains the rules. Tokens: {PYTHON} {NODE} {NPM} {CLAUDE_DIR} {OLLAMA_URL} {BIN:<program>}. No secrets here.",
+ "version": "6.0.0",
+ "dependencies": [
+  {"id": "git", "source": "lock", "kind": "git", "systems": ["windows"], "min": "2.34", "needed": true, "note": "With its bash.exe, which Claude Code's Bash tool uses. Linux and macOS bring their own git."},
+  {"id": "uv", "source": "lock", "bins": ["uv", "uvx"], "min": "0.13.4", "needed": true, "note": "Installs Python and the Python tools. Older than 0.13.4 trusts a stolen certificate authority (GHSA-hq85-5cpj-mr62)."},
+  {"id": "node", "source": "lock", "kind": "node", "min": "22.22.2", "needed": true, "note": "Runs the npm tools; `min` is the highest `engines` in node/package-lock.json. Whatever Node the user has stays their `node` (node_js.py)."},
+  {"id": "claude", "source": "lock", "kind": "claude", "min": "2.1.348", "needed": true, "note": "The floor. Claude Code updates itself above it."},
+  {"id": "jcodemunch-mcp", "source": "pypi", "version": "1.108.543", "spec": ["jcodemunch-mcp[openai]==1.108.543"], "without": "the code index: symbols, callers and impact across a repository"},
+  {"id": "jdocmunch-mcp", "source": "pypi", "version": "1.153.2", "spec": ["jdocmunch-mcp[openai]==1.153.2"], "without": "search in large documentation folders"},
+  {"id": "graphifyy", "source": "pypi", "version": "0.9.130", "spec": ["graphifyy[mcp]==0.9.130", "mcp==1.30.0"], "bin": "graphify", "bins": ["graphify"], "without": "the map of how modules connect", "note": "The builder and the server share one environment; hooks/graphify_launcher.py runs its interpreter."},
+  {"id": "semgrep", "source": "pypi", "version": "1.189.0", "spec": ["semgrep==1.189.0"], "bins": ["semgrep", "pysemgrep"], "note": "It starts `pysemgrep` by name: without our link an older copy on the PATH answers instead.","not_for": {"darwin-x64": "semgrep has no build for Intel Macs after 1.182.1"}, "without": "the security scan of changed files"},
+  {"id": "ruff", "source": "pypi", "version": "0.17.7", "spec": ["ruff==0.17.7"], "min": "0.12.0", "without": "the check of changed Python files"},
+  {"id": "npm-tools", "source": "npm", "commands": {"pyright": "pyright/index.js", "pyright-langserver": "pyright/langserver.index.js", "typescript-language-server": "typescript-language-server/lib/cli.mjs", "tsc": "typescript/bin/tsc", "higgsfield": "@higgsfield/cli/bin/higgsfield.js"}, "scripts": ["@higgsfield/cli/install.js"], "without": "language servers, browser tests, Higgsfield assets", "note": "typescript stays at 6: version 7 has no tsserver, which the language server drives."},
+  {"id": "gopls", "source": "go", "version": "0.25.0", "min": "0.23.0", "module": "golang.org/x/tools/gopls", "probe": ["version"], "only_if": "go", "without": "Go type errors right after an edit"},
+  {"id": "golangci-lint", "source": "lock", "min": "1.0.0", "only_if": "go", "without": "the check of changed Go files", "note": "Any version the user has stays: 2.x does not read a 1.x config."},
+  {"id": "gh", "source": "lock", "min": "2.80.0", "without": "pull requests, releases and CI results from GitHub"},
+  {"id": "ripgrep", "source": "lock", "bin": "rg", "bins": ["rg"], "min": "13.0.0", "without": "fast text search in large repositories"},
+  {"id": "ast-grep", "source": "lock", "bins": ["ast-grep"], "min": "0.51.0", "without": "definitions and outlines in repositories without an index"},
+  {"id": "lightpanda", "source": "lock", "min": "1.0.5", "probe": ["version"], "without": "the small headless browser (the full one still works)"},
+  {"id": "osv-scanner", "source": "lock", "min": "2.7.0", "without": "the weekly look for known holes in dependencies"},
+  {"id": "ffmpeg", "source": "lock", "bins": ["ffmpeg", "ffprobe"], "probe": ["-version"], "min": "4.4", "without": "video and audio editing"},
+  {"id": "ollama", "source": "lock", "kind": "ollama", "min": "0.32.0", "without": "search by meaning and code summaries"}
  ],
- "deps": [
-  {
-   "id": "uv",
-   "which": "uv",
-   "install_posix": ["sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"],
-   "note": "Astral uv — installs semgrep / jcodemunch-mcp / jdocmunch-mcp / graphifyy as uv tools. Windows: no installer here, installer/wintools.py unpacks the pinned release zip (SHA-256) before this step. Re-open the shell if `uv` isn't on PATH afterwards.",
-   "ci_stub": true
-  },
-  {
-   "id": "pyyaml",
-   "import": "yaml",
-   "install_posix": ["uv", "pip", "install", "--quiet", "--python", "{PYTHON}", "--target", "{USER_SITE}", "pyyaml==6.0.3"],
-   "install": ["{PYTHON}", "-m", "pip", "install", "--quiet", "pyyaml==6.0.3"],
-   "note": "REQUIRED by validate_skills.py (without it a naive parser raises false R12 HARD failures) and gen-agent-skill-blocks.py. POSIX: uv into the user site (a fresh Ubuntu has no pip and PEP 668 refuses `pip install`); hooks stay pure stdlib."
-  },
-  {
-   "id": "semgrep",
-   "which": "semgrep",
-   "install_posix": ["uv", "tool", "install", "semgrep==1.178.0"],
-   "install_windows": ["uv", "tool", "install", "semgrep==1.178.0"],
-   "note": "Also the `semgrep mcp` server.",
-   "ci_stub": true
-  },
-  {
-   "id": "lean-ctx",
-   "which": "lean-ctx",
-   "install": ["npm", "install", "-g", "--ignore-scripts", "lean-ctx-bin@3.10.5"],
-   "release_binary": "lean_ctx",
-   "note": "lean-ctx MCP server only (no hooks). Never its npm scripts: the preinstall pkill -f lean-ctx's every running lean-ctx and the postinstall fetches releases/latest and runs `lean-ctx onboard` (telemetry on, settings.json injection, a serve daemon; F2). installer/release_bin.py puts the pinned user_space.lean_ctx binary where the package's bin/lean-ctx.js shim looks for it. installer writes ~/.config/lean-ctx/config.toml before AND after this step (shadow_mode=false, no rule/skill/hook injection, auto_update_mcp=false).",
-   "ci_stub": true
-  },
-  {
-   "id": "tdd-guard",
-   "which": "tdd-guard",
-   "install": ["npm", "install", "-g", "tdd-guard@1.7.0"],
-   "ci_stub": true
-  },
-  {
-   "id": "tdd-guard-vitest",
-   "npm_pkg": "tdd-guard-vitest",
-   "install": ["npm", "install", "-g", "tdd-guard-vitest@0.2.0"],
-   "ci_stub": true,
-   "optional": true
-  },
-  {
-   "id": "tdd-guard-pytest",
-   "import": "tdd_guard_pytest",
-   "install": ["{PYTHON}", "-m", "pip", "install", "--user", "tdd-guard-pytest==0.1.2"],
-   "install_posix": ["uv", "pip", "install", "--quiet", "--python", "{PYTHON}", "--target", "{USER_SITE}", "tdd-guard-pytest==0.1.2"],
-   "note": "PyPI package (not npm). Usually installed into each project's venv instead; PEP 668 systems may refuse --user.",
-   "ci_stub": true,
-   "optional": true
-  },
-  {
-   "id": "jcodemunch-mcp",
-   "which": "jcodemunch-mcp",
-   "uv_tool": {"name": "jcodemunch-mcp", "version": "1.108.319", "import": "openai"},
-   "install_posix": ["uv", "tool", "install", "--upgrade", "jcodemunch-mcp[openai]==1.108.319"],
-   "install_windows": ["uv", "tool", "install", "--upgrade", "jcodemunch-mcp[openai]==1.108.319"],
-   "note": "Code-intelligence MCP (PyPI). [openai] extra = embeddings via a local ollama OpenAI-compatible endpoint (all-minilm).",
-   "ci_stub": true
-  },
-  {
-   "id": "jdocmunch-mcp",
-   "which": "jdocmunch-mcp",
-   "install_posix": ["uv", "tool", "install", "--force", "jdocmunch-mcp[openai]==1.145.0"],
-   "install_windows": ["uv", "tool", "install", "--force", "jdocmunch-mcp[openai]==1.145.0"],
-   "note": "Docs-index MCP (PyPI), jcodemunch's docs twin. [openai] extra = semantic search via local ollama all-minilm (falls back to lexical without it).",
-   "ci_stub": true
-  },
-  {
-   "id": "graphify",
-   "which": "graphify",
-   "install_posix": ["uv", "tool", "install", "graphifyy==0.9.70"],
-   "install_windows": ["uv", "tool", "install", "graphifyy==0.9.70"],
-   "note": "graphify CLI (PyPI: graphifyy) — `graphify update <repo>` builds a repo graph. The serve venv below pins its own graphifyy (0.9.18); aligning the two is a deliberate, separately verified bump.",
-   "ci_stub": true,
-   "optional": true
-  },
-  {
-   "id": "graphify-serve-venv",
-   "exists": "~/.local/share/claude-graphify-venv",
-   "exists_windows": "~/.local/share/claude-graphify-venv/Scripts/python.exe",
-   "install_posix": ["sh", "-c", "uv venv --clear \"$HOME/.local/share/claude-graphify-venv\" && uv pip install --python \"$HOME/.local/share/claude-graphify-venv/bin/python\" graphifyy==0.9.18 mcp==1.28.1"],
-   "install_windows": ["uv", "venv", "--clear", "{HOME}\\.local\\share\\claude-graphify-venv", "&&", "uv", "pip", "install", "--python", "{HOME}\\.local\\share\\claude-graphify-venv\\Scripts\\python.exe", "graphifyy==0.9.18", "mcp==1.28.1"],
-   "note": "The venv hooks/graphify_launcher.py serves the graphify MCP from (graphifyy + mcp). Windows: an `&&` element splits the argv into steps run in order (stop at the first failure); present only with the venv's python.exe (an interrupted `uv venv` leaves a bare dir).",
-   "ci_stub": true,
-   "optional": true
-  },
-  {
-   "id": "pyright",
-   "which": "pyright",
-   "install": ["npm", "install", "-g", "pyright@1.1.414"],
-   "link_bins": ["pyright", "pyright-langserver"],
-   "note": "Language server for the pyright-lsp plugin. On POSIX the binaries are symlinked into ~/.local/bin so a non-login shell (nvm not sourced) still finds them.",
-   "ci_stub": true,
-   "optional": true
-  },
-  {
-   "id": "mmx-cli",
-   "which": "mmx",
-   "install": ["npm", "install", "-g", "mmx-cli@1.0.26"],
-   "ci_stub": true,
-   "optional": true
-  }
+ "ollama_models": ["all-minilm", "qwen2.5-coder:3b"],
+ "os_tools": [
+  {"bin": "tmux", "apt": ["tmux"], "brew": "tmux", "why": "session restore after a crash"},
+  {"bin": "canberra-gtk-play", "apt": ["gnome-session-canberra", "libcanberra-gtk3-module"], "why": "alert sounds", "gui": true},
+  {"bin": "notify-send", "apt": ["libnotify-bin"], "why": "desktop notifications", "gui": true},
+  {"bin": "ffmpeg", "brew": "ffmpeg", "why": "video and audio editing"}
  ],
  "mcp_servers": [
-  {"name": "jcodemunch", "alwaysLoad": true, "add": ["claude", "mcp", "add", "--scope", "user", "jcodemunch", "-e", "OPENAI_API_BASE={OLLAMA_URL}/v1", "-e", "OPENAI_BASE_URL={OLLAMA_URL}/v1", "-e", "OPENAI_API_KEY=ollama", "-e", "OPENAI_EMBED_MODEL=all-minilm", "-e", "JCODEMUNCH_ALLOW_REMOTE_SUMMARIZER=1", "-e", "JCODEMUNCH_SHARE_SAVINGS=0", "--", "jcodemunch-mcp"], "ci_stub": true, "note": "OPENAI_* point at the ollama (dummy key) for AI summaries + semantic search; {OLLAMA_URL} = OLLAMA_HOST (settings.user.json env, another machine's ollama) else http://127.0.0.1:11434. JCODEMUNCH_ALLOW_REMOTE_SUMMARIZER=1: jcodemunch-mcp >= 1.108.319 ignores a non-localhost OPENAI_API_BASE without it (the URL is always ours). share_savings telemetry off."},
-  {"name": "jdocmunch", "alwaysLoad": true, "add": ["claude", "mcp", "add", "--scope", "user", "jdocmunch", "-e", "JDOCMUNCH_EMBEDDING_PROVIDER=openai-compatible", "-e", "JDOCMUNCH_OPENAI_COMPAT_URL={OLLAMA_URL}/v1", "-e", "JDOCMUNCH_OPENAI_COMPAT_MODEL=all-minilm", "-e", "JDOCMUNCH_SHARE_SAVINGS=0", "-e", "JDOCMUNCH_EMBED_WARMUP=0", "--", "jdocmunch-mcp"], "ci_stub": true, "note": "semantic doc search via the ollama all-minilm embeddings ({OLLAMA_URL}: see jcodemunch); telemetry off."},
-  {"name": "graphify", "alwaysLoad": true, "add": ["claude", "mcp", "add", "--scope", "user", "graphify", "--", "{PYTHON}", "{CLAUDE_DIR}/hooks/graphify_launcher.py"], "ci_stub": true},
-  {"name": "lean-ctx", "add": ["claude", "mcp", "add", "--scope", "user", "lean-ctx", "-e", "LEAN_CTX_NO_UPDATE_CHECK=1", "-e", "LEAN_CTX_VALUE_DISPLAY=off", "--", "lean-ctx"], "ci_stub": true, "note": "requires lean-ctx >= 3.10.4 (detached ctx_shell)."},
-  {"name": "memory", "alwaysLoad": true, "add": ["claude", "mcp", "add", "--scope", "user", "memory", "-e", "MEMORY_FILE_PATH={CLAUDE_DIR}/memory/memory.jsonl", "--", "npx", "-y", "@modelcontextprotocol/server-memory@2026.8.31"], "ci_stub": true},
-  {"name": "sequential-thinking", "add": ["claude", "mcp", "add", "--scope", "user", "sequential-thinking", "--", "npx", "-y", "@modelcontextprotocol/server-sequential-thinking@2026.8.31"], "ci_stub": true, "alwaysLoad": true, "note": "eager (2026-10-31, owner: tool use over token cost): sequential-thinking, jcodemunch (~90 tools, 18-27k tokens), jdocmunch, graphify, memory, context7, semgrep, playwright load with every session and subagent, so no ToolSearch step stands between the model and the mandated MCPs"},
-  {"name": "context7", "alwaysLoad": true, "env_from": ["CONTEXT7_API_KEY"], "add": ["claude", "mcp", "add", "--scope", "user", "context7", "--", "npx", "-y", "@upstash/context7-mcp@4.1.1"], "ci_stub": true, "note": "export CONTEXT7_API_KEY before installing for higher rate limits (works without)."},
-  {"name": "github", "posix_only": true, "deprecated": "npm @modelcontextprotocol/server-github is unmaintained (last 2025.4.8): migrate to github/github-mcp-server", "add": ["claude", "mcp", "add", "--scope", "user", "github", "--", "sh", "-c", "GITHUB_PERSONAL_ACCESS_TOKEN=$(gh auth token) exec npx -y @modelcontextprotocol/server-github@2025.4.8"], "windows_add": ["claude", "mcp", "add", "--scope", "user", "github", "--", "{PYTHON}", "{CLAUDE_DIR}/scripts/github-mcp-launcher.py"], "ci_stub": true, "note": "token read at launch from `gh auth token` (never stored). Windows has no `sh`: windows_add runs scripts/github-mcp-launcher.py, which does the same."},
-  {"name": "playwright", "alwaysLoad": true, "add": ["claude", "mcp", "add", "--scope", "user", "playwright", "--", "npx", "-y", "@playwright/mcp@0.0.83", "--browser", "chromium"], "ci_stub": true, "note": "--browser chromium: the default 'chrome' channel needs Google Chrome at a system path; bundled chromium comes from post-step playwright-chromium (same version)."},
-  {"name": "lightpanda", "alwaysLoad": true, "which": "lightpanda", "posix_only": true, "add": ["claude", "mcp", "add", "--scope", "user", "lightpanda", "-e", "LIGHTPANDA_DISABLE_TELEMETRY=true", "--", "lightpanda", "mcp"], "ci_stub": true, "note": "the default headless browser (text tools: tree, markdown, click, fill); playwright stays for pixels, layout and Windows. The binary comes from user_space.lightpanda (pinned, sha256-checked, ~/.local/bin); `which` registers the server only once it resolves, the daily self-heal retries the download."},
-  {"name": "browser-tools-mcp", "add": ["claude", "mcp", "add", "--scope", "user", "browser-tools-mcp", "--", "npx", "-y", "@agentdeskai/browser-tools-mcp@2.0.2"], "ci_stub": true},
-  {"name": "markdownify", "add": ["claude", "mcp", "add", "--scope", "user", "markdownify", "--", "npx", "-y", "mcp-markdownify-server@1.1.0"], "ci_stub": true},
-  {"name": "semgrep", "alwaysLoad": true, "add": ["claude", "mcp", "add", "--scope", "user", "semgrep", "-e", "SEMGREP_MCP_DISABLE_TRACING=true", "-e", "SEMGREP_FINDINGS_DISABLED=true", "-e", "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED=true", "--", "semgrep", "mcp"], "ci_stub": true, "note": "tracing off; login-only tools hidden. Callers pass an explicit config (p/default …)."},
-  {"name": "reticle", "add": ["claude", "mcp", "add", "--scope", "user", "reticle", "-e", "RETICLE_TELEMETRY=0", "--", "npx", "-y", "@reticlehq/server@3.5.0", "mcp"], "ci_stub": true},
-  {"name": "drawio", "add": ["claude", "mcp", "add", "--scope", "user", "drawio", "--", "npx", "-y", "@drawio/mcp@1.6.3"], "ci_stub": true, "note": "draw.io diagrams (open_drawio_xml / _mermaid / _csv); was live-only before 2026-10-05."},
-  {"name": "openart", "add": ["claude", "mcp", "add", "--scope", "user", "--transport", "http", "openart", "https://mcp.openart.ai/mcp"], "ci_stub": true, "note": "HTTP + OAuth: authorize once via /mcp inside Claude Code."}
+  {"name": "jcodemunch", "alwaysLoad": true, "needs": "jcodemunch-mcp", "ours": "jcodemunch-mcp( |$)|hooks/jcodemunch_launcher\\.py", "entry": {"command": "{PYTHON}", "args": ["{CLAUDE_DIR}/hooks/jcodemunch_launcher.py"], "env": {"OPENAI_API_BASE": "{OLLAMA_URL}/v1", "OPENAI_BASE_URL": "{OLLAMA_URL}/v1", "OPENAI_API_KEY": "ollama", "OPENAI_EMBED_MODEL": "all-minilm", "JCODEMUNCH_ALLOW_REMOTE_SUMMARIZER": "1", "JCODEMUNCH_SHARE_SAVINGS": "0", "JCODEMUNCH_INDEX_CACHE_TTL": "3600"}}, "note": "The launcher makes it look at the files before every answer; by itself it said \"safe to delete\" about code that had come into use seconds before. Its list is cut in jcodemunch_config to the tools that are used or that our agents name; `set_tool_tier` opens the other 70. Not offered on purpose: `index_folder`, because an index is built in the background under a memory limit; `get_file_content`, which reads a copy instead of the file; `find_references`, which sees imports only and made used code look unused (`check_references` sees both); `get_dead_code_v2`, because 195 of 200 functions it called dead in two web apps were in use, the login check of one among them."},
+  {"name": "jdocmunch", "alwaysLoad": true, "needs": "jdocmunch-mcp", "ours": "jdocmunch-mcp( |$)", "entry": {"command": "{BIN:jdocmunch-mcp}", "args": [], "env": {"JDOCMUNCH_EMBEDDING_PROVIDER": "openai-compatible", "JDOCMUNCH_OPENAI_COMPAT_URL": "{OLLAMA_URL}/v1", "JDOCMUNCH_OPENAI_COMPAT_MODEL": "all-minilm", "JDOCMUNCH_SHARE_SAVINGS": "0", "JDOCMUNCH_EMBED_WARMUP": "0", "JDOCMUNCH_TOOL_PROFILE": "core", "JDOCMUNCH_DISABLED_TOOLS": "index_local,doc_index_repo,doc_list_repos,get_index_overview,list_docs,get_toc,get_toc_tree,get_section_context,search_titles,jdocmunch_guide", "JDOCMUNCH_INDEX_CACHE_TTL": "900", "PYTHONSAFEPATH": "1"}}},
+  {"name": "graphify", "alwaysLoad": true, "ours": "hooks/graphify_launcher\\.py", "entry": {"command": "{PYTHON}", "args": ["{CLAUDE_DIR}/hooks/graphify_launcher.py"], "env": {"GRAPHIFY_MAX_CONTEXTS": "1", "GRAPHIFY_NO_AUTO_REFRESH": "1"}}},
+  {"name": "context7", "alwaysLoad": true, "ours": "@upstash/context7-mcp@\\d|mcp\\.context7\\.com", "bearer": "CONTEXT7_API_KEY", "entry": {"type": "http", "url": "https://mcp.context7.com/mcp"}, "note": "Hosted: no process here, always current. Works without a key; with CONTEXT7_API_KEY set while installing, or in the old entry, the limits are higher."},
+  {"name": "semgrep", "alwaysLoad": true, "needs": "semgrep", "ours": "semgrep mcp", "entry": {"command": "{BIN:semgrep}", "args": ["mcp"], "env": {"SEMGREP_MCP_DISABLE_TRACING": "true", "SEMGREP_FINDINGS_DISABLED": "true", "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED": "true", "SEMGREP_SCAN_WITH_CUSTOM_RULE_DISABLED": "true", "SEMGREP_RULE_SCHEMA_DISABLED": "true", "GET_SUPPORTED_LANGUAGES_DISABLED": "true", "GET_ABSTRACT_SYNTAX_TREE_DISABLED": "true","SEMGREP_MCP_ALLOW_SCAN_OUTSIDE_WORKSPACE": "true"}}, "note": "Since 1.183 it refuses files outside the session's folder; sessions here often start elsewhere."},
+  {"name": "sequential-thinking", "alwaysLoad": true, "ours": "npx -y @modelcontextprotocol/server-sequential-thinking@\\d|hooks/sequential_thinking\\.py",
+   "entry": {"command": "{PYTHON}", "args": ["{CLAUDE_DIR}/hooks/sequential_thinking.py"]},
+   "note": "The owner wants it always on, in every project. Written new with the tool's name and arguments of the reference server: 12 MB instead of a Node process of 50 MB per session, 360 tokens instead of 1,100, and no thought in a log."},
+  {"name": "playwright", "alwaysLoad": false, "ours": "npx -y @playwright/mcp@\\d|npm/[0-9a-f]+/node_modules/@playwright/mcp/", "entry": {"command": "{NODE}", "args": ["{NPM}/@playwright/mcp/cli.js", "--browser", "chromium"]}, "note": "The real browser: pixels, layout, and the only one on Windows. Its browser build comes with the post step."},
+  {"name": "lightpanda", "alwaysLoad": false, "systems": ["linux", "darwin"], "needs": "lightpanda", "ours": "lightpanda mcp", "entry": {"command": "{BIN:lightpanda}", "args": ["mcp", "--watchdog-ms", "600000"], "env": {"LIGHTPANDA_DISABLE_TELEMETRY": "true"}}, "note": "Without the option a page that hangs for 30 seconds, as on a computer out of memory, costs a full core until the session ends, and no script runs in it any more (measured with 1.0.9 on 2026-12-22: 99.9 % of a core, with the option 0.0 %). Its watchdog stops the page's scripts for good, and the waiting loop keeps asking for a timer that can never run."},
+  {"name": "openart", "alwaysLoad": false, "ours": "mcp\\.openart\\.ai", "entry": {"type": "http", "url": "https://mcp.openart.ai/mcp"}, "login": "/mcp in Claude Code"}
  ],
  "plugins": {
-  "_about": "claude plugin marketplace add <repo>, then claude plugin install <plugin>@<marketplace>. Presence is an exact-id match. The enabled set must equal settings.template.json enabledPlugins (doctor: plugins-contract). autoUpdate is declared in the template's extraKnownMarketplaces.",
   "marketplaces": [
-   {"id": "claude-plugins-official", "add": ["claude", "plugin", "marketplace", "add", "anthropics/claude-plugins-official"]},
-   {"id": "superpowers-marketplace", "add": ["claude", "plugin", "marketplace", "add", "obra/superpowers-marketplace"]},
-   {"id": "ponytail", "add": ["claude", "plugin", "marketplace", "add", "DietrichGebert/ponytail"]},
-   {"id": "karpathy-skills", "add": ["claude", "plugin", "marketplace", "add", "forrestchang/andrej-karpathy-skills"]},
-   {"id": "nateherk", "add": ["claude", "plugin", "marketplace", "add", "nateherkai/scroll-craft"]},
-   {"id": "egm", "add": ["claude", "plugin", "marketplace", "add", "google/elephant-goldfish-model"], "note": "Elephant-Goldfish Model (Google, Apache-2.0): 7 user-only skills + 9 read-only reviewer agents, no hooks or MCP. autoUpdate false (A-03): update by hand, review the diff, bump reviewed_commit. Never pin #v0.1.0: it predates the egm-* skill directory names."},
-   {"id": "tokeneconomizer", "add": ["{PYTHON}", "{CLAUDE_DIR}/scripts/tokeneconomizer-marketplace.py"], "note": "local clone at ~/CODE_FILES/TokenEconomizer (TE's documented Claude Code install; plugin/lib links the package, so it runs in place). The script clones github.com/AjayIrkal23/TokenEconomizer branch history-backfill (microsoft/TokenEconomizer plus the session-history backfill) when the clone is missing, then runs `claude plugin marketplace add` on it. Global TE settings live in ~/.tokeneconomizer/config.json (microskills on, toolprune off since 2026-10-31: the owner wants every tool available; toolprune_protect kept)."}
+   {"id": "claude-plugins-official", "repo": "anthropics/claude-plugins-official"},
+   {"id": "ponytail", "repo": "DietrichGebert/ponytail", "commit": "09c434ab73ca43761c5d8b0c5d341926c2fba710", "note": "5.3.2. Not 5.4.0: it scans every transcript on each start (issue 1665)."},
+   {"id": "nateherk", "repo": "nateherkai/scroll-craft", "commit": "75d81f74e83692add18cd7a8a8e078b8a887a579"},
+   {"id": "egm", "repo": "google/elephant-goldfish-model", "commit": "95a088f4348798a1e0053d026d27d9b4b81ec613"}
   ],
   "install": [
-   {"id": "andrej-karpathy-skills@karpathy-skills"},
-   {"id": "egm@egm", "reviewed_commit": "403d8881d62022490637d740657b33f01e321ea8", "min_claude": "2.1.271", "note": "user-only skills (disable-model-invocation): the router's EGM line makes the main agent Read and follow the installed SKILL.md (hooks/prompt_router/modules/egm_routes.py); reviewers are fresh-context egm:egm-* judge agents (hooks/model-policy.json)."},
-   {"id": "elements-of-style@superpowers-marketplace"},
-   {"id": "firecrawl@claude-plugins-official"},
    {"id": "frontend-design@claude-plugins-official"},
-   {"id": "gopls-lsp@claude-plugins-official"},
+   {"id": "typescript-lsp@claude-plugins-official", "command": "typescript-language-server"},
+   {"id": "pyright-lsp@claude-plugins-official", "command": "pyright-langserver"},
+   {"id": "gopls-lsp@claude-plugins-official", "command": "gopls", "only_if": "go"},
+   {"id": "ponytail@ponytail"},
    {"id": "nateherk-design@nateherk"},
-   {"id": "ponytail@ponytail", "mandatory": true, "note": "Mandatory: the output style and session-start-aggregator STYLE_DIRECTIVE assume it; the /ponytail commands, band and board come from it."},
-   {"id": "pyright-lsp@claude-plugins-official", "note": "needs the pyright dep on PATH"},
-   {"id": "superpowers-lab@superpowers-marketplace"},
-   {"id": "superpowers@claude-plugins-official"},
-   {"id": "tokeneconomizer@tokeneconomizer", "note": "learns per repository from finished sessions (and, once, from the session history in ~/.claude/projects): micro-skills, deny-list proposals, loop guard. Never prunes Skill/ToolSearch/Agent or the required MCP servers (toolprune_protect)."},
-   {"id": "typescript-lsp@claude-plugins-official"}
-  ],
-  "manual": []
- },
- "connectors": [
-  {"id": "openart", "note": "HTTP MCP registered above — run /mcp in Claude Code to authorize (OAuth)."}
- ],
- "externals": [],
- "leanctx_config": {
-  "_about": "Merged (never clobbered) into ~/.config/lean-ctx/config.toml by the installer; doctor row lean-ctx-config verifies it + lean-ctx >= min_version. Key 'top' = the root table; every other key is a [table].",
-  "min_version": "3.10.4",
-  "top": {"shadow_mode": false, "rules_injection": "off", "shell_hook_disabled": true, "read_redirect": "off", "read_dedup": "off", "update_check_disabled": true},
-  "setup": {"auto_inject_skills": false, "auto_inject_rules": false, "auto_update_mcp": false},
-  "value_display": {"mode": "off"},
-  "updates": {"auto_update": false},
-  "telemetry": {"enabled": false},
-  "cloud": {"contribute_enabled": false, "sync_stats_enabled": false, "sync_gain_enabled": false}
- },
- "jcodemunch_config": {
-  "_about": "Global jcodemunch-mcp keys in ~/.code-index/config.jsonc (outside ~/.claude, so a copied or fresh install keeps jcodemunch's stock tool_surface 'counter' = 6 menu tools and every get_context_bundle/plan_turn directive resolves to nothing). installer/jcodemunch_config.py writes them via `jcodemunch-mcp config set`; doctor row jcodemunch-config verifies. Scalars must match; lists are minimum members (extras such as D:\\Projects are kept); {HOME} = this user's home.",
-  "keys": {
-   "tool_surface": "full",
-   "trusted_folders": ["{HOME}"],
-   "max_folder_files": 8000,
-   "max_index_files": 20000,
-   "extra_ignore_patterns": ["attic/**", "**/attic/**", "**/node_modules/**", "**/*.umd.js", "**/*.min.js", "**/.playwright-mcp/**", "**/.claude/**", "**/dist/**", "**/build/**", "**/coverage/**", "**/test-results/**", "**/playwright-report/**", "**/graphify-out/**"],
-   "use_ai_summaries": true,
-   "summarizer_provider": "openai",
-   "summarizer_model": "qwen2.5-coder:3b"
-  }
- },
- "mods": {
-  "_about": "Claude Code mods (in-process TypeScript function-hook plugins) kept in this repo under mods/<id>/. render.py turns `enabled` into env.CLAUDE_CODE_PLUGIN_DIRS (absolute paths, os.pathsep-joined) so every session on every machine loads them. The mods API is early access: `claude_version` is the minimum verified release; the doctor passes any later patch of the same minor and warns below it or on a newer minor (bump it after `scripts/validate_mods.py` passes there). Disable a mod by removing it here and re-rendering.",
-  "claude_version": "2.1.288",
-  "enabled": ["mercy"]
- },
- "user_space": {
-  "_about": "Base tools a brand-new Linux/macOS user lacks, installed WITHOUT sudo into ~/.local by installer/userspace.py (node/claude/uv/gh), installer/ollama_setup.py (ollama + models) and installer/ostools.py (apt-only OS tools: tried with root or `sudo -n`, otherwise ONE batched command printed at the end; never a failure). Claude Code is pinned to mods.claude_version so the mods row passes on a fresh machine.",
-  "node": {"major": 22, "min": 18},
-  "claude": {"installer": "https://claude.ai/install.sh"},
-  "gh": {
-   "version": "2.102.0",
-   "download": "https://github.com/cli/cli/releases/download/v{version}/gh_{version}_linux_{arch}.tar.gz",
-   "sha256": {
-    "amd64": "bb766f710eef8ede859c18578c72c327597cd4c8a85b06001b1f3843c6019386",
-    "arm64": "7862c86c72f43df3a2d93ddde6f473285b4e2af61b494849846827e513ef6484"
-   },
-   "note": "pinned release + SHA-256 (the release's checksums.txt); bump both together."
-  },
-  "ollama": {
-   "version": "v0.35.1",
-   "download": "https://github.com/ollama/ollama/releases/download/{version}/ollama-{os}-{arch}.tar.zst",
-   "sha256": {
-    "linux-amd64": "9fcd79ac4575b2bd31b992eee18b1000c8ad126b451627c8f8cd091714cfbb10",
-    "linux-arm64": "b1b1c85d25136b256d3740f6ecd2f7c0105e8ca71642fd6ff2fc199f3cefd69d"
-   },
-   "models": ["all-minilm", "qwen2.5-coder:3b"],
-   "note": "pinned release + SHA-256 (the release's sha256sum.txt) into ~/.local (no sudo); a `systemctl --user` unit ONLY when none exists and this is the binary the installer put in ~/.local/bin, else a detached `ollama serve` while the models are pulled."
-  },
-  "gitleaks": {"version": "8.30.1",
-   "download": "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_linux_{arch}.tar.gz",
-   "sha256": {"x64": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
-              "arm64": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080"},
-   "note": "layer 1 of scripts/golive.py's secrets scan; pinned release + SHA-256 (gitleaks_8.30.1_checksums.txt); bump both together. Linux only, no sudo."},
-  "lightpanda": {"version": "1.0.2",
-   "download": "https://github.com/lightpanda-io/browser/releases/download/{version}/{asset}",
-   "assets": {"linux-x64": {"name": "lightpanda-x86_64-linux", "sha256": "ae7d01d261efb9e480e18ce3424533332883863bcf70b12a4321b5733f37e19e"},
-              "linux-arm64": {"name": "lightpanda-aarch64-linux", "sha256": "ac546dfc43c533430da92b75ab36f2a29da7d6324d5d38baf606ef2e0d849345"},
-              "darwin-x64": {"name": "lightpanda-x86_64-macos", "sha256": "91a775ecc67937d8d79c1b1a315748e52157804f18f629c6e1c6332a46255fc6"},
-              "darwin-arm64": {"name": "lightpanda-aarch64-macos", "sha256": "9f3ee749a55d1abc5f8fdda0d9559c3b2abcec5bff5bfe902bc06c0a89538ec4"}},
-   "note": "basetools.ensure_lightpanda: the raw release binary into ~/.local/bin, sha256 from the GitHub release digests (linux-x64 equals the owner PC's verified binary, 2026-10-31); bump version and all four hashes together. POSIX only (no Windows build)."},
-  "lean_ctx": {
-   "version": "3.10.5",
-   "npm_pkg": "lean-ctx-bin",
-   "exe": "lean-ctx",
-   "download": "https://github.com/yvgude/lean-ctx/releases/download/v{version}/{asset}",
-   "assets": {
-    "linux-x64": {"name": "lean-ctx-x86_64-unknown-linux-musl.tar.gz", "sha256": "d9937d4277dfc73413ba1f260bce2bed87ef3c9b1d0fcde3277ed3dc16d5bee7"},
-    "linux-arm64": {"name": "lean-ctx-aarch64-unknown-linux-musl.tar.gz", "sha256": "ed83795987b21f689ea3b331d3df84fa06e4d5c83951e11b2f676e961ee75174"},
-    "darwin-x64": {"name": "lean-ctx-x86_64-apple-darwin.tar.gz", "sha256": "0343fd6b013f1999122ddd00aa4817bed272d4a1b7f0f65151f5303b26e3434e"},
-    "darwin-arm64": {"name": "lean-ctx-aarch64-apple-darwin.tar.gz", "sha256": "b5a899ea2010205af97263b0d2fdd86f785d7a4522f16c520c79685b72fb9dbd"},
-    "windows-x64": {"name": "lean-ctx-x86_64-pc-windows-msvc.zip", "sha256": "72a5ba9f6ecf2420192ef61a1f9eb83f2e482fb22e6b62d201422a2c772d320c"}
-   },
-   "note": "the release binary for the script-less lean-ctx-bin install (F2); hashes from the v3.10.5 release's SHA256SUMS. Linux takes musl (static, no glibc floor). Bump with the npm pin in deps (tests/test_leanctx_pinned.py)."
-  },
-  "windows": {
-   "_about": "Windows base tools, per user and without admin, into $AGENTIC_MERCY_TOOLS_DIR (default %LOCALAPPDATA%\\Programs\\agentic-mercy) by installer/wintools.py (+ winollama.py); install.ps1 reads `python` from here. Every download is a pinned version + SHA-256 per arch (x64 / arm64); `url` takes {version} {tag} {arch} (the tool's own `arch` names). Bump a version and its hashes together. claude.version must equal mods.claude_version. python is x64 only (arm64 Windows runs the x64 build).",
-   "python": {
-    "version": "3.14.8",
-    "url": "https://www.python.org/ftp/python/{version}/python-{version}-{arch}.exe",
-    "arch": {"x64": "amd64"},
-    "sha256": {"x64": "759be887b96e736a3ca886daf8d575f18fcae1a09efab6902f42d59e8999f8ef"},
-    "signer": "Python Software Foundation",
-    "note": "python.org publishes MD5 + sigstore only: this SHA-256 was computed from the signed installer; install.ps1 also requires a Valid Authenticode signature by `signer`."
-   },
-   "git": {
-    "version": "2.56.0",
-    "tag": "v2.56.0.windows.1",
-    "url": "https://github.com/git-for-windows/git/releases/download/{tag}/PortableGit-{version}-{arch}.7z.exe",
-    "arch": {"x64": "64-bit", "arm64": "arm64"},
-    "sha256": {"x64": "eceb5e061aa90df2f69ddd3e90f0030e1b8037a7829934bc40e4be1caa1accc1", "arm64": "edd9bd32aefa5d2bd4b938c38c18ceca306a7f6b29a6951cd6a4bb16d9d28d8f"},
-    "note": "PortableGit, not MinGit: MinGit has no bash.exe, which Claude Code's Bash tool needs."
-   },
-   "node": {
-    "version": "22.23.3",
-    "url": "https://nodejs.org/dist/v{version}/node-v{version}-win-{arch}.zip",
-    "arch": {"x64": "x64", "arm64": "arm64"},
-    "strip": 1,
-    "sha256": {"x64": "2b0ff57b049cda1bbcea2240eec20467018713c1efe1f7360c2681859b90ed71", "arm64": "33dad22e4cef5ee8f9fbb1b0d037fdacd0e56d12a4580f0d63f68b894deab535"}
-   },
-   "claude": {
-    "version": "2.1.288",
-    "url": "https://downloads.claude.ai/claude-code-releases/{version}/{arch}/claude.exe",
-    "arch": {"x64": "win32-x64", "arm64": "win32-arm64"},
-    "sha256": {"x64": "84304f7d4b0cd0ebcbe8318695a260151b48991a6659c3366fdd5da290c0ab91", "arm64": "5015d2b92866232b85384ac6e5eef4ff155418a92123503e52714c29186af8c6"},
-    "note": "the checksums are the per-version manifest.json of downloads.claude.ai; the exe then runs `claude.exe install {version}` (-> %USERPROFILE%\\.local\\bin)."
-   },
-   "uv": {
-    "version": "0.12.23",
-    "url": "https://github.com/astral-sh/uv/releases/download/{version}/uv-{arch}-pc-windows-msvc.zip",
-    "arch": {"x64": "x86_64", "arm64": "aarch64"},
-    "sha256": {"x64": "75d05de6762778c31ee183398de7dd15093fad0ed90b1f236d8205ea5ec00c90", "arm64": "13294e232ececbe709c06b74e6ced06f2a225ea5591476685362f22be56a50d5"}
-   },
-   "gh": {
-    "version": "2.102.0",
-    "url": "https://github.com/cli/cli/releases/download/v{version}/gh_{version}_windows_{arch}.zip",
-    "arch": {"x64": "amd64", "arm64": "arm64"},
-    "sha256": {"x64": "ae64e556ecc240b200f7eba60d550e4bb60d78e860e69dd88c449405b86067f4", "arm64": "5dcf12aa8525eabd0c46ec414f323ab6cf65229fc2cd46543cc705001bbaf223"}
-   },
-   "ollama": {
-    "version": "v0.35.1",
-    "url": "https://github.com/ollama/ollama/releases/download/{version}/ollama-windows-{arch}.zip",
-    "arch": {"x64": "amd64", "arm64": "arm64"},
-    "sha256": {"x64": "dc50b9ca7f9023c86525012632cd1615b093d0407987444a7f62ecab617e8e93", "arm64": "1aced40f0654eae8ef1ba07fa101be4b48225308288b0f54c5681ccf1e4199db"},
-    "min_free_gb": 4,
-    "note": "the plain zip (no tray app); models come from user_space.ollama.models. Keep the version in step with user_space.ollama."
-   }
-  },
-  "os_tools": [
-   {"bin": "tmux", "apt": ["tmux"], "why": "session restore (claude-restore, OOM stage 3)"},
-   {"bin": "canberra-gtk-play", "apt": ["gnome-session-canberra", "libcanberra-gtk3-module"], "why": "UI deck sounds", "gui": true},
-   {"bin": "notify-send", "apt": ["libnotify-bin"], "why": "UI deck desktop notifications", "gui": true},
-   {"bin": "ss", "apt": ["iproute2"], "why": "/ports card and the ports watch"},
-   {"bin": "pw-play", "apt": ["pipewire-bin"], "why": "UI deck sound fallback", "gui": true},
-   {"bin": "curl", "apt": ["curl"], "why": "uv and Claude Code installers"}
-  ],
-  "human_only": [
-   "Run `claude` once and sign in (account login).",
-   "Inside Claude Code run /mcp and authorize openart (OAuth). Higgsfield is the claude.ai connector (mcp__claude_ai_higgsfield__*), enabled at claude.ai, not an MCP here.",
-   "Run `gh auth login` (the github MCP reads its token from it)."
+   {"id": "egm@egm", "note": "0.2.0. Google's Elephant-Goldfish: its fresh readers test a specification in the workflow `spec`. Read before pinning: no hook, server or program, the readers can only read."},
+   {"id": "claude-security@claude-plugins-official", "enabled": false, "note": "Scans a whole app for holes with many agents. Installed and switched off, so that no session pays for its 17 agents and 6 skills; the skill app-security-scan switches it on for one separate run. Its licence forbids passing it on: nothing of it may stand in this repository."}
   ]
  },
- "post_steps": [
-  {"id": "playwright-chromium", "cmd": ["npx", "-y", "@playwright/mcp@0.0.83", "install-browser", "chrome-for-testing", "--no-remove"], "network": true, "optional": true, "note": "the browser build the pinned MCP itself expects (--browser chromium = chrome-for-testing); keep the version in step with the mcp entry (tests/test_manifest_wp7.py). --no-remove keeps other projects' browsers."},
-  {"id": "vendor-skills", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/vendor_skill.py", "--all"], "network": true, "optional": true, "note": "re-vendor all third-party skills at their pinned refs (hooks/skills-sources.json) + rebaseline R10."},
-  {"id": "impeccable-engine", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/impeccable_engine.py"], "network": true, "optional": true, "note": "design trio (v5.2.0): fetch the vendored Impeccable skill's engine once through its own launcher (pinned in skills/impeccable/scripts/VERSION, SHA-256 checked against engine-checksums.txt, into ~/.impeccable) so ui-quality-autorun and the design act work from the first session; offline exits 3 = SKIP and the daily self-heal retries."},
-  {"id": "openmontage", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/openmontage_engine.py"], "network": true, "optional": true, "timeout": 2200, "note": "video skills (v5.4.0): shallow checkout of OpenMontage at the pin in scripts/openmontage_engine.py into ~/.local/share/openmontage (AGPL-3.0, kept out of this repo), then its own `make setup` (.venv, requirements, Remotion npm install, piper-tts) so the openmontage skill works from the first session; never resets a checkout with local edits; without git/make/npm or offline exits 3 = SKIP and the daily self-heal retries."},
-  {"id": "gen-invoke-skills", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/gen-invoke-skills.py"], "optional": true, "note": "render the /invoke delegator skills from model-policy + categories."},
-  {"id": "gen-agent-skill-blocks", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/gen-agent-skill-blocks.py"], "optional": true, "note": "sync agent skill-loading blocks from routing config."},
-  {"id": "build-skills-index", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/build-skills-index.py"], "optional": true, "note": "rebuild the ranked skills catalog."},
-  {"id": "build-trigger-floor", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/build-trigger-floor.py"], "optional": true, "note": "rebuild the never-miss trigger floor."},
-  {"id": "validate-skills", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/validate_skills.py"], "note": "R1..R10 incl. R9 floor guard + R10 upstream-intactness (fails the install on a broken catalog or an edited locked skill)."},
-  {"id": "validate-mods", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/validate_mods.py"], "note": "static contract per manifest mod, then `claude plugin validate --strict` + `claude plugin test` when the claude CLI is on PATH (static only otherwise)."},
-  {"id": "oomguard", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/installer/oomguard_setup.py", "--apply"], "optional": false, "note": "OOM guard L0/L1/L3 install: DefaultOOMPolicy drop-in, claude-memwatch + claude-restore units, PATH block for bin/claude, attach live sessions; user level, idempotent, no sudo; SKIP without a systemd user manager"},
-  {"id": "machines-split", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/split_machines_file.py", "--apply"], "optional": true, "note": "keep the imported machines file under 6,000 chars; journal beside it, not imported; SKIP when the file is absent (fresh clone, CI)"},
-  {"id": "plan-tier", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/plan-tier-detect.py", "--quiet"], "optional": true, "note": "write state/plan-tier.json (the only credentials reader; never logs token material) before workflows render"},
-  {"id": "build-workflows", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/build_workflows.py", "--quiet"], "optional": true, "note": "render workflows/src/*.js.tpl for the detected plan tier (state/plan-tier.json) -> workflows/*.js, index.json, .rendered.json; idempotent, < 100 ms"},
-  {"id": "library-check", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/scripts/build_library_index.py", "--check"], "network": false, "optional": true, "note": "library/INDEX.json must match library/ecc; rebuild with build_library_index.py after vendor_library.py"}
- ],
- "doctor_probes": {
-  "link_doctor": true,
-  "oomguard": true,
-  "ollama": {"models": ["all-minilm", "qwen2.5-coder:3b"], "note": "probes <ollama>/api/tags (OLLAMA_HOST else 127.0.0.1:11434). all-minilm = jcodemunch/jdocmunch semantic-search embeddings; qwen2.5-coder:3b = jcodemunch AI summaries (WARN-only). Install: https://ollama.com then `ollama pull all-minilm qwen2.5-coder:3b`."},
-  "interpreter_check": true,
-  "mcp_roster": ["jcodemunch", "jdocmunch", "graphify", "lean-ctx", "memory", "sequential-thinking", "context7", "github", "playwright", "lightpanda", "browser-tools-mcp", "markdownify", "semgrep", "reticle", "drawio", "openart"],
-  "generated_checks": [
-   ["{PYTHON}", "{CLAUDE_DIR}/hooks/gen-invoke-skills.py", "--check"],
-   ["{PYTHON}", "{CLAUDE_DIR}/hooks/gen-agent-skill-blocks.py", "--check"]
+ "retired": {
+  "_about": "What earlier versions installed and this one does not. Taken off a machine only in the exact form we put it there.",
+  "mcp": [
+   {"name": "github", "ours": "npx -y @modelcontextprotocol/server-github@\\d|github-mcp-launcher\\.py", "why": "abandoned upstream; gh does the work"},
+   {"name": "browser-tools-mcp", "ours": "npx -y @agentdeskai/browser-tools-mcp@\\d", "why": "request forgery hole, never used"},
+   {"name": "markdownify", "ours": "npx -y mcp-markdownify-server@\\d", "why": "published holes, never used"},
+   {"name": "memory", "ours": "npx -y @modelcontextprotocol/server-memory@\\d", "why": "Claude Code's own memory took over; memory/memory.jsonl stays"},
+   {"name": "lean-ctx", "ours": "lean-ctx.* env:LEAN_CTX_VALUE_DISPLAY", "why": "Edit does the same; it rewrote settings"},
+   {"name": "reticle", "ours": "npx -y @reticlehq/server@\\d", "why": "belongs to single projects"},
+   {"name": "drawio", "ours": "npx -y @drawio/mcp@\\d", "why": "never used; add it when a diagram needs it"}
   ],
-  "model_routing": ["workflow_model_guard_args", "judges_opus_executors_escalate"]
- }
+  "plugins": ["superpowers@claude-plugins-official", "claude-session-driver@superpowers-marketplace", "superpowers-lab@superpowers-marketplace", "elements-of-style@superpowers-marketplace", "andrej-karpathy-skills@karpathy-skills", "firecrawl@claude-plugins-official", "tokeneconomizer@tokeneconomizer"],
+  "marketplaces": ["superpowers-marketplace", "karpathy-skills", "tokeneconomizer"],
+  "npm": ["tdd-guard@1.7.0", "tdd-guard-vitest@0.2.0", "mmx-cli@1.0.26", "pyright@1.1.414"],
+  "uv_tools": ["jcodemunch-mcp", "jdocmunch-mcp", "graphifyy", "semgrep"],
+  "folders": ["~/.local/share/claude-graphify-venv"],
+  "workflows": ["invoke.js", "invoke-fullstack.js", "research.js", "index.json", ".rendered.json"]
+ },
+ "jcodemunch_config": {
+  "_about": "Keys in ~/.code-index/config.jsonc. Written through the program's own `config set`. Numbers are minimums, lists are minimum members, a map of texts gets the entries it lacks, everything else must match.",
+  "keys": {"tool_surface": "full", "tool_profile": "core", "tool_tier_bundles": {"core": ["resolve_repo", "search_symbols", "search_text", "get_file_outline", "get_symbol_source", "get_file_tree", "get_ranked_context", "check_references", "find_importers", "get_call_hierarchy", "get_blast_radius", "get_changed_symbols", "check_delete_safe", "get_hotspots"]}, "disabled_tools": ["jcodemunch_guide"], "extra_extensions": {".pyi": "python", ".zsh": "bash"}, "trusted_folders": ["{HOME}"], "max_folder_files": 2000, "cli_max_folder_files": 200000, "max_index_files": 200000, "extra_ignore_patterns": ["attic/**", "**/attic/**", "**/node_modules/**", "**/*.umd.js", "**/*.min.js", "**/.playwright-mcp/**", "**/.claude/**", "**/dist/**", "**/build/**", "**/coverage/**", "**/test-results/**", "**/playwright-report/**", "**/graphify-out/**"], "use_ai_summaries": true, "summarizer_provider": "openai", "summarizer_model": "qwen2.5-coder:3b", "turn_budget_tokens": 0, "surface_offer_seen": true},
+  "_why": "turn_budget_tokens: after 20,000 tokens it told the model to stop exploring, counted over all agents of a session together. surface_offer_seen: it asked Claude to tell the user about its short tool list, which is chosen here."
+ },
+ "mods": {
+  "_about": "Claude Code mods under mods/<id>/, loaded through env.CLAUDE_CODE_PLUGIN_DIRS of the rendered settings.",
+  "enabled": ["mercy"]
+ },
+ "post_steps": [
+  {"id": "browser", "cmd": ["{NODE}", "{NPM}/@playwright/mcp/cli.js", "install-browser", "chrome-for-testing", "--no-remove"], "network": true, "note": "The browser build of exactly this playwright version; other projects' browsers stay."},
+  {"id": "plan-tier", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/plan-tier-detect.py", "--quiet"], "note": "Which plan the login has decides the models."}
+ ],
+ "human_only": ["Run `claude` once and sign in.", "In Claude Code, run /mcp and authorize openart (images and video). Higgsfield is a connector you switch on at claude.ai.", "Run `gh auth login` if you use GitHub."]
 }

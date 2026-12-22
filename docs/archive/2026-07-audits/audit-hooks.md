@@ -194,7 +194,7 @@ shim, unreferenced by any live chain). Cosmetic.
 ### M1. `tdd-guard-go` reporter binary
 Not found on PATH, ~/go/bin, ~/.local/bin, or nvm bin. No HOOK shells to it directly
 (hooks call only `tdd-guard`), but the TDD doctrine's red/green pipeline needs it:
-`rules/tdd-doctrine.md` — GO_UDP `make tdd` = `go test -json | tdd-guard-go` writes
+`rules/tdd-doctrine.md` — a Go project's `make tdd` = `go test -json | tdd-guard-go` writes
 `test.json`. Without it, tdd-guard advisories in Go projects run with no test state
 (permanent "no failing test" warnings).
 **Fix:** `go install github.com/nizos/tdd-guard/reporters/go/cmd/tdd-guard-go@latest`
@@ -215,11 +215,11 @@ lost).
 **Fix:** restore `plans/` from the git backup (see B2); if unrecoverable, remove the
 `plans/` row from the root dox index and the two doc references.
 
-### M4. GO_UDP project absent from this machine
-`rules/tdd-doctrine.md` says "GO_UDP backend is active"; no UDP_PLATFORM directory
+### M4. The Go project is absent from this machine
+`rules/tdd-doctrine.md` says that its backend is active; no such directory
 found anywhere under ~. Not a hooks defect, but the tdd rules point at a
 project that is not restored yet.
-**Fix:** re-clone the GO_UDP repo, or note in rules that it lives elsewhere.
+**Fix:** clone it again, or note in rules that it lives elsewhere.
 
 ### M5. (Informational, no action) legacy snapshots
 `hooks/legacy-prompt-stack.json` and `hooks/legacy-settings-hooks.json` are referenced

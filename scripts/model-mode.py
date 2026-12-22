@@ -1,87 +1,64 @@
 #!/usr/bin/env python3
-"""Set/clear/show the subagent model mode for the CURRENT repo (per-repo, not global).
+"""model-mode.py: shows what decides the subagent models in this repository, or changes its pin.
 
-Usage (run from inside the repo):
-  model-mode.py haiku | sonnet | opus | fable   # pin this model for THIS repo only (capped to the plan tier)
-  model-mode.py clear | off | smart              # remove this repo's pin -> smart routing
-  model-mode.py show | status                    # this repo's pin, the global flags, plan tier, usage guard
+    model-mode.py                              the pin, open sessions with a mode, the plan, the usage guard
+    model-mode.py opus | sonnet | haiku | fable [effort]
+                                               pin this repository (the same as saying "use opus for this project"); with
+                                               low | medium | high | xhigh | max behind it, its agents think at least that hard
+    model-mode.py clear                        remove the pin
+    model-mode.py own <session> <model> <level>     for the mercy mod: the session itself now runs at this level (lib/model_state,
+                                               own_effort); prints the effort his words still ask for, or nothing
 
-Global kill-switch (every repo, wins over the per-repo pin; capped to the plan tier too):
-  touch ~/.claude/state/<mode>-only-mode   /   rm ~/.claude/state/<mode>-only-mode
+The owner sets modes with his words in a prompt (hooks/lib/model_intent.py); this is for looking and for repairs.
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
 from pathlib import Path
 
-_HOOKS = Path(__file__).resolve().parent.parent / "hooks"
-sys.path.insert(0, str(_HOOKS))
-try:
-    from lib import model_mode as mm
-except Exception as exc:  # pragma: no cover
-    print(f"model-mode: cannot load helper ({exc})", file=sys.stderr)
-    raise SystemExit(1)
-
-_CLEAR = ("clear", "off", "smart", "none", "reset", "auto")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
+from lib import model_mode, model_state  # noqa: E402
 
 
-def _tier_rows() -> list[str]:
-    try:
-        from lib import plan_tier, usage_guard
-
-        t = plan_tier.read()
-        tier = f"{t['tier']} ({t.get('source', 'none')}; ceiling {plan_tier.ceiling(t['tier'])})"
-        u = usage_guard.state()
-        if u.get("active"):
-            until = time.strftime("%H:%M", time.localtime(u["resets_at"])) if u.get("resets_at") else "reset"
-            pct = f"{u['pct']:.0f}% " if u.get("pct") is not None else ""
-            usage = f"active {pct}until {until}"
-        else:
-            usage = "inactive"
-    except Exception:  # noqa: BLE001
-        tier, usage = "(unknown)", "inactive"
-    return [f"plan tier           : {tier}", f"usage guard         : {usage}"]
+def status(cwd: str) -> list[str]:
+    from lib import model_intent, plan_tier, usage_guard
+    tier = plan_tier.read()
+    guard = usage_guard.state()
+    least, usual = model_state.pin_effort(cwd), model_mode.least_effort(model_mode.load_policy(), tier["tier"])
+    rows = [f"repository    {model_state.repo_key(cwd)}", f"pin           {model_state.pinned(cwd) or 'none'}" + (f", at least {least} effort" if least else ""),
+            f"plan          {tier['tier']} (up to {plan_tier.ceiling(tier['tier'])}{f', every agent at {usual} effort' if usual else ''})"]
+    until = f" until {time.strftime('%a %H:%M', time.localtime(guard['resets_at']))}" if guard["resets_at"] else ""
+    used = f"{guard['pct']:.0f} % of the {str(guard['window'] or 'current').replace('_', ' ')} window used" if guard["pct"] is not None else "no reading"
+    rows.append(f"usage guard   {'on' + until if guard['active'] else 'off'} ({used})")
+    for f in sorted((model_state.state_dir() / "model-modes" / "sessions").glob("*.json"), key=lambda p: -p.stat().st_mtime)[:5]:
+        his = model_state.load(f)
+        level = (his.get("effort") or {}).get("level")
+        said = [model_intent.describe(his.get("active")), f"{level.capitalize()} effort." if level else ""]
+        if any(said):
+            rows.append(f"session {f.stem[:8]}  {' '.join(filter(None, said))}")
+    return rows
 
 
 def main(argv: list[str]) -> int:
-    arg = argv[0].lower() if argv else "show"
-    cwd = os.getcwd()
-    key = mm.repo_key(cwd)
-
-    if arg in mm.MODES:
-        if not mm.set_mode(cwd, arg):
-            print("[model-mode] could not write the mode file", file=sys.stderr)
+    word, cwd = (argv[0].lower() if argv else "status"), os.getcwd()
+    if word == "own" and len(argv) == 4:
+        print(model_state.own_effort(*argv[1:]) or "")
+        return 0
+    if word in model_mode.MODES and len(argv) <= 2 or word == "clear" and len(argv) == 1:
+        level = argv[1].lower() if len(argv) == 2 else ""
+        if level and level not in model_state.EFFORTS:
+            print(f"model-mode: {level} is no effort ({', '.join(model_state.EFFORTS)})", file=sys.stderr)
+            return 2
+        if not model_state.set_pin(cwd, None if word == "clear" else word, level):
+            print("model-mode: the pin could not be written", file=sys.stderr)
             return 1
-        why = mm.cap_reason(arg)
-        if why:
-            print(f"[model-mode] {why}")
-        else:
-            print(f"[model-mode] {key} -> {arg}  (this repo only; other repos unaffected)")
-        return 0
-    if arg in _CLEAR:
-        mm.set_mode(cwd, None)
-        print(f"[model-mode] {key} pin cleared -> smart routing")
-        return 0
-    if arg in ("show", "status"):
-        try:  # the guards' flag files: <claude_dir>/<session_flags.dir>/, not state_dir() (P7)
-            policy = json.loads((_HOOKS / "model-policy.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            policy = {}
-        flags = mm.global_flags(policy)
-        pin = mm.forced_mode(cwd)
-        print(f"repo key            : {key}")
-        print(f"this-repo pin       : {pin or '(none)'}")
-        print(f"global kill-switch  : {', '.join(flags) or '(none)'}")
-        for row in _tier_rows():
-            print(row)
-        print(f"EFFECTIVE (guards)  : {flags[0] if flags else (pin or 'smart routing')}")
-        return 0
-
-    print(__doc__)
-    return 2
+    elif word not in ("status", "show"):
+        print(__doc__)
+        return 2
+    print("\n".join(status(cwd)))
+    return 0
 
 
 if __name__ == "__main__":

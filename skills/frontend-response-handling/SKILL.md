@@ -1,20 +1,6 @@
 ---
 name: frontend-response-handling
-description: "Canonical frontend API integration: success-envelope parsing, one normalized error shape, and backend-driven list/filter/sort/pagination behavior across the API module, store/query layer, and component boundaries."
-when_to_use: Use when writing or reviewing frontend API modules, fetch/SDK wrappers, query layers, thunks, or any code that parses backend responses or maps transport errors.
-paths:
-  - "**/api/**/*.{ts,tsx}"
-  - "**/*api*.{ts,js}"
-metadata:
-  schema: 1
-  category: frontend
-  surfaces: [frontend]
-  platforms: [linux, darwin, windows]
-  token-cost: 792
-  triggers:
-    keywords: [api module, fetch, sdk wrapper, response envelope, normalized error, NormalizedApiError, success parsing, error handling, query layer, thunk, pagination, sortBy, sortOrder, backend-driven]
-    paths: [/api-client, /api/, api.js, api.ts, /services/]
-    intents: [frontend, implement]
+description: "The owner's way to call the backend from the frontend: API module parses the envelope, one normalized error shape, typed data to the store. Use when wiring a screen to an API, writing an API module, thunk or query, or when an error or response is shown wrongly."
 ---
 # Frontend Response Handling
 

@@ -114,6 +114,14 @@ def test_no_color_strips_escapes_and_color_adds_them(run, repo):
     assert ESC + "[" in colored
 
 
+def test_a_name_from_a_repository_cannot_steer_the_terminal(run, repo):
+    """An agent, a branch or a model can be named by whoever wrote the opened repository."""
+    _git(repo, "checkout", "-q", "-b", "fix/\u202eabc")
+    out = run({**full_payload(repo), "agent": {"name": "a\x1b]0;x\x07b\nc"}, "model": {"display_name": "Opus\x1b[2J 5.6"}}).stdout.decode()
+    assert out.count("\n") == 1 and out.rstrip("\n").isprintable()
+    assert "Opus" in out and "fix/abc" in out
+
+
 @pytest.mark.parametrize("pct,code", [(10, 78), (49, 78), (50, 220), (79, 220), (80, 203), (100, 203)])
 def test_context_colour_thresholds(run, pct, code):
     out = run({"context_window": {"used_percentage": pct}}, env={"NO_COLOR": None}).stdout.decode()
@@ -121,11 +129,21 @@ def test_context_colour_thresholds(run, pct, code):
 
 
 def test_seven_day_only_at_fifty_and_zero_cost_hidden(run):
+    five = {"used_percentage": 10}
     low = run({"cost": {"total_cost_usd": 0},
-               "rate_limits": {"seven_day": {"used_percentage": 49}}}).stdout.decode()
+               "rate_limits": {"five_hour": five, "seven_day": {"used_percentage": 49}}}).stdout.decode()
     assert "7d" not in low and "$" not in low
-    high = run({"rate_limits": {"seven_day": {"used_percentage": 50}}}).stdout.decode()
+    high = run({"rate_limits": {"five_hour": five, "seven_day": {"used_percentage": 50}}}).stdout.decode()
     assert "7d 50%" in high
+
+
+def test_seven_day_always_shown_without_a_five_hour_block(run):
+    """Verified Ultra accounts have only the weekly limit: no 5-hour block, the 7d reading always shows,
+    with its reset as a local weekday."""
+    reset = 1795860000  # a fixed epoch; the weekday depends on the local zone, so compare against strftime
+    import time as _t
+    out = run({"rate_limits": {"seven_day": {"used_percentage": 3, "resets_at": reset}}}).stdout.decode()
+    assert f"7d 3% ↻{_t.strftime('%a', _t.localtime(reset))}" in out and "5h" not in out
 
 
 def test_resets_at_epoch_and_iso_both_format(run):

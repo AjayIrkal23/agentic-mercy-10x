@@ -1,15 +1,8 @@
-"""W6b hook robustness on Windows, part 1: spawning, console windows, atomic writes and
-appends (A4-02, A4-03, A4-04, A4-05). Part 2: ``test_win_platform_locks.py``; part 3:
-``test_win_robustness_hooks.py``.
-
-Every Windows branch is driven with ``plat.IS_WINDOWS`` monkeypatched, so this file runs
-the same on Ubuntu and Windows (stub ``Popen`` / ``os.replace``). One test runs the real
-thing (4 processes appending).
+"""lib/platform.py under Windows rules, part 1: starting processes without a console window, whole writes and appends. Part 2:
+test_win_platform_locks.py, part 3: test_win_robustness_hooks.py. Windows is simulated with `plat.IS_WINDOWS` and stubs.
 """
 from __future__ import annotations
 
-import importlib.util
-import json
 import os
 import pathlib
 import subprocess
@@ -24,8 +17,6 @@ if str(_HOOKS) not in sys.path:
     sys.path.insert(0, str(_HOOKS))
 
 import dispatch  # noqa: E402
-import dispatch_support as ds  # noqa: E402
-from lib import hook_telemetry as tel  # noqa: E402
 from lib import platform as plat  # noqa: E402
 
 CNW_NG = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
@@ -66,10 +57,7 @@ def _os(monkeypatch, windows: bool):
 _SPAWNS = [
     pytest.param(lambda: plat.spawn_worker(["x"]), id="spawn_worker"),
     pytest.param(lambda: plat.spawn_detached(["x"]), id="spawn_detached"),
-    pytest.param(lambda: dispatch._spawn_async({"id": "t", "cmd": ["x"]}, "SessionStart", "{}", "sid"),
-                 id="dispatch._spawn_async"),
-    pytest.param(lambda: ds.spawn_deferred(["x"], 5, "{}", "sid", "SessionStart", "t"),
-                 id="dispatch_support.spawn_deferred"),
+    pytest.param(lambda: dispatch._spawn({"id": "t", "cmd": ["{PY}", "x.py"]}, "{}"), id="dispatch._spawn"),
 ]
 
 
@@ -138,21 +126,6 @@ def test_popen_new_group_hides_the_window_only_when_output_is_redirected(monkeyp
     assert popen[-1][1]["creationflags"] == 0x00000200
     plat.popen_new_group(["x"], stdout=subprocess.DEVNULL)
     assert popen[-1][1]["creationflags"] == 0x00000200 | 0x08000000
-
-
-def test_index_lifecycle_fallback_spawn_uses_no_window_flags(monkeypatch, popen):
-    spec = importlib.util.spec_from_file_location("il_w6b", _HOOKS / "index-lifecycle.py")
-    il = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(il)
-    monkeypatch.setattr(il, "_LIBS_OK", False)  # the path taken when lib failed to import
-    monkeypatch.setattr(il, "os", types.SimpleNamespace(name="nt"))
-    il._spawn_detached(["x"])
-    assert popen[-1][1]["creationflags"] == CNW_NG
-
-
-def test_dispatch_rewrite_guard_uses_the_shared_shell_tool_set():
-    import tool_compat
-    assert dispatch._is_shell_tool is tool_compat.is_shell_tool and dispatch._is_shell_tool("Bash")
 
 
 # --------------------------------------------------------------------------- #
@@ -233,14 +206,3 @@ def test_append_line_still_writes_when_the_lock_times_out(monkeypatch, tmp_path)
 
 def test_append_line_reports_failure(tmp_path):
     assert plat.append_line(tmp_path / "no-such-dir" / "t.jsonl", b"a\n") is False
-
-
-def test_enqueue_and_telemetry_append_through_append_line(monkeypatch, tmp_path):
-    rec: list = []
-    monkeypatch.setattr(plat, "append_line", lambda p, data: rec.append((str(p), data)) or True)
-    monkeypatch.setenv("CLAUDE_HOOK_STATE_DIR", str(tmp_path / "st"))
-    monkeypatch.setenv("CLAUDE_HOOK_TELEMETRY_DIR", str(tmp_path / "tel"))
-    assert ds.enqueue("sid-1", "lnk", "ctx text") is True
-    tel.record("PreToolUse", "lnk", ms=1)
-    assert rec[0][0].endswith("sid-1.jsonl") and json.loads(rec[0][1])["ctx"] == "ctx text"
-    assert rec[1][0].endswith(".jsonl") and json.loads(rec[1][1])["link_id"] == "lnk"

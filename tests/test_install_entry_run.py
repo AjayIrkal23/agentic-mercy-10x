@@ -32,8 +32,8 @@ PY_ENV = '@echo off\r\necho 314\r\n>> "%~dp0env.txt" echo [%PSExecutionPolicyPre
 
 
 def _scratch_manifest(dst: Path) -> None:
-    m = json.loads((_ROOT / "installer" / "manifest.json").read_text(encoding="utf-8"))
-    py = m["user_space"]["windows"]["python"]
+    m = json.loads((_ROOT / "installer" / "tools.lock.json").read_text(encoding="utf-8"))
+    py = m["tools"]["python"]
     py["url"], py["sha256"] = DEAD_URL, {a: "0" * 64 for a in py["sha256"]}
     dst.write_text(json.dumps(m), encoding="utf-8")
 
@@ -45,7 +45,7 @@ def _run_ps1(tmp_path, args, fake_python=None, repo_name="repo", manifest=True, 
     (repo / "installer").mkdir(parents=True)
     shutil.copy(_ROOT / "install.ps1", repo / "install.ps1")
     if manifest:
-        _scratch_manifest(repo / "installer" / "manifest.json")
+        _scratch_manifest(repo / "installer" / "tools.lock.json")
     (repo / "install.py").write_text("", encoding="utf-8")
     if setup:
         setup(repo)
@@ -69,7 +69,7 @@ def test_the_scratch_manifest_cannot_fetch_the_real_python(tmp_path):
     """A7v2-04: the second, independent guard of every run below: a regressed sandbox check would hit a dead
     URL with a zero hash, not python.org."""
     _scratch_manifest(tmp_path / "m.json")
-    py = json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))["user_space"]["windows"]["python"]
+    py = json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))["tools"]["python"]
     assert py["url"] == DEAD_URL and set(py["sha256"].values()) == {"0" * 64}
 
 

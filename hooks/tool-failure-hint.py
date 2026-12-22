@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
 """tool-failure-hint.py — PostToolUseFailure advisory.
 
-Turns the most-misdiagnosed tool failures into a one-line hint (<= 220 chars;
-rules/claude-infra.md, "Misdiagnosis order"):
-  Edit/Write whose error mentions "has not been read" or "Read deny"
-      -> Read the exact file, then retry immediately.
-  Bash whose error contains "path escapes project root"
-      -> lean-ctx PathJail intercepted it; re-run as plain Bash.
+Turns the most-misdiagnosed tool failures into a one-line hint (<= 220 chars). What Claude Code's own error text says already is not repeated:
   Bash/PowerShell killed by SIGKILL (error starts "Exit code 137"/"-9", or a bare "Killed" line)
       -> a kill in state/oomguard.events within 90 s (kernel, systemd-oomd, user manager,
          memwatch) is named: the failure is likely collateral; else, with a tool memory
@@ -15,7 +10,7 @@ rules/claude-infra.md, "Misdiagnosis order"):
   mcp__<server>__* failing twice in a session on a health code (state/<sid>.mcp-unhealthy.json)
       -> name the server and the normalised reason (401/403/429/503/transport); any other
          error (not found, bad id, validation) is the call's fault, not the server's: silent.
-A fresh memory tier above ok (state/mem-pressure.json) adds one line. Anything else -> {}.
+A fresh critical memory tier (state/mem-pressure.json) adds one line. Anything else -> {}.
 Fail-open: any error prints {} and exits 0.
 """
 from __future__ import annotations
@@ -32,7 +27,7 @@ from tool_compat import is_shell_tool  # noqa: E402
 
 try:
     from lib import platform as plat  # noqa: E402
-except Exception:  # noqa: BLE001 - legacy hints still work without the lib
+except Exception:  # noqa: BLE001 - then it has nothing to say
     plat = None
 
 MAX_CHARS = 220
@@ -61,16 +56,6 @@ def _now() -> float:
 
 def _state() -> Path:
     return plat.state_dir()
-
-
-def hint(tool: str, error: str) -> str:
-    err = (error or "").lower()
-    if tool in ("Edit", "Write") and ("has not been read" in err or "read deny" in err):
-        return ("Edit/Write failed because the file was not read first: Read the exact "
-                "file, then retry the edit immediately (no other call in between). Do not shell out.")
-    if is_shell_tool(tool) and "path escapes project root" in err:
-        return "lean-ctx PathJail intercepted this command; re-run it as plain Bash (not ctx_shell)."
-    return ""
 
 
 def normalize_reason(text: str) -> str:
@@ -121,7 +106,7 @@ def _append_kill(row: dict) -> None:
     except Exception:  # noqa: BLE001 - fall through to a plain append
         pass
     try:
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o644)
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o600)
         try:
             os.write(fd, data)
         finally:
@@ -134,8 +119,8 @@ def _tier_line() -> str:
     try:
         d = json.loads((_state() / "mem-pressure.json").read_text(encoding="utf-8"))
         level = d.get("level")
-        if level in ("warn", "crit") and _now() - float(d.get("ts", 0)) <= TIER_STALE_S:
-            return f"memory tier {level}: wait for ok before heavy commands"
+        if level == "crit" and _now() - float(d.get("ts", 0)) <= TIER_STALE_S:
+            return "Free memory is critically low right now."
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return ""
@@ -156,11 +141,12 @@ def memory_hint(payload: dict, err: str) -> str:
     cap = _tool_cap()
     if not cap:
         return ""
+    from lib.scrub import scrub
     _append_kill({"ts": _now(), "kind": "kill", "source": "toolcap", "tool": tool, "limit": cap,
-                  "cmd": str((payload.get("tool_input") or {}).get("command", ""))[:80],
+                  "cmd": scrub(str((payload.get("tool_input") or {}).get("command", "")))[:80],
                   "sid": payload.get("session_id")})
-    return (f"the command was likely killed by the tool memory cap ({cap}); split the work, lower "
-            f"parallelism, or run it as a detached builder. {_tier_line()}").strip()
+    return (f"the command was likely killed by the tool memory cap ({cap}), which the commands of all sessions share; "
+            f"split the work or lower its parallelism. {_tier_line()}").strip()
 
 
 def mcp_hint(payload: dict, err: str) -> str:
@@ -181,7 +167,7 @@ def mcp_hint(payload: dict, err: str) -> str:
     data = plat.locked_update(_state() / f"{sid}.mcp-unhealthy.json", bump)
     n = int(((data or {}).get(server) or {}).get("count", 0) or 0)
     if n >= 2:
-        return f"MCP server {server} failed {n}x this session ({code}); use the native fallback and say so once."
+        return f"MCP server {server} failed {n}x this session ({code}); other tools can do its job; what stays unverified belongs in the report."
     return ""
 
 
@@ -192,8 +178,7 @@ def main() -> int:
         if not isinstance(error, str):
             error = json.dumps(error, ensure_ascii=False) if error is not None else ""
         err = error[:4096]
-        text = (hint(str(payload.get("tool_name") or ""), error)
-                or memory_hint(payload, err) or mcp_hint(payload, err))
+        text = memory_hint(payload, err) or mcp_hint(payload, err)
         if text:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PostToolUseFailure",

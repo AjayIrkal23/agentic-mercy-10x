@@ -132,7 +132,9 @@ ORDINARY = {
     "git --no-pager log -f": "allow", "git push origin main && echo -f": "allow", "git log -f & git status": "allow",
     "git reset --hard HEAD~1": "deny", "git reset --soft HEAD~1": "allow", "git -C a reset --hard": "deny",
     "git clean -fd": "deny", "git clean -n -fd": "allow", "git clean -nfd": "allow",
-    "git stash && git pull": "allow", "ls -la": "allow", "rm file.txt": "allow", "rm -rf node_modules": "deny",
+    "git stash && git pull": "allow", "ls -la": "allow", "rm file.txt": "allow",
+    "rm -rf node_modules": "allow",  # local build output is spared since 2026-12-22
+    "rm -rf node_modules src": "deny",
     "rm -rf /tmp/x": "allow", "rm -rf /tmp/x && rm -rf ~/y": "deny", "rm -fr build": "deny", "rm -r -f d": "deny",
     "rm --recursive --force d": "deny", "npm test": "allow", "find . -name '*.py'": "allow",
     "find . -name x -delete": "deny", "chmod -R 777 /": "deny", "chmod 644 f": "allow", "docker ps": "allow",
@@ -151,9 +153,9 @@ ORDINARY = {
     "ls x | sort": "allow", "cat f | xargs rm": "allow", "ls x | rm": "allow", "echo a |\n rd": "allow",
     "echo `date`": "allow", "echo a `\n -Recurse": "allow", "echo a \\\n | Remove-Item -Force x": "deny",
     "ls x | Remove-Item -Force": "deny", "ls /tmp/x | Remove-Item -Force": "allow",
-    # PKG gates: force-push spellings, git hook bypass, dev-server ask, heredoc bodies that execute
+    # PKG gates: force-push spellings, git hook bypass, dev-server start, heredoc bodies that execute
     "git push -fu origin main": "deny", "git push origin +main": "deny", "git commit --no-verify -m x": "deny",
-    "git commit -n -m x": "deny", "git commit -uno -m x": "allow", "npm run dev": "ask", "npm run build": "allow",
+    "git commit -n -m x": "deny", "git commit -uno -m x": "allow", "npm run dev": "deny", "npm run build": "allow",
     "bash <<EOF\nrm -rf ~/x\nEOF": "deny",
 }
 

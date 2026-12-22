@@ -1,136 +1,88 @@
 # Workflows
 
-How the workbench runs multi-phase work as `Workflow` scripts: which jobs go to a saved script, what
-each script does, how its model literals follow the plan tier, and what other components read from it.
-Source: MERGE-PLAN R3.2. Directory rules: [`workflows/CLAUDE.md`](../workflows/CLAUDE.md).
+Five saved workflows for work that is too large or too unclear for one session with a few agents. Say what you want ("plan and build the salary module",
+"audit this repository") and Claude starts the right one; `/workflows` shows what is running. Smaller work needs none of them.
 
-## 1. What runs as a workflow
-
-The prompt router (`hooks/prompt_router/modules/workflow_routes.py`) reads `workflows/index.json` and
-adds one `WORKFLOW:` line naming a saved script and its args when a rule fires:
-
-| Rule | Script |
-|---|---|
-| 2 or more `/invoke` acts, or a size-L act with no corpus trigger (next rows) | `invoke` |
-| REVIEW intent over 3+ named or changed files | `review` |
-| a trigger keyword + a named corpus (path, URL, "this repo") + size ≥ `min_size`; beats a single-act size-L `invoke`, never a multi-act one | `audit`, `research`, `migrate`, `build` |
-| anything else | inline (plain tool calls, `Agent`, or an inline `Workflow` script) |
-
-`invoke-fullstack` has no triggers: it runs only when asked by name. Web-only research stays with the
-bundled `/deep-research` (the research trigger needs a named corpus). `ultracode` is not on by default
-because of the 5-hour usage window; the keyword still works when typed.
-
-## 2. The seven scripts
-
-Models are the max20 render (`workflows/.rendered.json`); other tiers differ (section 3).
-
-| Script | Phases (model) | Args | Returns |
+| Name | For | Arguments | You get |
 |---|---|---|---|
-| `invoke` | Brief (haiku), Acts (opus), Closers (opus), Verify (haiku) | `acts, task, run, slug, brief?, surface?, size?, security_paths?` | `run, acts, done, failed, closers, checkpoints, artifacts, verdicts, incomplete` |
-| `invoke-fullstack` | Spec, Plan (opus), Backend, Frontend, Integrate (sonnet), Close (opus), Verify (haiku) | `task, run, slug, brief?` | `run, spec, plan, be, fe, integ, santa, security, docs, qa, dead, incomplete` |
-| `review` | Review, Verify (opus), Report (haiku) | `run?, base?, paths?, diff?, language?, security?` | `verdict, incomplete, failedDimensions, blocking, advisory, stats, report` |
-| `audit` | Slices (haiku), Map (opus) | `run, root?, surfaces?, task?, corpus?` | `run, slices, dead, map, incomplete` |
-| `research` | Read (haiku), Synthesis (opus) | `run, question?, sources?, url?, task?, corpus?` | `run, slices, dead, map, incomplete` |
-| `migrate` | Inventory (haiku), Dispositions, Packages, Critic, Revision (opus) | `run, source?, target?, surfaces?, task?, corpus?` | `run, inventory, dispositions, packages, critic, revised, dead, incomplete` |
-| `build` | Packages, Integrate (sonnet), Review, Judge (opus), Verify (haiku) | `packages_file, run, worktree, notes?, waves?, max_parallel?` | `run, packages, integrate, review_findings, review_uncovered, review_verify, judge, final_verify, dead, incomplete` |
+| `spec` | a large or unclear feature, or a plan that has to be tested before it is built | `task` (your own words) or `document`, optional `notes, context, file, answers, run, root, rounds` (4) | specification and plan in one tested file, the decisions only you can make with their defaults, and a packages file for `build` |
+| `build` | the packages file that `spec` or `migrate` leaves, or a plan with four or more independent packages | `packages_file`, optional `spec, run, root, notes, waves, max_parallel` | the built packages, a comparison with the specification, one review, one run of all checks with a measurement of the changed screens (text nobody can read, missing pictures), each followed by one round of fixes |
+| `audit` | a whole repository | optional `task, root, surfaces, run, max_agents` (24), `lines` (4000 per piece) | `AUDIT.md`: ranked findings, checked where serious, and what was not read |
+| `review` | a diff over about 1,500 changed lines | `task`, optional `base, paths, run, root, security` | `SANTA-REVIEW.md` and a verdict: `changes needed`, `incomplete` or `pass` |
+| `migrate` | a port or a large move | `source, target`, optional `task, surfaces, run, max_agents, lines` | a decision for every file, by folder and kind for pictures, fonts and lock files, `PLAN.md`, and a packages file for `build`. It builds nothing |
 
-`invoke` is the one engine for the ECC `orch-*` operations; each is an act list:
+For research over the web Claude Code has `/deep-research`; for a few sources the agent `researcher` is enough.
 
-| ECC operation | `invoke` args |
-|---|---|
-| add a feature | `acts: [spec, plan, impl]` |
-| build an MVP | `acts: [spec, plan, impl], size: L` |
-| change a feature | `acts: [plan, impl], surface: <frontend/backend/mixed>` |
-| fix a defect | `acts: [debug, test, impl]` |
-| refine code | `acts: [refactor]` |
-| implement a design doc / plan | `acts: [spec, plan, impl], brief: <path>` |
+## From an idea to finished code
 
-`size` S/M/L/XL: L and XL raise the verifier's effort; XL adds a second review pass over the first
-review's blocking list. The ECC human gates after spec and plan become typed `checkpoints[]` in the
-result (no stop: the router already decided to run). Security-sensitive changes (an agent reports
-`touched_security`, or `security_paths` is non-empty) add the security closer. `surface: mixed` runs
-backend → frontend → integrator in sequence: a workflow agent cannot lead a team.
+`spec` and `build` follow Google's Elephant-Goldfish model. Who worked on a plan reads what was meant, not what is written. So the one who knows the
+project (the Elephant) writes, and agents who know nothing (the Goldfish) read.
 
-`review` runs BREAKER and SIMPLIFIER (Santa lenses), a language reviewer when `language` maps to an ECC
-checklist under `~/.claude/library/ecc/agents/`, and a security reviewer when `security` is true or the
-ECC security trigger matches the diff/paths, all in parallel. Findings are deduped (same file and the
-same evidence, or line ±2 across different dimensions; two findings of one dimension stay separate);
-each record keeps every merged claim in `members[]`. Simplifier findings are capped at MEDIUM. Every
-CRITICAL/HIGH then meets an adversarial verifier that must refute it with confidence ≥ 0.8 (a merged
-record only when every claim is false); anything less keeps it blocking. A dead
-dimension makes the verdict `CHANGES_REQUESTED` with `incomplete: true` (fail closed). `paths` are
-chunked (at most 6 per reviewer, at most 8 chunks per dimension), so each dimension runs one job per
-chunk (`review:<dimension>:<n>`; `stats.jobs` counts them); a pasted `diff` is reviewed whole.
-`build` bounds its review the same way: one santa per 6 `owned_paths`, at most 8 per package (the
-chunk grows past 48 paths), and it logs the planned fan-out. With a run folder every parallel reviewer
-and verifier writes its own `<run>/notes/<label>.md` (`:` replaced, for Windows); only the single
-report agent writes `SANTA-REVIEW.md`.
+1. **Write.** `planning-director` reads the code and writes one file: what was asked, how it will work, open decisions, and the plan in slices. When
+   several ways are sensible, it compares them on one page first, and fresh readers look at that page.
+2. **Read.** Eight fresh readers test the file at the same time. Seven come from the plugin `egm@egm`: is it simple, clear, sound, complete, honestly
+   worded, buildable without a question, true to the code. The eighth gets only your words and the file and looks for requests that got lost.
+3. **Correct.** The planner corrects the file. When it thinks that a reader is wrong, it has to give evidence, and the next readers check it. New
+   readers start each round. It ends with a round in which nobody finds anything serious, after two rounds at the earliest and `rounds` at the latest.
+   Serious means that building from the text as it stands would give you something wrong or missing. What is open at the end stands in the result, and
+   small points of the last round go to the workers.
+4. **Build.** `spec` cuts a plan with two or more slices into packages, and `build` gets them together with the specification. Slices that need each other
+   are built one after the other.
+5. **Compare.** A fresh reader compares the code with the specification: missing, built simpler, built differently, built and not described. The worker
+   who owns the file finishes the code. Where the code is right, the planner corrects the specification, and the result shows what changed in it.
 
-## 3. Models
+You see the open decisions once, each with the default the plan builds on. If your answer changes the plan, `spec` starts again with the same `run`
+and your `answers`, corrects the file and lets it be read again.
 
-Templates carry `{{model:<role>}}` and `{{model:<role>:up}}` tokens; `scripts/build_workflows.py`
-replaces them with `hooks/model-policy.json` `tiers.<tier>.roles` / `.escalate` literals:
+Measured in December 2026 on small and middle-sized projects: `spec` takes 15 to 26 minutes, 25 to 38 agents and 8 to 12 dollars at list price. What
+`build` does after the packages (comparison, review, last check, and the corrections after each) grows with the change: 4 minutes and about 1.20 dollars
+for two small packages, about 20 minutes and 6 to 7.50 dollars for a whole feature. One feature with nine requests was built both ways. From a short
+plan in one session it took 10 minutes and 3 dollars and met all nine, with two smaller gaps that the readers of `spec` found; with both workflows
+it took an hour and 24 dollars. So `spec` pays when a wrong plan would cost hours. For something that is built in an hour, a short plan and one or two
+readers are enough.
 
-| role | pro | max5 / api | max20 | `:up` pro / max5 / max20 |
-|---|---|---|---|---|
-| judge | sonnet | sonnet | opus | unchanged |
-| impl, integrate, security | haiku | sonnet | sonnet | sonnet / sonnet / opus |
-| test | haiku | sonnet | sonnet | sonnet / sonnet / sonnet |
-| verify, explore, docs | haiku | haiku | haiku | unchanged |
+Without the plugin the same readers run with a short task of ours, and the result says so. The commands of the plugin (`/egm:egm-review` and the
+others) stay available for typing; they stop for a question after every step. Its `egm-bootstrap`, which writes a README into every folder, is not used
+here, because the `CLAUDE.md` of a folder already does that job.
 
-No render ever holds `fable` (Fable needs the user's own phrase that turn; the guards handle that).
-`args.tier_hint = "escalate"` (router or `workflow-model-guard`) makes each script use its `:up`
-literal for executor roles through `up({...}, '<model>')`. With the usage guard active, every literal
-steps down one model and is clamped to `tiers.<tier>.usage_guard`.
+## Results you can rely on
 
-`workflows/.rendered.json` records `{schema, tier, usage_guard, policy_sha, content_sha}`. It is
-deterministic (no timestamp), so a re-render of the recorded tier, or a usage-guard flip and flip-back,
-rewrites nothing. The render (`*.js`, `index.json`, `.rendered.json`) is per machine and gitignored (FIX-r3
-I10); doctor row `workflows-rendered` FAILs when it is missing or drifted and self-heal rebuilds it; `--check` also flags a record whose `content_sha` disagrees. The builder runs from the
-installer post_step, the daily self-heal (`workflows` step, only on `--check` drift), `plan-tier-detect`
-on a tier change and `usage_guard` on a flip. `workflow-model-guard` compares the record with the live
-session and, on a mismatch, regenerates in the background and warns that the running script keeps its
-old literals. Open item: whether a running session re-reads a changed saved script without
-`/reload-skills`; the mod's `agent.spawn` cap is the live enforcer when present, the literals plus the
-Python guards are the floor.
+- Everything lands in a run folder, `<repository>/.claude/runs/<time>-<kind>/`, or the folder given as `run`. `.claude/runs/` keeps itself out of git. The
+  document of `spec` lies in the repository itself, as `plan-YYYY-MM-DD-<slug>.md` or where `file` says.
+- Starting the same workflow with the same `run` again does only what is left; `review` then reads the files that nobody has read yet and those that
+  changed since. That is also the way on after a usage limit or a crash.
+- `incomplete: true` means that something was not read, not checked or not built; `lost`, `not_read`, `later`, `open_points` and `silent_readers` say
+  what. Silence is never counted as "fine".
+- `audit` and `migrate` read what git tracks or would track, whatever its folder is called. What is no source text stands in `others.txt` of the run folder.
+- `build` corrects only what it broke or left undone. It keeps the state from before its first package, with everything nobody had committed, and its last
+  check runs a failing command there again. What was red or wrong before stands in `older_than_this_build_and_left_alone`, the worst first; it is
+  repaired only when the build cannot work without it, and then named. Without that state nothing counts as older.
+- A build starts from what lies there, with your uncommitted changes. Every worker and reader is told in which files of a package they are, so that nobody
+  takes one for a deviation and undoes it.
+- Somebody else may work in the same repository at the same time. A file that changed during a build and that no package and no worker names is left
+  alone and listed in `changed_by_somebody_else_and_left_alone`. Neither list makes a build incomplete.
+- `build` starts as many workers at once as free memory allows. `max_parallel` can only lower that.
 
-## 4. Contracts for other components
+## The packages file
 
-- `<run>/SANTA-REVIEW.json` (written by `review`'s report agent): `{verdict, incomplete, failedDimensions,
-  blocking[], advisory[], stats}`. Stop Gate 4 reads `verdict` and `blocking[]` instead of parsing prose.
-- `workflows/index.json`: `[{name, file, triggers, acts, min_size, phases, args_schema, description,
-  whenToUse}]` for the router and `/workflows` readers.
-- `build`'s `max_parallel` comes from the caller: the launcher's `state/launch-caps/<pid>.json` is read
-  by the router or the main session, never by a script (scripts have no filesystem).
-- `run`: the caller passes an absolute `.claude/runs/<utc-ts>-<slug>`; scripts take the artifact date
-  from that name.
-- `agent()` returning `null` (turn cap, dead agent) means "retry once" in `build`, `review` and
-  `invoke`: a reviewer with a path list retries as two halves, anything else retries the same scope
-  with a RETRY note. What stays null, or what an agent reports `incomplete`, is logged and returned
-  (`build.review_uncovered[]`, `review.failedDimensions[].paths`) and makes the result `incomplete`.
-  In `invoke`, an incomplete review keeps its verdict (the XL second pass never lifts it) and makes the
-  result incomplete; `impl` retries per sub-step, so a finished backend half is never re-run.
-- Turn caps: `turn_caps` in `hooks/model-policy.json` (per-agent table = frontmatter `maxTurns`, role
-  floors, report reserve); every agentType a template names meets `schema_floor[role]`
-  (`hooks/tests/test_model_policy_consistency.py`). `agent()` has no `maxTurns` option.
+`spec` and `migrate` write it. A list of packages:
 
-## 5. Running and debugging
+```json
+[{"id": "api", "title": "...", "goal": "...", "brief": "...", "owned_paths": ["server/src/orders"], "depends_on": [],
+  "acceptance": ["npm --prefix server test -- tests/orders"], "risk": "low"}]
+```
 
-- Run: `Workflow({name: "<script>", args: {...}})`; list and inspect runs with `/workflows`.
-- Resume after a stop or an edit: `Workflow({scriptPath, resumeFromRunId})` replays the unchanged prefix.
-- Offline: `node tests/fixtures/workflows/stub.mjs workflows/<name>.js <scenario.json>` runs a script
-  under a fake runtime (calls, logs and result as one JSON line).
-- Syntax: `node --check workflows/<name>.js`; drift: `python3 scripts/build_workflows.py --check`.
+Two packages that own the same file are never built at the same time; one that goes on in the file of another depends on it. `acceptance` holds commands
+that end and can fail. A dependency is built first. An entry without an `id`, or two with
+the same, is an error. An entry without `owned_paths` is built alone, and the review reads every change for it.
 
-## 6. Adding a script
+## Models
 
-Template + `index.src.json` entry + stub scenario + stub test, then render and `--check`. Steps:
-[`workflows/src/CLAUDE.md`](../workflows/src/CLAUDE.md). The `dynamic-workflow-mode` skill holds the
-rule for when a repeated inline harness earns a saved script.
+A workflow names the agent, not the model. The model follows from the kind of work, the plan and what you asked for
+([MODEL-ROUTING.md](MODEL-ROUTING.md)). Only the last check of the findings, the final audit report and a second try after a failure ask for the
+strongest model themselves.
 
-## 7. Not doing
+## A workflow of your own
 
-- `ultracode` on by default.
-- File writes from scripts (agents write; scripts only orchestrate).
-- Team leads inside workflows (mixed surfaces run sequentially).
-- Fable literals in any render.
+For a one-time job Claude writes an inline script. Save one only when it comes back: put `<name>.js` into `workflows/`, or into `.claude/workflows/` of a
+project, and add a scenario under `tests/fixtures/workflows/`. Traps: [`../workflows/CLAUDE.md`](../workflows/CLAUDE.md).

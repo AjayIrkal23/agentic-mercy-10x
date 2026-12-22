@@ -1,28 +1,6 @@
 ---
 name: no-ai-slop
-description: Edit drafts into sharper, more human writing while preserving the writer's personal voice,
-  or detect AI-slop patterns without rewriting. Use when the user wants a draft clearer, more direct,
-  more opinionated, or less AI-sounding, or asks whether writing reads as AI.
-when_to_use: 'Always on (named in core-skill-set.json; load the body with the Skill tool before writing
-  prose) for every piece of prose written to the user or into files: chat, docs, commit messages, PR bodies.
-  Explicit edit/detect when the user pastes a draft.'
-metadata:
-  category: general
-  surfaces:
-  - general
-  triggers:
-    keywords:
-    - slop
-    - ai slop
-    - no-ai-slop
-    - draft
-    - edit writing
-    - sounds like ai
-    - rewrite
-    - voice
-    - prose
-    intents:
-    - general
+description: 'Make a text sound like a person: cut stock phrases, empty emphasis and false drama and keep the writer''s voice, or only mark such places. Use when the user shares a draft, says that something reads like AI, or when a page, README or document is written for other people.'
 ---
 
 # No AI slop

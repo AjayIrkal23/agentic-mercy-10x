@@ -1,50 +1,17 @@
-<!-- dox:child v1 -->
-# `mods/mercy/tests/` — local rules (dox)
+# `tests/`
 
-> Local doc for this directory only. Read after the root `CLAUDE.md`. Update this
-> file whenever you add, remove, or rename files here, or change a local convention.
+`claude plugin test mods/mercy`. `world.ts` is a small engine beneath the plugin (repository, processes, store, record of what came out); `kinds.ts` makes the
+command tables readable.
 
-## What lives here
+| Files | Cover |
+|---|---|
+| `lib.test.ts`, `views.test.ts`, `deck.test.ts`, `standup.test.ts`, `toast.test.ts` | pure functions |
+| `commands.test.ts`, `shellparse.test.ts`, `psshell.test.ts`, `winshell.test.ts` | the command classifier |
+| `hooks.test.ts`, `brain.test.ts`, `resume.test.ts`, `alerts.test.ts`, `memwatch.test.ts`, `filetools.test.ts`, `ui.test.tsx` | features in the engine |
+| `modelcaps.test.ts` | the wiring of the model rules; the rules themselves are tested from Python |
 
-<One or two lines: the responsibility of this directory. What kind of files belong,
-what does NOT belong here.>
-
-## Local conventions
-
-- <e.g. naming pattern, file-size cap, import boundaries specific to this folder>
-- <e.g. "every X must register in Y" / "do not import from Z">
-
-## Key files
-
-| File | Role |
-|------|------|
-| `auto.test.ts` | <what it does> |
-| `brainstore.test.ts` | <what it does> |
-| `bridge.test.ts` | <what it does> |
-| `commands.test.ts` | <what it does> |
-| `context.test.ts` | <what it does> |
-| `deck.test.ts` | <what it does> |
-| `hooks.test.ts` | <what it does> |
-| `lib.test.ts` | <what it does> |
-| `memwatch.test.ts` | <what it does> |
-| `modelcaps.test.ts` | `capModel` rules and the `model-caps` feature against a fake `agent.spawn` (tier ceiling, no policy file → untouched) |
-| `policy.test.ts` | <what it does> |
-| `ports.test.ts` | <what it does> |
-| `psshell.test.ts` | <what it does> |
-| `resume-lock.test.ts` | pure `lib/resumelock.ts` rules: `decideResumeLock`, `lockBody`, `flagBody` |
-| `resume.test.ts` | <what it does> |
-| `shellparse.test.ts` | <what it does> |
-| `stopgate.test.ts` | <what it does> |
-| `toast.test.ts` | <what it does> |
-| `ui.test.tsx` | <what it does> |
-| `winshell.test.ts` | <what it does> |
-
-## Gotchas / fragile spots
-
-- <non-obvious thing that breaks if you're not careful>
-
-## Up / down
-
-- Parent: [`../../CLAUDE.md`](../../CLAUDE.md)
-- Children: <links to deeper `*/CLAUDE.md`, or "none">
-- Related repo docs: <link to the numbered doc / CODEX.md section — link, don't restate>
+- `$.state` is not available to test code. Read the effect: `session_state`, `/mercy brain`, a toast.
+- `$.turn.complete` needs the whole input and an answer with `{ text }`; `session.measure` needs `{ changed: [] }`.
+- Test modules cannot import `.json`. On Windows a fixture folder `/r` arrives as `C:\r`.
+- The `BAND` fixture needs every required prop of the types; a new Claude Code version can add one, and `tsc` then fails.
+- Build a fake key by joining strings, or the write gate refuses the file.

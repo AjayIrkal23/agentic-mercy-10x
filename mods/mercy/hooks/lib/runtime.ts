@@ -4,25 +4,18 @@
 
 import type { PluginOptions, Timer } from 'claude-code'
 
-import type { BridgeStats, Deck, Health, Ledger, RepoFacts, UiMode } from '../../types'
+import type { Deck, Health, Ledger, RepoFacts, UiMode } from '../../types'
 import type { Flags } from './deck'
 import { flags } from './deck'
-import type { DispatchConfig } from './dispatch'
-import type { GovernorSeen } from './governor'
-import { emptyLedger, verifiedSince } from './ledger'
+import { gitEnv } from './gitenv'
+import { emptyLedger } from './ledger'
 
 type OnOff = 'on' | 'off'
 
 export type Options = {
-  bridge: OnOff
-  tddGuard: 'async' | 'sync' | 'off'
-  guard: OnOff
-  verifyGate: 'block' | 'advise' | 'off'
-  dedupeWindow: number
   brain: OnOff
-  focus: OnOff
-  focusHide: string[]
   autoResume: OnOff
+  spawnText: OnOff
   pulse: UiMode
   sound: OnOff
   soundAfter: number // seconds a turn runs before its end sounds and toasts
@@ -31,24 +24,16 @@ export type Options = {
   quietHours: string
   paneAuto: OnOff
   ci: OnOff
-  autoCompact: number // context % at which the mod compacts between turns; 0 = never
 }
 
 /**
  * Fallbacks for a value missing from `options`. The engine fills each field from the
- * plugin.json `userConfig` default before `register` runs, so the manifest is the source
- * (H-13); `focusHide` keeps no second copy of its list here.
+ * plugin.json `userConfig` default before `register` runs, so the manifest is the source.
  */
 export const DEFAULTS: Options = {
-  bridge: 'on',
-  tddGuard: 'async',
-  guard: 'on',
-  verifyGate: 'block',
-  dedupeWindow: 6,
   brain: 'on',
-  focus: 'on',
-  focusHide: [],
   autoResume: 'on',
+  spawnText: 'off',
   pulse: 'full',
   sound: 'on',
   soundAfter: 20,
@@ -57,7 +42,6 @@ export const DEFAULTS: Options = {
   quietHours: '',
   paneAuto: 'on',
   ci: 'on',
-  autoCompact: 85,
 }
 
 function pick<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
@@ -70,76 +54,50 @@ function seconds(v: unknown, fallback: number): number {
 
 export function parseOptions(raw: PluginOptions | undefined): Options {
   const o = raw ?? {}
-  const window = typeof o['dedupeWindow'] === 'number' ? Math.max(0, Math.min(50, Math.round(o['dedupeWindow']))) : DEFAULTS.dedupeWindow
-  const hide = typeof o['focusHide'] === 'string' ? o['focusHide'].split(',').map(s => s.trim()).filter(Boolean) : DEFAULTS.focusHide
+  const onOff = (key: 'brain' | 'autoResume' | 'spawnText' | 'sound' | 'notify' | 'paneAuto' | 'ci'): OnOff => pick(o[key], ['on', 'off'], DEFAULTS[key])
   return {
-    bridge: pick(o['bridge'], ['on', 'off'], DEFAULTS.bridge),
-    tddGuard: pick(o['tddGuard'], ['async', 'sync', 'off'], DEFAULTS.tddGuard),
-    guard: pick(o['guard'], ['on', 'off'], DEFAULTS.guard),
-    verifyGate: pick(o['verifyGate'], ['block', 'advise', 'off'], DEFAULTS.verifyGate),
-    dedupeWindow: window,
-    brain: pick(o['brain'], ['on', 'off'], DEFAULTS.brain),
-    focus: pick(o['focus'], ['on', 'off'], DEFAULTS.focus),
-    focusHide: hide,
-    autoResume: pick(o['autoResume'], ['on', 'off'], DEFAULTS.autoResume),
+    brain: onOff('brain'),
+    autoResume: onOff('autoResume'),
+    spawnText: onOff('spawnText'),
     pulse: pick(o['pulse'], ['full', 'focus', 'quiet', 'off'], DEFAULTS.pulse),
-    sound: pick(o['sound'], ['on', 'off'], DEFAULTS.sound),
+    sound: onOff('sound'),
     soundAfter: seconds(o['soundAfter'], DEFAULTS.soundAfter),
-    notify: pick(o['notify'], ['on', 'off'], DEFAULTS.notify),
+    notify: onOff('notify'),
     notifyAfter: seconds(o['notifyAfter'], DEFAULTS.notifyAfter),
     quietHours: typeof o['quietHours'] === 'string' ? o['quietHours'] : DEFAULTS.quietHours,
-    paneAuto: pick(o['paneAuto'], ['on', 'off'], DEFAULTS.paneAuto),
-    ci: pick(o['ci'], ['on', 'off'], DEFAULTS.ci),
-    autoCompact: typeof o['autoCompact'] === 'number' ? Math.max(0, Math.min(99, Math.round(o['autoCompact']))) : DEFAULTS.autoCompact,
+    paneAuto: onOff('paneAuto'),
+    ci: onOff('ci'),
   }
 }
 
 export type Runtime = {
   options: Options
   interactive: boolean
+  /** The session waits for the next prompt after a turn: a terminal, or one served to Remote Control. A `-p` run ends. */
+  stays: boolean
   sessionId: string
-  transcriptPath: string
   repoRoot: string | undefined
   branch: string | undefined
-  pluginRoot: string
+  /** For every start of git (lib/gitenv.ts), so that it runs no program that the open repository names. */
+  gitEnv: Record<string, string>
   hooksDir: string
   python: string[]
   windows: boolean; systemRoot: string | undefined // lib/os.ts: `OS` and `SystemRoot` of the engine env, set once at session start
-  dispatch: DispatchConfig | undefined
   ledger: Ledger
   brain: RepoFacts | null
-  /** The brain as last read from or written to $.store: the base its merge measures deltas against (H-08). */
+  /** The brain as last read from or written to $.store: the base its merge measures deltas against. */
   brainBase: RepoFacts | null
   /** Command runs after this time are not in the brain yet. */
   brainCursor: number
-  bridge: BridgeStats
   health: Health
-  governor: GovernorSeen
-  /** Router blocks/skill pushes the governor dropped and kept this session. */
-  governed: { dropped: number; kept: number; prompts: number }
-  /** Skills the focus feature left out of the latest skill listing. */
-  focusHidden: number
-  hiddenSkills: Set<string>
-  /** Advisory text from background Python links, waiting for the next tool result or prompt. */
-  pending: string[]
-  /** tdd-guard advisories in `pending` → the file each one judged. */
-  pendingFiles: Map<string, string>
-  /** Root → whether that git root has a CLAUDE.md (for the dox gate predicate). */
-  claudeMdRoots: Map<string, boolean>
-  /** tool_use_ids of in-flight calls made inside a subagent loop (tool.call knows the loop, classic.PreToolUse does not). */
-  /** tool_use_id -> agent id of a subagent's in-flight call (the bridge forwards it to Python, B-03) */
-  subagentCalls: Map<string, string>
+  contextTokens: number
   contextPct: number
   costUsd: number
-  /** Real user prompts so far (classic.UserPromptSubmit); a Stop block is allowed once per value. */
-  humanTurn: number
-  /** The human turn of the last Stop block by anyone (Python gates, verify gate, late advisories). */
-  blockedHumanTurn: number
-  /** The user's last prompt said stop (lib/consent): no mercy Stop block this human turn. */
-  consent: boolean
   lastFlush: number
   resumeTimer: Timer | undefined
   resumeAt: number | undefined
+  /** A stop on an API error is saved in $.store and the session has not gone on since. */
+  resumeSaved: boolean
   resumeAttempts: number
   /** What the deck UI watches (git, CI, todos, per-turn usage, limits, /ui prefs). */
   deck: Deck
@@ -147,9 +105,9 @@ export type Runtime = {
   lastSoundAt: number // 3 s throttle
   /** Session cost when the current main turn started, for its per-turn cost. */
   turnCostBase: number
-  /** agent.spawn model caps applied this session (UI parity with opus-guard; Python stays the floor). */
+  /** What features/model-caps.ts changed this session, for `/mercy status`. */
   modelCaps: { applied: number; last: string | undefined }
-  /** Repeating `$.clock.every` pollers by name (ports, memwatch, mod flag); session.end cancels them all. */
+  /** Repeating `$.clock.every` pollers by name; session.end cancels them all. */
   timers: Map<string, Timer>
 }
 
@@ -157,37 +115,26 @@ export function freshRuntime(options: Options): Runtime {
   return {
     options,
     interactive: false,
+    stays: false,
     sessionId: '',
-    transcriptPath: '',
     repoRoot: undefined,
     branch: undefined,
-    pluginRoot: '',
+    gitEnv: gitEnv(),
     hooksDir: '',
     python: ['python3'],
     windows: false, systemRoot: undefined,
-    dispatch: undefined,
     ledger: emptyLedger('', 0),
     brain: null,
     brainBase: null,
     brainCursor: 0,
-    bridge: { owned: [], queued: 0, ran: 0, failed: 0, savedMs: 0, delivered: 0 },
     health: { features: {}, errors: 0 },
-    governor: { blocks: {}, skills: {} },
-    governed: { dropped: 0, kept: 0, prompts: 0 },
-    focusHidden: 0,
-    hiddenSkills: new Set(),
-    pending: [],
-    pendingFiles: new Map(),
-    claudeMdRoots: new Map(),
-    subagentCalls: new Map(),
+    contextTokens: 0,
     contextPct: 0,
     costUsd: 0,
-    humanTurn: 0,
-    blockedHumanTurn: -1,
-    consent: false,
     lastFlush: 0,
     resumeTimer: undefined,
     resumeAt: undefined,
+    resumeSaved: false,
     resumeAttempts: 0,
     deck: { todos: [], turns: [], limits: [], prefs: {} },
     cardSeq: 0,
@@ -224,17 +171,7 @@ export function noteError(where: string, err: unknown): void {
   rt.health.lastError = `${where}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300)
 }
 
-/** Takes the queued advisories (deduped) for delivery. */
-export function takePending(): string[] {
-  // a tdd-guard advisory is moot once its file passed a test after the edit
-  const out = [...new Set(rt.pending)].filter(t => t && !verifiedSince(rt.ledger, rt.pendingFiles.get(t)))
-  rt.pending = []
-  rt.pendingFiles.clear()
-  if (out.length) rt.bridge.delivered += out.length
-  return out
-}
-
-/** H-06: fresh on/off rows, keeping a feature whose register() threw marked `error`. */
+/** Fresh on/off rows, keeping a feature whose register() threw marked `error`. */
 export function withErrors(prev: Health['features'], fresh: Record<string, 'on' | 'off'>): Health['features'] {
   const out: Health['features'] = { ...fresh }
   for (const [k, v] of Object.entries(prev)) if (v === 'error') out[k] = 'error'
@@ -243,26 +180,21 @@ export function withErrors(prev: Health['features'], fresh: Record<string, 'on' 
 
 /** Feature on/off rows for `/mercy status` and the pulse pane. */
 export function featureHealth(o: Options): Record<string, 'on' | 'off'> {
-  const on = (v: boolean): 'on' | 'off' => (v ? 'on' : 'off')
-  return {
-    bridge: on(o.bridge === 'on'), guard: on(o.guard === 'on'), brain: on(o.brain === 'on'), focus: on(o.focus === 'on'),
-    verify: on(o.verifyGate !== 'off'), resume: on(o.autoResume === 'on'), pulse: on(o.pulse !== 'off'), governor: on(o.dedupeWindow > 0),
-    sound: on(o.sound === 'on'), notify: on(o.notify === 'on'), ci: on(o.ci === 'on'),
-    memwatch: on(o.pulse !== 'off'), modelCaps: 'on',
-  }
+  return { modelCaps: 'on', brain: o.brain, resume: o.autoResume, spawnText: o.spawnText, pulse: o.pulse === 'off' ? 'off' : 'on', sound: o.sound, notify: o.notify, ci: o.ci }
 }
 
-/** The `$.store` key of one session's scheduled auto-resume. */
+/** The `$.store` key of one session's saved stop. */
 export function resumeKey(sessionId: string): string {
   return `resume:${sessionId}`
 }
 
-/** Cancels a scheduled auto-resume; true when one was pending (the caller deletes its store key). */
+/** Cancels a scheduled auto-resume; true when a stop was saved (the caller deletes its store key). */
 export function dropResume(): boolean {
-  const had = rt.resumeTimer !== undefined || rt.resumeAt !== undefined
+  const had = rt.resumeSaved || rt.resumeAt !== undefined
   rt.resumeTimer?.cancel()
   rt.resumeTimer = undefined
   rt.resumeAt = undefined
+  rt.resumeSaved = false
   return had
 }
 

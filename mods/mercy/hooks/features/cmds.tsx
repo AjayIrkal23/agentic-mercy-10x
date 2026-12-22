@@ -1,22 +1,21 @@
-// Command cards: `/wrapup` here, `/ports` `/deps` `/standup` in auto.tsx (their data is kept
-// fresh there by itself). Each command prints one short line (the only text the model reads,
-// tagged `#n`); the CommandOutput hook below draws the full card from state in its place,
-// with Copy and "Open in pane" buttons. A card missing from state, or one tagged for another
-// command, falls back to the printed line.
+// Command cards: `/wrapup` here, `/standup` in standup.ts. Each command prints one short line
+// (the only text the model reads, tagged `#n`); the CommandOutput hook below draws the full
+// card from state in its place, with Copy and "Open in pane" buttons. A card missing from
+// state, or one tagged for another command, falls back to the printed line.
 
 import type { On } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 
 import type { Card, PulseView } from '../../types'
-import { withCard } from '../lib/auto'
 import { recapMarkdown } from '../lib/deckviews'
 import { noteError, rt } from '../lib/runtime'
 import { snapshot } from '../lib/snap'
 import { PANE_ID } from '../lib/specs'
+import { withCard } from '../lib/standup'
 
 const CARDS = atom({ plugin: 'mercy', key: 'cards' } as const, {} as Record<string, Card>)
 const VIEW = atom({ plugin: 'mercy', key: 'view' } as const, 'overview' as PulseView)
-const PANE_VIEW: Record<string, PulseView> = { wrapup: 'overview', standup: 'today', ports: 'ports', deps: 'deps' }
+const PANE_VIEW: Record<string, PulseView> = { wrapup: 'overview', standup: 'today' }
 
 export function registerCmds(on: On): void {
   on('command.run', { command: 'wrapup' }, async $ => {
@@ -33,7 +32,7 @@ export function registerCmds(on: On): void {
     }
   })
 
-  on('ui.render', { component: 'CommandOutput', props: { command: ['wrapup', 'standup', 'ports', 'deps'] } }, async ($, e, next) => {
+  on('ui.render', { component: 'CommandOutput', props: { command: ['wrapup', 'standup'] } }, async ($, e, next) => {
     const id = /#(\d+):/.exec(e.props.text)?.[1]
     const card = id ? (await read($, CARDS))[id] : undefined
     if (!card || card.command !== e.props.command || e.props.isErrored) return next(e)

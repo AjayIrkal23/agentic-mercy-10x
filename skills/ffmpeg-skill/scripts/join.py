@@ -13,12 +13,12 @@ output of an audio join must be an audio extension; mixing audio and video
 inputs is refused.
 
 Examples:
-  python3 join.py a.mp4 b.mp4 c.mp4 -o final.mp4                      # 0.5 s crossfade, size/fps from the first clip
+  python3 join.py a.mp4 b.mp4 c.mp4 -o final.mp4                      # end to end, size/fps from the first clip
   python3 join.py *.mp4 --transition fadeblack --duration 1 -o reel.mp4
   python3 join.py a.mov b.mp4 --transition none --width 1920 --height 1080 --fps 30
-  python3 join.py intro.wav talk.m4a outro.wav -o episode.flac            # audio join, 0.5 s crossfade
-  python3 join.py part1.wav part2.wav --transition none -o full.wav       # butt join, sample rate of part1
-  python3 join.py --list parts.txt --transition none -o voice.wav          # the segments a TTS step wrote, in order
+  python3 join.py intro.wav talk.m4a outro.wav --transition fade -o episode.flac   # audio join, 0.5 s crossfade
+  python3 join.py part1.wav part2.wav -o full.wav                         # butt join, sample rate of part1
+  python3 join.py --list parts.txt -o voice.wav                           # the segments a TTS step wrote, in order
   python3 join.py --list parts.txt --on-missing skip -o voice.wav          # join what is there, report the rest
 
 Every input is checked before anything is joined: a missing, empty or unreadable segment is
@@ -44,10 +44,10 @@ from fractions import Fraction
 from typing import Any, Dict, List, Optional, Tuple
 
 from _common.probe import SILENT_PEAK_DBFS, signatures_match, stream_signature
-from _common.runner import read_text_or_die
-from _common import STATE, AUDIO_CODECS, AUDIO_MEDIA_EXT, concat_list_line, refuse_unwritten_output, guard_sidecar, refuse_output_is_input, place_output, refuse, sibling_temp, as_limited, draws_chroma, drawn_chain, label_chain, matrix_chain, range_chain, video_args, aac_args, add_common, apply_common, audio_codec_for, default_output, die, dry_run_input_pending, emit, ffmpeg_base, info, measured_level_dbfs, is_audio_output, probe, require_tool, run, validate_color, X264_PRESETS, fmt_secs
+from _common.runner import path_denied, read_text_or_die, run_analysis
+from _common import STATE, AUDIO_CODECS, AUDIO_MEDIA_EXT, concat_list_line, refuse_unwritten_output, guard_sidecar, refuse_output_is_input, place_output, refuse, sibling_temp, as_limited, draws_chroma, drawn_chain, mix_color_chains, video_args, aac_args, add_common, apply_common, audio_codec_for, default_output, die, dry_run_input_pending, emit, ffmpeg_base, info, measured_level_dbfs, is_audio_output, probe, require_tool, run, validate_color, X264_PRESETS, fmt_secs, fps_value
 from _common.emit import note, warn
-from _common.decision import av_clip_length, av_trim, stream_starts
+from _common.decision import av_clip_length, av_trim, stream_starts, warn_mostly_cropped
 from _common.probe import display_size, square_pixels, square_pixels_note
 from _common.timeline import exact_rate
 from _common.emit import input_length, refuse_still
@@ -303,15 +303,19 @@ def read_list(path: str) -> List[str]:
     text = read_text_or_die(path, "--list")
     base = os.path.dirname(os.path.abspath(path))
     entries: List[str] = []
+    ffconcat = False
     for line in text.split("\n"):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("file "):
+        # In a plain list an existing POSIX filename can contain a literal tab.
+        tab_directive = line.startswith("file\t") and (ffconcat or not os.path.isfile(os.path.join(base, line)))
+        if line.startswith("file ") or tab_directive:
             line = line[5:].strip()
             if len(line) >= 2 and line[0] == line[-1] and line[0] in "'\"":
                 line = line[1:-1].replace("'\\''", "'")
         elif line.split()[0] == "ffconcat" and line.split()[1:2] == ["version"]:
+            ffconcat = True
             continue  # the concat demuxer's header line names no file
         elif line.split()[0] in CONCAT_DIRECTIVES and not os.path.exists(os.path.join(base, line)):
             # only `file` lines are read: a directive was taken for a path, reported as a missing
@@ -345,8 +349,9 @@ def preflight(paths: List[str], audible: Optional[List[int]] = None) -> Tuple[Li
         if dry_run_input_pending(p):
             pending.append({"index": i, "path": p})
             continue
-        if not os.path.exists(p):
-            problems.append({"index": i, "path": p, "reason": "missing"})
+        # a file that is there but unreadable is "permission denied" too, not ffprobe's line (#558)
+        if path_denied(p) or not os.path.exists(p):
+            problems.append({"index": i, "path": p, "reason": "permission denied" if path_denied(p) else "missing"})
             continue
         if os.path.isdir(p):
             problems.append({"index": i, "path": p, "reason": "a directory, not a file"})
@@ -448,6 +453,32 @@ def _video_packets(path: str, limit: "Optional[int]" = None) -> "List[str]":
     return (proc.stdout or "").split() if proc.returncode == 0 else []
 
 
+def _aac_priming_seconds(path: str, sample_rate: int) -> Optional[float]:
+    """Measure the samples to skip when decoding the input's first AAC packet."""
+    cmd = [require_tool("ffprobe"), "-v", "error", "-select_streams", "a:0",
+           "-read_intervals", "%+#1", "-show_entries", "packet=pts:packet_side_data=skip_samples",
+           "-of", "json", path]
+    proc = run(cmd, quiet=True, check=False)
+    if proc.returncode != 0 or not sample_rate:
+        return None
+    try:
+        packet = json.loads(proc.stdout or "{}")["packets"][0]
+        return sum(int(side.get("skip_samples", 0)) for side in packet.get("side_data_list", [])) / sample_rate
+    except (ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+def _decoded_audio_seconds(path: str) -> Optional[float]:
+    """The length of the first sound stream as a decoder delivers it (priming already dropped),
+    by decoding it: packet spans miss the overhang a stream-copy join carries into the next clip.
+    One byte per 1/8000 s (8-bit mono at 8 kHz): only the length is wanted, so an hour of sound
+    is 29 MB in memory rather than 345 MB at 48 kHz 16-bit, and 0.125 ms is well under COPY_AV_GAP."""
+    cmd = ffmpeg_base() + ["-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", "8000",
+                           "-f", "u8", "-"]
+    proc = run_analysis(cmd, check=False, text=False)
+    return len(proc.stdout or b"") / 8000 if proc.returncode == 0 else None
+
+
 SPAN_HEAD_PACKETS = 64     # enough to see the earliest presentation time past B-frame reordering
 SPAN_TAIL_SECONDS = 10.0   # read from this far before the end, so a seek that lands early still reaches it
 
@@ -484,7 +515,14 @@ def _stream_span(path: str, kind: str, duration: float = 0.0, start: float = 0.0
         times.append((t, t + d))
     if not times:
         return None
-    return min(t for t, _ in times), max(e for _, e in times)
+    first, last = min(t for t, _ in times), max(e for _, e in times)
+    if duration > 3 * SPAN_TAIL_SECONDS and (
+        len(packets) <= SPAN_HEAD_PACKETS or last < start + duration - SPAN_TAIL_SECONDS
+    ):
+        # Some ffprobe builds exit 0 after the head read. A sparse head can reach the tail
+        # window on its own, so require more packets than the head interval can return.
+        return _stream_span(path, kind, 0.0, start)
+    return first, last
 
 
 def join_copy(args, metas: List[Dict[str, Any]]) -> int:
@@ -505,6 +543,7 @@ def join_copy(args, metas: List[Dict[str, Any]]) -> int:
     guard_sidecar(output, *args.inputs)
     refuse_list_as_output(args, output)
     ext = os.path.splitext(output)[1].lower()
+    mov_output = ext in (".mp4", ".mov", ".m4v")
     n = len(args.inputs)
     pending = any(m.get("dry_run") for m in metas)
     if pending:
@@ -562,6 +601,38 @@ def join_copy(args, metas: List[Dict[str, Any]]) -> int:
                    f"--copy: picture and sound start or end more than {COPY_AV_GAP * 1000:.0f} ms apart in {listing}; a copy join "
                    "would leave that gap at the next clip", hint="drop --copy, which trims both streams to one length",
                    clips=[{"path": g["path"], "differs": {"video_span": g["video"], "audio_span": g["audio"]}} for g in gaps])
+        if (metas[0].get("audio") or {}).get("codec") == "aac" and n > 1:
+            # A stream-copy join plays each later clip's AAC priming (the samples its first packet
+            # says to skip) at its seam, and carries the sound an earlier clip decodes to beyond its
+            # picture into the next one, whatever the container. Both streams' spans in the joined
+            # file still match, so only this sum shows it: on eight 4 s clips (21.3 ms priming,
+            # 10.7 ms overhang each) it predicted 32 ms more delay at every join, and the measured
+            # delay of a beep against a flash was 32, 64, ... 224 ms on FFmpeg 6.1 in .mp4, .mov
+            # and .mkv alike (#610). Beyond COPY_AV_GAP at any clip, --copy is refused.
+            drift, at, rows = 0.0, [], []
+            for index, (path, meta) in enumerate(zip(args.inputs, metas)):
+                priming = 0.0 if index == 0 else _aac_priming_seconds(path, (meta.get("audio") or {}).get("sample_rate") or 0)
+                decoded = _decoded_audio_seconds(path)
+                v_span = _stream_span(path, "V", float(meta.get("duration") or 0.0), float(meta.get("start_time") or 0.0))
+                if priming is None or decoded is None or v_span is None or v_span[1] is None:
+                    refuse("input", "join_copy_mismatch", f"--copy: could not measure the AAC priming or sound length of {path}, "
+                           "so the delay a copy join adds at its seams is unknown", hint="drop --copy to re-encode the join",
+                           clips=[{"index": index, "path": path, "differs": {"aac_drift_ms": None}}])
+                drift += priming
+                at.append(drift)
+                rows.append({"index": index, "path": path, "differs": {"aac_priming_ms": round(priming * 1000, 3),
+                                                                       "sound_delay_ms": round(drift * 1000, 3)}})
+                drift += decoded - (v_span[1] - v_span[0])
+            # either way: a clip whose sound ends before its picture pulls the next clips' sound ahead
+            worst = max(at, key=abs)
+            if abs(worst) > COPY_AV_GAP:
+                side = "behind" if worst > 0 else "ahead of"
+                refuse("input", "join_copy_mismatch",
+                       f"--copy: a copy join would put the sound {abs(worst) * 1000:.0f} ms {side} the picture by clip "
+                       f"{at.index(worst) + 1} (AAC priming played at each seam, plus the difference between each "
+                       "clip's sound and its picture)",
+                       hint="drop --copy, which decodes each clip and trims its sound to its picture",
+                       aac_drift_ms=round(worst * 1000, 3), tolerance_ms=COPY_AV_GAP * 1000, clips=rows)
     fps = (metas[0].get("video") or {}).get("fps") or 30.0
     note_short_segments(args.inputs, metas, MIN_SEGMENT_FRAMES / fps, f"{MIN_SEGMENT_FRAMES} frames at {fps:g} fps")
     place_silent([m.get("duration") or 0.0 for m in metas], 0.0)
@@ -572,7 +643,7 @@ def join_copy(args, metas: List[Dict[str, Any]]) -> int:
                 fh.write(concat_list_line(os.path.abspath(p)) + "\n")
         joined = sibling_temp(output, "join") if not STATE.dry_run else output
         cmd = ffmpeg_base() + ["-f", "concat", "-safe", "0", "-i", listfile, "-map", "0:V:0", "-map", "0:a:0?", "-c", "copy"]
-        if ext in (".mp4", ".mov", ".m4v"):
+        if mov_output:
             cmd += ["-movflags", "+faststart"]
         try:
             run(cmd + [joined])
@@ -627,19 +698,25 @@ def main() -> int:
     ap.add_argument("--silence-threshold", type=float, default=SILENT_PEAK_DBFS, metavar="DB",
                     help="peak level in dBFS at or below which an input counts as silent (default -50)")
     ap.add_argument("-o", "--output", help="output file (default: <first>_joined.mp4)")
-    ap.add_argument("--transition", choices=TRANSITIONS, default="fade", help="transition between clips (default fade)")
-    ap.add_argument("--duration", type=float, default=0.5, help="transition length in seconds (default 0.5)")
-    ap.add_argument("--width", type=int, help="output width (default: first clip)")
+    ap.add_argument("--transition", choices=TRANSITIONS, default="none", help="transition between clips (default none: end to end; a crossfade is fade)")
+    ap.add_argument("--duration", type=float, help="transition length in seconds (default 0.5; ignored with --transition none)")
+    ap.add_argument("--width", type=int, help="output width (default: first clip); a size or resolution WxH is --width W --height H")
     ap.add_argument("--height", type=int, help="output height (default: first clip)")
-    ap.add_argument("--fps", type=float, help="output frame rate (default: first clip)")
+    ap.add_argument("--fps", type=fps_value, help="output frame rate (default: first clip)")
     ap.add_argument("--fit", choices=["pad", "crop"], default="pad", help="how clips of another aspect reach the frame (default pad)")
     ap.add_argument("--copy", action="store_true",
                     help="join by stream copy, no re-encode (needs --transition none): every clip must carry the same "
                          "video and audio parameters (codec, size, rate, pixel format, sample rate, channels); a clip "
                          "that does not is refused, by name, with what differs")
-    ap.add_argument("--pad-color", default="black")
+    ap.add_argument("--audio-lead", type=float, metavar="S",
+                    help="J-cut: at each boundary the next clip's sound starts S seconds (0.001..600, whole frames) before its picture; "
+                         "sync is kept, so each boundary costs S seconds (needs --transition none; not with --copy or --audio-lag)")
+    ap.add_argument("--audio-lag", type=float, metavar="S",
+                    help="L-cut: at each boundary the previous clip's sound runs S seconds (0.001..600, whole frames) past the picture "
+                         "change; sync is kept, so each boundary costs S seconds (needs --transition none; not with --copy or --audio-lead)")
+    ap.add_argument("--pad-color", default="black", help="pad colour when a clip's aspect differs, e.g. black, white, 0x101010 (default black)")
     ap.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
-    ap.add_argument("--preset", default="medium", choices=X264_PRESETS)
+    ap.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
     aud = ap.add_argument_group("audio-only inputs")
     aud.add_argument("--sample-rate", type=int, help="output sample rate in Hz (default: first clip's)")
     aud.add_argument("--channels", type=int, choices=[1, 2, 6, 8], help="output channel count (default: the widest clip)")
@@ -647,13 +724,32 @@ def main() -> int:
     args = ap.parse_args()
     # given at all, not only different from the default: --quality 18 asks for an encode as much as 23 does
     args.quality_given = any(a == "--quality" or a.startswith("--quality=") for a in sys.argv[1:])
+    args.transition_given = any(a == "--transition" or a.startswith("--transition=") for a in sys.argv[1:])
     apply_common(args)
-    if args.fps is not None and args.fps <= 0:
-        die(f"--fps must be positive, got {args.fps:g}")
-    # nan and inf are refused by the parser (finite_float); a negative length was taken as the
-    # one-frame minimum and the join succeeded with a transition nobody asked for
-    if args.duration < 0:
-        die(f"--duration must be 0 or more seconds, got {args.duration:g}")
+    # nan and inf are refused by the parser (finite_float) and a negative length by apply_common: it
+    # was taken as the one-frame minimum and the join succeeded with a transition nobody asked for
+
+    # a --duration with an explicit --transition none is ignored, not refused (#812): 0 says
+    # "no transition length", which agrees with none, and a caller that always passes both
+    # flags broke when 4.26.0 refused it in a minor release. A non-zero value is named in the
+    # result's notes, so a caller that meant a crossfade can see that its length went unused.
+    # With no --transition at all the refusal stays (#681): that caller wrote --duration
+    # meaning a crossfade, and the join must not come back end to end with verified: true.
+    if args.duration is not None and not args.transition_given:
+        die(f"--duration {args.duration:g} is a transition's length, and this join has none (--transition none, the default)", hint="--transition fade --duration S crossfades; without --duration the clips play end to end")
+    if args.duration is not None and args.transition == "none" and args.duration > 0:
+        STATE_NOTES.append(f"--duration {args.duration:g} is a transition's length and this join has none (--transition none): it is ignored")
+    args.duration = 0.5 if args.duration is None else args.duration
+
+    cut_flag = "--audio-lead" if args.audio_lead is not None else "--audio-lag" if args.audio_lag is not None else None
+    hint = "a J-cut or an L-cut is a plain cut: --transition none, no --copy, one of the two flags"
+    if args.audio_lead is not None and args.audio_lag is not None:
+        refuse("input", "audio_cut_both_flags", "--audio-lead and --audio-lag are two different cuts: give one", hint=hint)
+    if cut_flag and args.transition != "none":
+        refuse("input", "audio_cut_transition", f"{cut_flag} needs --transition none: a transition already overlaps the picture of the two clips", hint=hint)
+    if cut_flag and args.copy:
+        refuse("input", "audio_cut_copy", f"{cut_flag} cuts picture and sound at different times, which a stream copy cannot do: drop --copy", hint=hint)
+    cut_s = args.audio_lead if args.audio_lead is not None else args.audio_lag
 
     if args.list:
         if args.inputs:
@@ -752,6 +848,8 @@ def main() -> int:
         for p, m in zip(args.inputs, metas):
             if not m.get("audio"):
                 die(f"{p} has neither a video nor an audio stream")
+        if cut_flag:
+            die(f"{cut_flag} moves the sound against a picture, and these clips have none")
         if args.copy:
             die("--copy joins video clips; an audio-only join resamples every clip to one format, which a copy cannot do")
         return join_audio(args, metas)
@@ -807,6 +905,11 @@ def main() -> int:
     tframes = max(1, round(d * fps)) if args.transition != "none" else 0
     d = tframes / fps
     lens = [f / fps for f in frames]
+    # the J-cut or L-cut offset: whole frames of the output rate, and a clip it takes from must be longer
+    cut_f = round(cut_s * fps) if cut_s else 0
+    if cut_s and (cut_f < 1 or any(0 < nf <= cut_f for nf in frames)):
+        refuse("input", "audio_cut_too_long", f"{cut_flag} {cut_s:g} is not between one frame ({1 / fps:.3f} s) and the length "
+               f"of the shortest clip ({min(frames) / fps:.3f} s): it takes that much of a clip", hint="give a shorter value", frames=frames)
     place_silent(lens, d)
     for p, nf in zip(args.inputs, frames):
         if d and nf <= tframes * 2 and not STATE.dry_run:
@@ -855,16 +958,8 @@ def main() -> int:
     hdr_meta = next((m for m in metas if (m.get("video") or {}).get("bt2020_or_hdr")), None)
     pixfmt = "yuv420p10le" if hdr_meta else "yuv420p"
     line = hdr_meta or metas[0]
-    # a BT.601 or RGB clip is converted to the BT.709 the join is tagged with, each clip by its own
-    # tags; beside a converted clip (or under a --pad-color with chroma) an untagged one gets its
-    # BT.709 label, tags only, so 7.1+'s concat/xfade and pad have nothing to convert or misread
-    convert = [matrix_chain(m, line) for m in metas]
     chroma_pad = args.fit != "crop" and draws_chroma([args.pad_color], line)
-    if any(convert) or chroma_pad:
-        convert = [c or label_chain(m, line) for c, m in zip(convert, metas)]
-    # concat/xfade mix samples: a full-range clip (VP9/AV1 full range, 10-bit pc) beside a limited
-    # one is taken to limited range first, or it was shown with the other's range (#410)
-    convert = [c + range_chain(m, line) for c, m in zip(convert, metas)]
+    convert = mix_color_chains(metas, line, draws_colour=chroma_pad)
 
     for p, m in zip(args.inputs, metas):
         if square_pixels(m.get("video")):
@@ -874,6 +969,7 @@ def main() -> int:
         # every clip is squared at its display aspect before it is fitted (#411)
         sq = (square_pixels(metas[i].get("video")) + ",") if square_pixels(metas[i].get("video")) else ""
         if args.fit == "crop":
+            warn_mostly_cropped(metas[i].get("video"), w, h)
             return f"{sq}scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
         pad = f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color="
         return (f"{sq}scale={w}:{h}:force_original_aspect_ratio=decrease,"
@@ -909,9 +1005,19 @@ def main() -> int:
         have = round(vlen * fps)
         # one frame more than the gap is held, and the trim cuts at the clip's last frame
         hold = f"tpad=stop_mode=clone:stop={frames[i] - have + 1}," if frames[i] > have else ""
-        parts.append(f"[v{i}]{hold}trim=end_frame={frames[i]}[vp{i}]")
-        parts.append(f"[a{i}]apad=whole_len={samples[i]},atrim=end_sample={samples[i]}[ap{i}]")
-    if args.transition == "none":
+        # J-cut: picture from frame cut_f of every clip but the first, sound without the last cut_f of
+        # every clip but the last; L-cut: the other way round (sync is kept, so both lose the same)
+        lead, last = args.audio_lead is not None and cut_f, i < n - 1
+        lag = args.audio_lag is not None and cut_f
+        vs, ve = (cut_f if lead and i else 0), frames[i] - (cut_f if lag and last else 0)
+        a0, a1 = (at(cut_f) if lag and i else 0), samples[i] - (at(cut_f) if lead and last else 0)
+        parts.append(f"[v{i}]{hold}trim={f'start_frame={vs}:' if vs else ''}end_frame={ve}{',setpts=PTS-STARTPTS' if vs else ''}[vp{i}]")
+        parts.append(f"[a{i}]apad=whole_len={samples[i]},atrim={f'start_sample={a0}:' if a0 else ''}end_sample={a1}"
+                     f"{',asetpts=PTS-STARTPTS' if a0 else ''}[ap{i}]")
+    if cut_f:  # one concat each, as the two streams are cut at different frames
+        parts.append("".join(f"[vp{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vout]")
+        parts.append("".join(f"[ap{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[aout]")
+    elif args.transition == "none":
         chain = "".join(f"[vp{i}][ap{i}]" for i in range(n))
         parts.append(f"{chain}concat=n={n}:v=1:a=1[vout][aout]")
     else:
@@ -952,6 +1058,8 @@ def main() -> int:
     cmd += video_args(hdr_meta or metas[0], args.crf, args.preset, convert_matrix=False) + aac_args() + [output]
     run(cmd)
     expected = unpending_length(lens, d)
+    if expected is not None and cut_f:
+        expected = round(expected - cut_f * (n - 1) / fps, 3)
     r = probe(output, role="output")
     # the picture is what the offsets place: measure the video stream, not the container (whose
     # length also counts the AAC tail), against the length the clips add up to
@@ -971,9 +1079,11 @@ def main() -> int:
         STATE_NOTES.append(f"{len(substituted)} clip(s) had no audio stream; their span of the join is generated "
                            "silence: " + ", ".join(os.path.basename(p) for p in substituted))
     info(f"wrote {output} ({fmt_secs(measured)}, {expected_text(expected)}, {w}x{h} @ {fps:g}fps, {n} clips, {args.transition})")
-    overlap = overlap_report(lens, expected)
+    overlap = {} if cut_f else overlap_report(lens, expected)
     emit(output, mode="video", **overlap, **reported(), clips=n, transition=args.transition, expected_duration=expected,
          frame_rate=f"{rate_q.numerator}/{rate_q.denominator}", clip_frames=frames, transition_frames=tframes,
+         **({"audio_lead_seconds": cut_f / fps} if cut_f and args.audio_lead is not None else {}),
+         **({"audio_lag_seconds": cut_f / fps} if cut_f and args.audio_lag is not None else {}),
          verification=verification, expect_streams={"video": 1, "audio": 1}, stream_reference=metas,
          audio_substituted=substituted,
          dropped_non_av_streams=any(m.get("subtitle_streams") or m.get("data_streams") for m in metas))

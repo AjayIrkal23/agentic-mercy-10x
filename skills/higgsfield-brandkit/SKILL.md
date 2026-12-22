@@ -1,33 +1,13 @@
 ---
-version: 0.13.0
 name: higgsfield-brandkit
-description: 'Complete visual brand systems through the Higgsfield CLI and local tooling: palettes, SVG
-  logo marks, typography, mockups, packaging, signage and editable PPTX/PDF brandbooks.'
+description: 'Build a complete brand with Higgsfield: palette, logo as SVG, type, mockups, packaging, signage and an editable PPTX or PDF brand book. Use when the user wants a logo, a brand kit or a visual identity, or branded material from an existing logo.'
 argument-hint: '[brand brief or existing assets] [requested deliverables]'
 allowed-tools: Bash
-when_to_use: Create a brand kit or visual identity, a logo plus brandbook, branded assets from a logo,
-  packaging or signage. Not for unbranded images (higgsfield-generate), catalog photos (higgsfield-product-photoshoot)
-  or websites.
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - brand kit
-    - brandkit
-    - visual identity
-    - brandbook
-    - packaging design
-    - signage
-    - brand system
-    intents:
-    - design
 ---
 
-> **Local guard (vendor patch, ~/.claude):** never run the `curl … | sh` CLI installer or `npx playwright install` from `references/prerequisites.md` without an explicit yes from the user; if a prerequisite is missing, name it and stop.
-
-> The default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.
+> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.
+>
+> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.
 
 # Higgsfield Brandkit
 
@@ -47,7 +27,7 @@ Build a coherent identity and its requested applications. Treat supplied brand f
 3. If `higgsfield` is missing, install it only after permission:
 
    ```bash
-   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)
+   # the installer is the user's step: say that the tool is missing and use the connector
    ```
 
 4. If `higgsfield account status` fails with an authentication or workspace error, ask the user to run `higgsfield auth login` or select a workspace, then wait.

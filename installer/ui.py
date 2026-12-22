@@ -1,26 +1,14 @@
-#!/usr/bin/env python3
-"""ui.py — the VISUAL installer server (`python install.py`, no arguments).
+"""ui.py: the installer's page. A small web server on 127.0.0.1 shows the running install in the browser; nothing to click.
 
-A stdlib-only local web app: starts an http.server on 127.0.0.1:<free-port>, serves
-installer/ui.html, opens your browser, and auto-runs the self-heal loop. No
-Electron, no Node build — identical on Ubuntu and Windows. Headless / CI runs use
-`python install.py --ci` (bootstrap), which never starts this server.
-
-API:
-  GET  /                -> ui.html
-  GET  /api/status      -> {env, target, sections, hard}   (live workflow status)
-  GET  /api/progress    -> the running install job {running, done, ok, steps[]}
-  POST /api/install     -> re-run the install (same-origin 127.0.0.1 only)
-
-The server shuts itself down ~15 s after the install finishes (the page keeps the
-final report). settings.json is rendered ONLY when absent or semantically broken.
+``GET /`` is ``ui.html``, ``GET /api/progress`` the state of the one run: ``{"done", "success", "steps": [{"kind", "name",
+"status", "detail"}], "todo": [...]}``. Every line is also printed, so a closed tab hides nothing. The server ends a few seconds
+after the install and ``main`` returns the installer's own result. Pure standard library.
 """
 from __future__ import annotations
 
 import json
 import sys
 import threading
-import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,188 +17,95 @@ _ROOT = Path(__file__).resolve().parents[1]
 for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+from lib import platform as plat  # noqa: E402
+import selfheal  # noqa: E402
 
-import detect as _detect   # type: ignore  # noqa: E402
-import verify as _verify   # type: ignore  # noqa: E402
-import selfheal as _selfheal  # type: ignore  # noqa: E402
-from lib import platform as plat  # type: ignore  # noqa: E402
-
-UI_HTML = _ROOT / "installer" / "ui.html"
-
-_LOCK = threading.Lock()
-_JOB: dict = {"running": False, "done": False, "ok": None, "success": None,
-              "rounds": 0, "steps": []}
-_STATE: dict = {"target": str(plat.claude_dir())}
+PAGE = _ROOT / "installer" / "ui.html"
+LINGER_S = 15  # the page still wants to read the result
 
 
-def _status_norm(status_str: str) -> str:
-    u = status_str.upper()
-    if "MISSING" in u or "FAIL(" in u or u == "FAIL":
-        return "fail"
-    if u.startswith("WARN") or "WOULD" in u or "SKIP" in u or "MANUAL" in u:
-        return "warn"
-    return "ok"  # PRESENT / INSTALLED / ADDED / OK / kept
+class Job:
+    """The one run, written by its thread and read by the page."""
 
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.finished = threading.Event()
+        self.state: dict = {"done": False, "success": None, "target": str(plat.claude_dir()), "steps": [], "todo": []}
 
-def _append(kind: str, name: str, status_str: str) -> None:
-    with _LOCK:
-        _JOB["steps"].append({
-            "kind": kind, "name": name,
-            "status": _status_norm(status_str), "detail": status_str,
-            "ts": round(time.time(), 2),
-        })
+    def emit(self, kind: str, name: str, status: str) -> None:
+        selfheal.console(kind, name, status)
+        with self.lock:
+            self.state["steps"].append({"kind": kind, "name": name, "status": level(status), "detail": status})
 
+    def json(self) -> bytes:
+        with self.lock:
+            return json.dumps(self.state).encode("utf-8")
 
-def _path_hint() -> str:
-    """The end-of-run PATH line (same text as the headless installer, bootstrap._run_headless)."""
-    import ostools  # type: ignore  # noqa: PLC0415
-    return ostools.path_hint()
-
-
-def _run_install() -> None:
-    """Run the fully-automatic self-heal loop (install -> repair -> re-check until
-    0 doctor FAILs). Streams every step into _JOB for the live UI."""
-    with _LOCK:
-        if _JOB["running"]:
-            return
-        _JOB.update(running=True, done=False, ok=None, success=None, rounds=0, steps=[])
-    try:
-        _selfheal.pin_config_dir(_STATE["target"])
-        res = _selfheal.self_heal(Path(_STATE["target"]),
-                                  emit=lambda k, n, s: _append(k, n, s))
-        todo = res.get("todo") or []
-        for line in todo:  # the one batched sudo line + human-only steps
-            _append("todo", line.strip(), "TODO")
-        if todo:  # the console too: a closed tab or a tunnelled browser must not hide it (DU-9)
-            text = "\n".join(todo)
-            print("\n" + "\n".join("  " + ln for ln in todo), flush=True)
-            hint = _path_hint()
-            if hint not in text:
-                print("  " + hint, flush=True)
-        with _LOCK:
-            _JOB["ok"] = True
-            _JOB["success"] = bool(res.get("success"))
-            _JOB["rounds"] = int(res.get("rounds", 0))
-    except Exception as exc:  # noqa: BLE001
-        _append("error", "install", f"FAIL({exc})")
-        with _LOCK:
-            _JOB["ok"] = False
-            _JOB["success"] = False
-    finally:
-        with _LOCK:
-            _JOB.update(running=False, done=True)
-
-
-def _status_payload() -> dict:
-    _selfheal.pin_config_dir(_STATE["target"])
-    env = _detect.detect()
-    sections, hard = _verify.collect(env, target=Path(_STATE["target"]))
-    return {
-        "env": {"os": env.os_name, "python": env.python, "node": env.node,
-                "git": bool(env.git), "claude": bool(env.claude_cli),
-                "uv": bool(env.uv), "npm": bool(env.npm)},
-        "target": _STATE["target"],
-        "sections": sections,
-        "hard": hard,
-    }
-
-
-class _Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):  # quiet
-        pass
-
-    def _send(self, code: int, body, ctype: str = "application/json") -> None:
-        b = body if isinstance(body, (bytes, bytearray)) else str(body).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(b)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
+    def run(self, install=selfheal.install) -> None:
         try:
-            self.wfile.write(b)
-        except (BrokenPipeError, ConnectionResetError):
+            res = install(plat.claude_dir(), self.emit)
+        except Exception as exc:  # noqa: BLE001 - the page must learn about it
+            self.emit("install", "stopped", f"FAIL({type(exc).__name__}: {str(exc)[:200]})")
+            res = {"success": False, "todo": []}
+        with self.lock:
+            self.state.update(done=True, success=bool(res["success"]), todo=[ln for ln in res["todo"] if ln.strip()])
+        self.finished.set()
+
+
+def level(status: str) -> str:
+    if status.startswith("FAIL"):
+        return "fail"
+    return "warn" if status.startswith(("WARN", "MISSING", "SKIP", "WAITING", "KEPT")) else "ok"
+
+
+def handler(job: Job):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_a) -> None:
             pass
 
-    def _json(self, obj, code: int = 200) -> None:
-        self._send(code, json.dumps(obj), "application/json")
+        def do_GET(self) -> None:  # noqa: N802
+            port = self.server.server_address[1]
+            if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):  # another site's name for this address
+                return self.answer(403, b"", "text/plain")
+            if self.path == "/":
+                return self.answer(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if self.path == "/api/progress":
+                return self.answer(200, job.json(), "application/json")
+            return self.answer(404, b"", "text/plain")
 
-    def do_GET(self):  # noqa: N802
-        p = self.path.split("?")[0]
-        if p in ("/", "/index.html"):
+        def answer(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
             try:
-                self._send(200, UI_HTML.read_bytes(), "text/html; charset=utf-8")
-            except Exception as exc:  # noqa: BLE001
-                self._send(500, f"ui.html missing: {exc}", "text/plain")
-        elif p == "/api/status":
-            try:
-                self._json(_status_payload())
-            except Exception as exc:  # noqa: BLE001
-                self._json({"error": str(exc)}, 500)
-        elif p == "/api/progress":
-            with _LOCK:
-                self._json(dict(_JOB))
-        else:
-            self._json({"error": "not found"}, 404)
-
-    def _same_origin(self) -> bool:
-        """Only our own page may trigger a mutating run (no cross-site POST)."""
-        port = self.server.server_address[1]
-        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
-        origin = self.headers.get("Origin")
-        return (self.headers.get("Host") in allowed
-                and (origin is None or origin.split("://", 1)[-1] in allowed))
-
-    def do_POST(self):  # noqa: N802
-        p = self.path.split("?")[0]
-        if not self._same_origin():
-            self._json({"error": "forbidden"}, 403)
-        elif p == "/api/install":
-            # idempotent re-run trigger; the loop self-guards against double-start.
-            threading.Thread(target=_run_install, daemon=True).start()
-            self._json({"started": True})
-        else:
-            self._json({"error": "not found"}, 404)
+                self.wfile.write(body)
+            except OSError:
+                pass
+    return Handler
 
 
-def main(argv=None) -> int:
-    if not UI_HTML.is_file():
-        print(f"ui.html not found at {UI_HTML}", file=sys.stderr)
-        return 1
-    host = "127.0.0.1"
-    srv = ThreadingHTTPServer((host, 0), _Handler)
-    port = srv.server_address[1]
-    url = f"http://{host}:{port}/"
-    print("\n  ┌───────────────────────────────────────────────┐")
-    print(f"  │  Visual installer:  {url:<26}│")
-    print("  │  Installing automatically…  (Ctrl+C to stop)   │")
-    print("  └───────────────────────────────────────────────┘\n")
-    # Fully automatic: kick off the self-heal loop on boot so the user does
-    # nothing — the browser just watches it run to 100%.
-    threading.Thread(target=_run_install, daemon=True).start()
-
-    def _stop_when_done() -> None:  # never serve forever (the old CI-hang class)
-        while True:
-            time.sleep(1)
-            with _LOCK:
-                if _JOB["done"] and not _JOB["running"]:
-                    break
-        time.sleep(15)  # let the page poll the final report
-        print("  install finished — server stopped.")
-        srv.shutdown()
-
-    threading.Thread(target=_stop_when_done, daemon=True).start()
+def main(*, linger: float = LINGER_S, open_page=webbrowser.open) -> int:
+    job = Job()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler(job))
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    print(f"Installing. The page {url} shows the progress; so do the lines below.\n")
+    threading.Thread(target=job.run, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        webbrowser.open(url)
-    except Exception:  # noqa: BLE001
+        open_page(url)
+    except Exception:  # noqa: BLE001 - no browser: the console has everything
         pass
     try:
-        srv.serve_forever()
+        job.finished.wait()
+        ok, todo = job.state["success"], job.state["todo"]
+        print(f"\ninstall: {'OK' if ok else 'INCOMPLETE'}\n" + "\n".join(todo))
+        threading.Event().wait(linger)
     except KeyboardInterrupt:
-        print("\n  stopped.")
+        print("\nstopped; run it again to finish")
+        return 130
     finally:
+        srv.shutdown()
         srv.server_close()
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    return 0 if ok else 1

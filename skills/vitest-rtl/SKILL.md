@@ -1,89 +1,44 @@
 ---
 name: vitest-rtl
-description: 'Vitest and React Testing Library conventions: one-shot vitest run, role-based queries, userEvent, async findBy, mocking at the network or module boundary, hook tests with renderHook and Redux-wrapped renders.'
-when_to_use: Use when writing, fixing or reviewing Vitest tests, React component or hook tests, or when a test run hangs in watch mode.
-metadata:
-  schema: 1
-  category: testing
-  surfaces:
-  - frontend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  triggers:
-    keywords:
-    - vitest
-    - vitest run
-    - react testing library
-    - testing library
-    - renderhook
-    - userevent
-    - getbyrole
-    - jest-dom
-    - vi.mock
-    - component test
-    - hook test
-    - watch mode
-    intents:
-    - TEST
+description: "Vitest with React Testing Library: running once instead of watch mode, role queries, userEvent, hook and Redux tests, mocks at the boundary, what changed in Vitest 4 and 5. Use when writing or fixing a component, hook or unit test, or when a test run never ends."
 ---
-# Vitest + React Testing Library
+# Vitest and React Testing Library
 
-Use the repo's existing config and helpers first (`vitest.config.*` or the `test` block
-in `vite.config.*`, `setupTests`, a `renderWithProviders` helper). The repo wins.
+The repository's config and helpers come first (`vitest.config.*` or the `test` block in `vite.config.*`, the setup file, a
+`renderWithProviders` helper). His apps run Vitest 1 to 5: look at the major.
 
 ## Run it once
 
-Bare `vitest` starts **watch mode** and never exits. Always:
+Bare `vitest` starts watch mode and never exits.
 
 ```bash
-npx vitest run path/to/file.test.tsx      # one file
-npx vitest run -t "rejects empty email"   # one test by name
-npm test -- --run                          # when the script is plain "vitest"
+npx vitest run path/to/file.test.tsx
+npx vitest run -t "rejects empty email"
 ```
 
-Check `package.json` `scripts.test` first; if it already says `vitest run`, `npm test`
-is fine.
+`npm test` is fine when the script already says `vitest run`; otherwise `npm test -- --run`.
 
-## Component tests
+## Traps
 
-- `render(<Comp />)` then query the way a user perceives the UI: `getByRole("button",
-  { name: /save/i })` > `getByLabelText` > `getByText` > `getByTestId` (last resort).
-- Interactions: `const user = userEvent.setup(); await user.click(...)`; type with
-  `user.type`. Prefer it over `fireEvent`.
-- Async UI: `await screen.findByText(...)` or `await waitFor(() => expect(...))`; never
-  fixed sleeps. Assert absence with `queryBy...` + `not.toBeInTheDocument()`.
-- Matchers like `toBeInTheDocument` need `@testing-library/jest-dom/vitest` imported in
-  the setup file.
+- **A mock that proves itself.** Mock the network or the API module (`vi.mock("@/api/projects")`), not the component or hook under
+  test. Break the code once and see the test go red.
+- `vi.mock` is hoisted: keep it at the top level (nested calls throw in 5) and reach outer variables through `vi.hoisted`.
+- Resetting: from Vitest 4 `vi.restoreAllMocks()` restores `vi.spyOn` spies only, use `mockReset` for `vi.fn`. Vitest 5 clears call
+  history between tests by itself. On older majors do both in `afterEach`.
+- `toBeInTheDocument` needs `@testing-library/jest-dom/vitest` imported in the setup file.
+- Restore real timers after `vi.useFakeTimers()`.
 
-## Hooks and state
+## Components
 
-- `renderHook(() => useThing(args), { wrapper })` from `@testing-library/react`; drive
-  updates inside `act` or by awaiting the resulting state.
-- Redux Toolkit: build a fresh store per test with the real reducers and preloaded state,
-  wrap with `<Provider store={store}>` (a shared `renderWithProviders` helper). Assert on
-  rendered output or store state, not on dispatched action internals.
+- Query the way a user sees it: `getByRole("button", { name: /save/i })`, then `getByLabelText`, then `getByText`; `getByTestId` last.
+- `const user = userEvent.setup(); await user.click(...)` rather than `fireEvent`.
+- Async UI: `await screen.findByText(...)` or `waitFor`; no fixed sleeps. Absence: `queryBy...` with `not.toBeInTheDocument()`.
 
-## Mocks: at the boundary
+## Hooks and Redux
 
-- Mock the network or the API module (`vi.mock("@/api/projects")`), not the component
-  under test or the hook you are testing. A test that only proves the mock returned what
-  you told it is a false green.
-- `vi.mock` is hoisted; reference outer variables through `vi.hoisted`. Reset with
-  `vi.restoreAllMocks()` / `vi.clearAllMocks()` in `afterEach`.
-- Timers: `vi.useFakeTimers()` + `vi.advanceTimersByTime()`; restore real timers after.
+- `renderHook(() => useThing(args), { wrapper })`.
+- Build a fresh store per test with the real reducers and preloaded state. Assert on what is rendered or on store state, not on
+  dispatched actions.
 
-## Shape
-
-- One behaviour per test, named for the behaviour ("shows an error when the save
-  fails"). Files sit beside the code (`X.test.tsx`) or in `__tests__/`, as the repo does.
-- Watch it fail first (TDD): break the code path once and confirm the test goes red.
-
-## Not this skill
-
-Browser end-to-end flows (`webapp-testing`), TDD discipline itself
-(`test-driven-development`), suites that pass while the app is broken
-(`false-green-tests`).
-
-ECC graft: `references/ecc-coverage-tiers.md` — coverage tiers by file type, role queries, one behavior per test.
+One behaviour per test, named after it ("shows an error when the save fails"). Files sit beside the code or in `__tests__/`, as the
+repository does. Browser flows: `webapp-testing`.

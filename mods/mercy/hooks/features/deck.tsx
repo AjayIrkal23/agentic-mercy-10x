@@ -8,17 +8,16 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 import type { CiState, UiMode, UiPrefs } from '../../types'
 import { analyze } from '../lib/commands'
 import { applyTodo, GIT_CHANGE, GIT_PUSH, gitState, parsePr, parseRuns } from '../lib/deck'
-import { ciLine, usageToasts } from '../lib/deckviews'
+import { ciLine, limitToasts } from '../lib/deckviews'
+import { answered } from '../lib/evidence'
 import { clip } from '../lib/format'
 import { join } from '../lib/paths'
-import { noteError, rt, ui } from '../lib/runtime'
+import { keepTimer, noteError, rt, ui } from '../lib/runtime'
 import { PANE_ID, PREFS_KEY } from '../lib/specs'
 import { isShellTool, shellOf } from '../lib/tools'
 
 const DECK = { plugin: 'mercy', key: 'deck' } as const
 const VIEW = { plugin: 'mercy', key: 'view' } as const
-const CONTEXT = { plugin: 'mercy', key: 'contextPct' } as const
-const COST = { plugin: 'mercy', key: 'costUsd' } as const
 const TODO_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate']
 const MODES: readonly UiMode[] = ['full', 'focus', 'quiet', 'off']
 
@@ -40,11 +39,12 @@ async function refreshGit($: EngineInterface): Promise<void> {
   const root = rt.repoRoot
   if (!root) return
   const git = (argv: string[]): Promise<string> =>
-    // read-only polling: never take index.lock from under the user's own git commands
-    $.process.run(['git', '--no-optional-locks', '-c', 'safe.directory=*', ...argv], { cwd: root, timeoutMs: 4000 }).then(r => (r.exitCode === 0 ? r.stdout : ''), () => '')
+    // read-only polling: never take index.lock from under the user's own git commands. The config of somebody else's repository can name
+    // programs that git starts: `rt.gitEnv` switches them off, and without `safe.directory`, here or elsewhere, git's own check of the owner stays
+    $.process.run(['git', '--no-optional-locks', ...argv], { cwd: root, timeoutMs: 4000, env: rt.gitEnv }).then(r => (r.exitCode === 0 ? r.stdout : ''), () => '')
   const [status, numstat, log] = await Promise.all([
-    git(['status', '--porcelain=v2', '--branch']),
-    git(['diff', '--numstat', 'HEAD']),
+    git(['status', '--porcelain=v2', '--branch', '--ignore-submodules=dirty']),
+    git(['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--numstat', 'HEAD']),
     git(['log', '-5', '--format=%h%x1f%s%x1f%ct']),
   ])
   if (!status) return
@@ -55,7 +55,7 @@ async function refreshGit($: EngineInterface): Promise<void> {
   // HEAD moved (a commit, pull or checkout, here or in the user's own terminal): refresh the indexes
   if (before && rt.deck.git.head && before !== rt.deck.git.head && rt.hooksDir) {
     const argv = [...rt.python, join(rt.hooksDir, 'index-lifecycle.py'), 'reprobe', '--root', root]
-    $.clock.after(0, () => void $.process.run(argv, { cwd: root, timeoutMs: 15_000 }).catch(err => noteError('index reprobe', err)))
+    $.clock.after(0, () => void $.process.run(argv, { cwd: rt.hooksDir, timeoutMs: 15_000 }).catch(err => noteError('index reprobe', err)))
   }
 }
 
@@ -72,10 +72,10 @@ async function refreshCi($: EngineInterface): Promise<CiState | undefined> {
   const fail = (error: string): CiState => ({ source: 'error', overall: 'none', checks: [], error: clip(error, 160), at: now })
   let next: CiState
   try {
-    const pr = await $.process.run(['gh', 'pr', 'view', '--json', 'number,title,state,url,isDraft,reviewDecision,statusCheckRollup'], { cwd: root, timeoutMs: 20000 })
+    const pr = await $.process.run(['gh', 'pr', 'view', '--json', 'number,title,state,url,isDraft,reviewDecision,statusCheckRollup'], { cwd: root, timeoutMs: 20000, env: rt.gitEnv })
     if (pr.exitCode === 0) next = parsePr(pr.stdout, now)
     else if (/no (open )?pull requests? found/i.test(pr.stderr)) {
-      const runs = await $.process.run(['gh', 'run', 'list', '--branch', rt.branch ?? 'HEAD', '-L', '8', '--json', 'workflowName,status,conclusion,url'], { cwd: root, timeoutMs: 20000 })
+      const runs = await $.process.run(['gh', 'run', 'list', '--branch', rt.branch ?? 'HEAD', '-L', '8', '--json', 'workflowName,status,conclusion,url'], { cwd: root, timeoutMs: 20000, env: rt.gitEnv })
       next = runs.exitCode === 0 ? parseRuns(runs.stdout, now) : fail(runs.stderr.trim() || `gh exited ${runs.exitCode}`)
     } else next = fail(pr.stderr.trim() || `gh exited ${pr.exitCode}`)
   } catch (err) {
@@ -120,11 +120,13 @@ export function registerDeck(on: On): void {
       rt.deck = held && held.sessionId === rt.sessionId ? { ...held, prefs: rt.deck.prefs } : { todos: [], turns: [], limits: [], prefs: rt.deck.prefs, sessionId: rt.sessionId }
       githubRemote = /github\.com/.test((await $.session.repo())?.remote ?? '')
       ciOn = rt.options.ci === 'on' && githubRemote
-      gitSoon($, 0)
-      $.clock.every(60_000, () => void refreshGit($).catch(err => noteError('git refresh', err)))
+      if (rt.repoRoot) {
+        gitSoon($, 0)
+        keepTimer('git', $.clock.every(60_000, () => void refreshGit($).catch(err => noteError('git refresh', err))))
+      }
       if (ciOn) {
         ciSoon($, 1000)
-        $.clock.every(180_000, () => void refreshCi($).catch(err => noteError('ci refresh', err)))
+        keepTimer('ci', $.clock.every(180_000, () => void refreshCi($).catch(err => noteError('ci refresh', err))))
       }
       if (ui().paneAuto) void $.ui.open({ id: PANE_ID, title: 'mercy pulse' })
     } catch (err) {
@@ -136,15 +138,13 @@ export function registerDeck(on: On): void {
   on('session.measure', async ($, e, next) => {
     const r = await next(e)
     try {
-      const prevCtx = rt.contextPct
       const prevLimits = rt.deck.limits
+      rt.contextTokens = e.context.tokens ?? rt.contextTokens
       rt.contextPct = e.context.percent ?? rt.contextPct
       if (e.cost) rt.costUsd = e.cost.usd
       rt.deck.limits = e.rateLimits.map(l => ({ kind: l.kind, percent: l.percentUsed, resetsAt: l.resetsAt }))
-      await $.state.set(CONTEXT, rt.contextPct)
-      await $.state.set(COST, rt.costUsd)
       await publish($)
-      for (const line of usageToasts(prevCtx, rt.contextPct, prevLimits, rt.deck.limits)) toast($, `mercy: ${line}`, true, 8000)
+      for (const line of limitToasts(prevLimits, rt.deck.limits)) toast($, `mercy: ${line}`, true, 8000)
     } catch (err) {
       noteError('session.measure', err)
     }
@@ -165,7 +165,7 @@ export function registerDeck(on: On): void {
         const command = typeof input['command'] === 'string' ? input['command'] : ''
         if (GIT_CHANGE.test(command)) gitSoon($)
         if (GIT_PUSH.test(command) && r.isError !== true) ciSoon($, 20_000)
-        if (input['run_in_background'] !== true) {
+        if (input['run_in_background'] !== true && !(r.isError === true && answered(command, r.text))) {
           for (const kind of analyze(command, false, 0, shellOf(e.tool)).verify) {
             const ok = r.isError !== true
             const before = verifyLast.get(kind)
@@ -200,7 +200,6 @@ export function registerDeck(on: On): void {
     if (rt.options.ci === 'off') return { text: 'CI watch is off (userConfig ci: off).' }
     if (!githubRemote) return { text: 'CI watch needs a GitHub remote; this repo has none.' }
     ciOn = true // re-arm after a missing gh was installed, or an auth fix
-
     const ci = await refreshCi($)
     await $.state.set(VIEW, 'ci')
     await $.ui.open({ id: PANE_ID, title: 'mercy pulse' })

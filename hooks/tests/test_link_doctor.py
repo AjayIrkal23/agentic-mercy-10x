@@ -1,61 +1,66 @@
-"""link-doctor must fail broken links (audit 2026-10-05 I-02).
-
-A traceback, a non-zero exit or a renamed script all printed PASS, so the doctor
-row could stay green while a hook was dead. stderr alone is not a failure.
-"""
+"""hooks/tools/link-doctor.py: a dead hook never passes. The dispatcher skips a crashed link, so this is the only place that shows it."""
 from __future__ import annotations
 
 import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 HOOKS = Path(__file__).resolve().parents[1]
 
 
-def _doctor(tmp_path, monkeypatch, links: list[dict]):
+@pytest.fixture
+def ld():
     spec = importlib.util.spec_from_file_location("ld", HOOKS / "tools" / "link-doctor.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
+    return m
+
+
+def _status(ld, tmp_path, monkeypatch, event: str, bodies: dict) -> dict:
+    links = []
+    for name, body in bodies.items():
+        script = tmp_path / f"{name}.py"
+        if body is not None:
+            script.write_text(body, encoding="utf-8")
+        links.append({"id": name, "cmd": ["{PY}", str(script)]})
     cfg = tmp_path / "dispatch.config.json"
-    cfg.write_text(json.dumps({"chains": {"stop": links}}), encoding="utf-8")
-    monkeypatch.setattr(m, "_CONFIG", cfg)
-    _p, _f, rows = m.run_doctor()
+    cfg.write_text(json.dumps({"chains": {event: links}}), encoding="utf-8")
+    monkeypatch.setattr(ld, "_CONFIG", cfg)
+    passed, failed, rows = ld.run_doctor()
+    assert passed + failed == len(rows)
     return {lid: status for _ev, lid, status, _ms in rows}
 
 
-def test_crash_nonzero_and_missing_script_fail(tmp_path, monkeypatch):
-    ok = tmp_path / "ok.py"
-    ok.write_text("import sys; sys.stderr.write('noise'); print('{}')\n", encoding="utf-8")
-    crash = tmp_path / "crash.py"
-    crash.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
-    seven = tmp_path / "seven.py"
-    seven.write_text("import sys; print('{}'); sys.exit(7)\n", encoding="utf-8")
-    st = _doctor(tmp_path, monkeypatch, [
-        {"id": "ok", "type": "exec", "cmd": ["{PY}", str(ok)]},
-        {"id": "crash", "type": "exec", "cmd": ["{PY}", str(crash)]},
-        {"id": "seven", "type": "exec", "cmd": ["{PY}", str(seven)]},
-        {"id": "gone", "type": "exec", "cmd": ["{PY}", str(tmp_path / "renamed.py")]},
-    ])
-    assert st["ok"] == "PASS"
-    assert st["crash"].startswith("FAIL")
-    assert st["seven"] == "FAIL(rc=7)"
-    assert st["gone"] == "FAIL(missing-script)"
+def test_broken_links_fail_and_noise_on_stderr_does_not(ld, tmp_path, monkeypatch):
+    st = _status(ld, tmp_path, monkeypatch, "stop", {
+        "ok": "import sys; sys.stderr.write('noise'); print('{}')\n",
+        "silent": "",
+        "crash": "raise RuntimeError('boom')\n",
+        "seven": "import sys; print('{}'); sys.exit(7)\n",
+        "half": "print('{\"decision\": ')\n",
+        "gone": None,
+    })
+    assert st == {"ok": "PASS", "silent": "PASS", "crash": "FAIL(rc=1)", "seven": "FAIL(rc=7)", "half": "FAIL(bad-json)",
+                  "gone": "FAIL(missing-script)"}
 
 
-def test_event_names_come_from_dispatch_and_new_events_have_payloads(tmp_path, monkeypatch):
-    import importlib as _il
-    import sys as _sys
-    spec = importlib.util.spec_from_file_location("ld2", HOOKS / "tools" / "link-doctor.py")
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    _sys.path.insert(0, str(HOOKS))
-    dispatch = _il.import_module("dispatch")
-    assert m._EVENT_TOKEN_TO_NAME == dispatch._EVENT_NAME
-    p = m._payload_for("user-prompt-submit", {"id": "router", "type": "advisory"})
-    assert p["hook_event_name"] == "UserPromptSubmit" and p["prompt"] and p["cwd"]
-    p = m._payload_for("stop-failure", {"id": "x", "type": "exec"})
-    assert p["hook_event_name"] == "StopFailure" and p["error"] == "rate_limit"
-    p = m._payload_for("instructions-loaded", {"id": "x", "type": "exec"})
-    assert p["load_reason"] == "session_start" and p["file_path"].endswith("CLAUDE.md")
-    env = m._child_env(str(tmp_path))
-    assert env.get("CLAUDE_HOOK_DOCTOR") == "1"
+def test_plain_text_passes_only_where_the_dispatcher_hands_it_on(ld, tmp_path, monkeypatch):
+    text = {"text": "print('a fact')\n"}
+    assert _status(ld, tmp_path, monkeypatch, "session-start", text) == {"text": "PASS"}
+    assert _status(ld, tmp_path, monkeypatch, "session-end", text)["text"].startswith("FAIL")
+
+
+def test_an_empty_list_is_not_healthy(ld, tmp_path, monkeypatch):
+    assert _status(ld, tmp_path, monkeypatch, "stop", {}) == {"-": "FAIL(no links)"}
+
+
+def test_probes_get_the_official_event_name_and_no_live_state(ld, tmp_path, monkeypatch):
+    for var in ("CLAUDE_HOOK_STATE_DIR", "CLAUDE_HOOK_TELEMETRY_DIR", "CLAUDE_HOOK_DOTSTATE_DIR"):
+        monkeypatch.delenv(var, raising=False)
+    env = ld._child_env(str(tmp_path))
+    assert env["CLAUDE_HOOK_DOCTOR"] == "1" and env["CLAUDE_HOOK_STATE_DIR"].startswith(str(tmp_path))
+    p = ld._payload_for("pre-tool-use", {"tools": "Write|Edit"})
+    assert (p["hook_event_name"], p["tool_name"]) == ("PreToolUse", "Write")
+    assert ld._payload_for("stop-failure", {})["error"] == "rate_limit"

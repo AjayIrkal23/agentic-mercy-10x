@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""openmontage_engine.py — the pinned OpenMontage checkout behind the `openmontage` skill (2026-11-16).
+"""openmontage_engine.py: the pinned OpenMontage checkout that the `video` skill uses.
+
+It takes about 1.4 GB, so nothing installs it ahead of time: the skill runs this when a task needs it.
 
 OpenMontage (OpenMontageInc/OpenMontage, AGPL-3.0, ~2,300 files, its own Python venv and Remotion
 node_modules) is an app the agent works inside, so it stays out of this repo: a shallow checkout of PIN
@@ -12,8 +14,6 @@ that set up cleanly. A checkout with local edits to tracked files is never reset
   openmontage_engine.py --check    exit 0 when the checkout is at PIN and set up (never fetches)
   openmontage_engine.py --dry-run  WOULD-INSTALL when missing (never fetches)
   openmontage_engine.py --path     print the checkout path
-
-Run by the installer (manifest post-step ``openmontage``) and the daily self-heal.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ if str(HOOKS) not in sys.path:
 from lib import platform as plat  # noqa: E402
 
 REPO = "https://github.com/OpenMontageInc/OpenMontage.git"
-PIN = "fecb9a1e3cc23ef84de30b272059457a427f16f8"  # 2026-11-08, reviewed 2026-11-16
+PIN = "5e978c76d30dd8f209f27ef332be02099ec2807e"  # 2026-12-15: music no longer cut off, a key no longer echoed
 STAMP = ".setup-ok"
 SETUP_TIMEOUT_S = 1500  # pip requirements + Remotion npm install on a cold cache
 
@@ -108,7 +108,7 @@ def ensure(dry: bool = False) -> tuple[int, str]:
     before = set(_dirty(path))
     cp = plat.run(["make", "setup"], cwd=path, env=env, timeout=SETUP_TIMEOUT_S, stdin_devnull=True)
     if cp.returncode:
-        return 3, f"SKIP(make setup failed: {_last(cp)}; the daily self-heal retries)"
+        return 3, f"SKIP(make setup failed: {_last(cp)}; run this again to retry)"
     # npm install rewrites remotion-composer/package-lock.json; left dirty, the next pin bump would SKIP
     # forever as "local edits". Restore only what setup itself touched.
     touched = [f for f in _dirty(path) if f not in before]

@@ -1,131 +1,26 @@
 ---
 name: grill-with-docs
-description: Stress-tests a plan against the project's domain language and documented decisions, sharpens terminology, and updates CONTEXT.md/ADRs inline as decisions crystallise.
-when_to_use: Use when the user wants a plan grilled against existing docs and the domain model before implementation.
-metadata:
-  schema: 1
-  category: docs
-  surfaces:
-  - docs
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 772
-  triggers:
-    keywords:
-    - grill
-    - grill me
-    - grilling
-    - grill the plan
-    - stress-test the plan
-    - challenge the plan
-    - domain language
-    - terminology
-    - adrs
-    - context.md
-    paths: []
-    intents:
-    - docs
-  intents:
-  - PLAN
-  - SPEC
-  - REVIEW
-  keywords:
-  - grill
-  - grill me
-  - stress-test
-  - stress test
-  - challenge the plan
-  - challenge this plan
-  - domain model
-  - ubiquitous language
-  - sharpen terminology
-  - context.md
-  - adr
+description: "An interview that tests a plan against the code, the project's words and earlier decisions, and writes down what gets settled (CONTEXT.md, decision records). Use when he says \"grill me\", \"challenge this plan\" or \"ask me questions first\", or when a project's terms are used loosely."
+license: MIT
 ---
-<what-to-do>
+# Grilling a plan
 
-Interview me relentlessly about every aspect of this plan until we reach a shared understanding. Walk down each branch of the design tree, resolving dependencies between decisions one-by-one. For each question, provide your recommended answer.
+(After mattpocock/skills, MIT.)
 
-Ask the questions one at a time, waiting for feedback on each question before continuing.
+He asked to be questioned, so here questions are the work. Go through the plan branch by branch, the decisions that others depend on first.
 
-If a question can be answered by exploring the codebase, explore the codebase instead.
+- One question at a time, each with the answer you would give and why. A choice is easier to answer than an open question.
+- What the code or the documents can answer is not a question for him. Look it up.
+- Test words. "You say account: the customer or the login?" If `CONTEXT.md` defines a term and he uses it differently, say so.
+- Test with cases. Invent the awkward one: two people at once, a cancelled order that was half delivered, last year's data, no network.
+- Test against the code. "The code cancels whole orders, but you said part of an order can be cancelled. Which one is right?"
+- Stop when the remaining questions no longer change what gets built. Then give the settled decisions in a short list.
 
-</what-to-do>
+If he stops answering, take your recommended answers, mark them as assumptions and go on.
 
-<supporting-info>
+## Writing it down while you talk
 
-## Domain awareness
-
-During codebase exploration, also look for existing documentation:
-
-### File structure
-
-Most repos have a single context:
-
-```
-/
-├── CONTEXT.md
-├── docs/
-│   └── adr/
-│       ├── 0001-event-sourced-orders.md
-│       └── 0002-postgres-for-write-model.md
-└── src/
-```
-
-If a `CONTEXT-MAP.md` exists at the root, the repo has multiple contexts. The map points to where each one lives:
-
-```
-/
-├── CONTEXT-MAP.md
-├── docs/
-│   └── adr/                          ← system-wide decisions
-├── src/
-│   ├── ordering/
-│   │   ├── CONTEXT.md
-│   │   └── docs/adr/                 ← context-specific decisions
-│   └── billing/
-│       ├── CONTEXT.md
-│       └── docs/adr/
-```
-
-Create files lazily — only when you have something to write. If no `CONTEXT.md` exists, create one when the first term is resolved. If no `docs/adr/` exists, create it when the first ADR is needed.
-
-## During the session
-
-### Challenge against the glossary
-
-When the user uses a term that conflicts with the existing language in `CONTEXT.md`, call it out immediately. "Your glossary defines 'cancellation' as X, but you seem to mean Y — which is it?"
-
-### Sharpen fuzzy language
-
-When the user uses vague or overloaded terms, propose a precise canonical term. "You're saying 'account' — do you mean the Customer or the User? Those are different things."
-
-### Discuss concrete scenarios
-
-When domain relationships are being discussed, stress-test them with specific scenarios. Invent scenarios that probe edge cases and force the user to be precise about the boundaries between concepts.
-
-### Cross-reference with code
-
-When the user states how something works, check whether the code agrees. If you find a contradiction, surface it: "Your code cancels entire Orders, but you just said partial cancellation is possible — which is right?"
-
-### Update CONTEXT.md inline
-
-When a term is resolved, update `CONTEXT.md` right there. Don't batch these up — capture them as they happen. Use the format in [CONTEXT-FORMAT.md](./CONTEXT-FORMAT.md).
-
-Don't couple `CONTEXT.md` to implementation details. Only include terms that are meaningful to domain experts.
-
-### Offer ADRs sparingly
-
-Only offer to create an ADR when all three are true:
-
-1. **Hard to reverse** — the cost of changing your mind later is meaningful
-2. **Surprising without context** — a future reader will wonder "why did they do it this way?"
-3. **The result of a real trade-off** — there were genuine alternatives and you picked one for specific reasons
-
-If any of the three is missing, skip the ADR. Use the format in [ADR-FORMAT.md](./ADR-FORMAT.md).
-
-</supporting-info>
-
-ECC graft: `references/ecc-adr.md` — ADR status/context/decision/consequences and the CONTEXT.md term glossary.
+- **`CONTEXT.md`** at the root (or the one named in `CONTEXT-MAP.md`): a glossary of the project's own words, nothing about code. One sentence
+  per term, the words to avoid, how the terms relate, ambiguities and how they were settled. Create it with the first term.
+- **A decision record** only when the choice is hard to undo, surprising and a real choice. Format: `update-docs`.
+- **The plan** itself: `planning-and-task-breakdown`.

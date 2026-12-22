@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
-  "ref": "v0.0.190",
-  "sha": "22ab18dfb50a5d7e3bdcf471c14076a5534eae4e",
-  "vendored_at": "2026-09-28"
+  "ref": "v1.0.5",
+  "sha": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
+  "vendored_at": "2026-12-22"
 }

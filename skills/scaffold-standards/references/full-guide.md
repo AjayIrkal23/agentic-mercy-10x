@@ -69,7 +69,7 @@ For every new endpoint/action:
 `/services/{domain}/{feature}/index.ts` with action entry files and helper modules such as `shared.ts`, `audit.ts`, `reference.ts`, `constraints.ts`, `deleteGuards.service.ts`, `lookupToken.service.ts`, `mapping.ts`, `normalization.ts`, `snapshot.ts`, or `core.ts` when the repo uses controller-mirror feature folders
 
 ### Model (If new entity)
-`/models/{domain}/{ModelName}.ts`
+`/models/<collectionName>.model.ts`
 
 ### Query Helpers (If list/table)
 `/utils/{domain}/query.ts`

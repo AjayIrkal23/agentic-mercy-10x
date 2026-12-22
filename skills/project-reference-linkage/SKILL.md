@@ -1,32 +1,6 @@
 ---
 name: project-reference-linkage
-description: 'Cross-module navigation: how components, hooks, API layers, controllers, routes, schemas, and store slices link across a project.'
-when_to_use: Use when you need the directory structure and cross-layer relationships of a repo before changing a shared surface.
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - general
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 1431
-  triggers:
-    keywords:
-    - project linkage
-    - cross-module
-    - cross-layer
-    - layer map
-    - project structure
-    - directory structure
-    - which files power
-    - route to component
-    - controller to service
-    - linked modules
-    paths: []
-    intents:
-    - general
+description: "The owner's directory map: where components, hooks, API modules, store slices, routes, controllers, services, schemas and types go, and what must change together. Use before planning or creating files in any app, or when changing something shared between layers."
 ---
 ## Use When
 

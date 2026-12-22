@@ -1,36 +1,13 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { blocks, dedupe, hash, prune } from '../hooks/lib/dedupe'
-import { linkById, parseConfig, toolMatches } from '../hooks/lib/dispatch'
+import { loopNote } from '../hooks/lib/commands'
 import { compact, duration, meter } from '../hooks/lib/format'
-import { pythonFrom } from '../hooks/lib/hostconfig'
-import { beginTurn, emptyLedger, lastEvidenceAt, loops, mcpServer, recordCommand, recordEdit, unverified, verifiedSince } from '../hooks/lib/ledger'
+import { hooksDirFrom, pythonFrom } from '../hooks/lib/hostconfig'
+import { beginTurn, emptyLedger, lastEvidenceAt, loops, mcpServer, recordCommand, recordEdit } from '../hooks/lib/ledger'
 import { defaultPython, isWindowsEnv } from '../hooks/lib/os'
-import { isCode, isTest, shortPath } from '../hooks/lib/paths'
-import { rt, takePending } from '../hooks/lib/runtime'
-import { findSecret, isSecretHome, writtenText } from '../hooks/lib/secrets'
-
-describe('dedupe', () => {
-  const ctx = '[Critical directives]\n' + 'Orient with codebase-intel-first before the first change. '.repeat(4) + '\n\n[Model]\nshort line'
-  test('blocks split on headers and blank lines', () => {
-    expect(blocks(ctx)).toHaveLength(2)
-  })
-  test('drops a long block resent inside the window, keeps short ones', () => {
-    const first = dedupe(ctx, {}, 1)
-    expect(first.dropped).toBe(0)
-    const second = dedupe(ctx, first.seen, 2)
-    expect(second.dropped).toBe(1)
-    expect(second.text).toBe('[Model]\nshort line')
-  })
-  test('resends once the window passed', () => {
-    const first = dedupe(ctx, {}, 1)
-    expect(dedupe(ctx, first.seen, 7).dropped).toBe(0)
-  })
-  test('hash folds whitespace; prune forgets old blocks', () => {
-    expect(hash('a  b\n c')).toBe(hash('a b c'))
-    expect(Object.keys(prune({ x: 1, y: 50 }, 60))).toEqual(['y'])
-  })
-})
+import { isCode, shortPath, statePathFrom } from '../hooks/lib/paths'
+import { holdsSecret } from '../hooks/lib/secrets'
+import { pointToHisRule } from '../hooks/lib/specs'
 
 describe('host OS (the mod has no `process`: the engine env says it)', () => {
   test('only OS=Windows_NT is Windows; unset (Linux, macOS, WSL) is not', () => {
@@ -45,11 +22,11 @@ describe('host OS (the mod has no `process`: the engine env says it)', () => {
   })
 })
 
-describe('interpreter read from the rendered hook command (A1-09)', () => {
+describe('interpreter read from the rendered hook command', () => {
   const py = (command: string) => pythonFrom({ hooks: { PreToolUse: [{ hooks: [{ command }] }] } })
   test('an unquoted spaced profile path does not leak into the interpreter', () => {
     expect(py('py -3 C:/Users/John Smith/.claude/hooks/dispatch.py pre-tool-use')).toEqual(['py', '-3'])
-    expect(py('python3 /home/john smith/.claude/hooks/dispatch.py pre-tool-use')).toEqual(['python3'])
+    expect(py('python3 /opt/john smith/.claude/hooks/dispatch.py pre-tool-use')).toEqual(['python3'])
     expect(py('py -3 ~/my dir/.claude/hooks/dispatch.py x')).toEqual(['py', '-3'])
   })
   test('quoted and plain forms are unchanged', () => {
@@ -57,73 +34,43 @@ describe('interpreter read from the rendered hook command (A1-09)', () => {
     expect(py('py -3 "C:/Users/John Smith/.claude/hooks/dispatch.py" pre-tool-use')).toEqual(['py', '-3'])
     expect(py('"C:/Program Files/Python314/python.exe" "C:/Users/John Smith/.claude/hooks/dispatch.py" x')).toEqual(['C:/Program Files/Python314/python.exe'])
     expect(py('py -3 D:\\Dev\\.claude\\hooks\\dispatch.py pre-tool-use')).toEqual(['py', '-3'])
-    expect(py('python3 /opt/cc/.claude/hooks/dispatch.py pre-tool-use')).toEqual(['python3'])
-  })
-})
-
-describe('dispatch config', () => {
-  const cfg = parseConfig(JSON.stringify({ chains: { 'pre-tool-use': [
-    { id: 'danger', type: 'gate', tools: 'Bash' },
-    { id: 'writes', type: 'gate', tools: 'Write|Edit|MultiEdit' },
-    { id: 'off', type: 'gate', tools: 'Bash', enabled: false },
-    { id: 'any', type: 'advisory' },
-  ] } }))
-  test('parses and matches like re.fullmatch', () => {
-    expect(cfg).toBeDefined()
-    if (!cfg) return
-    expect(linkById(cfg, 'pre-tool-use', 'off')?.enabled).toBe(false)
-    expect(linkById(cfg, 'pre-tool-use', 'nope')).toBeUndefined()
-    expect(toolMatches('Write|Edit|MultiEdit', 'Edit')).toBe(true)
-    expect(toolMatches(undefined, 'Anything')).toBe(true)
-    expect(toolMatches('Bash', 'BashX')).toBe(false)
-    expect(toolMatches('mcp__jcodemunch__.*', 'mcp__jcodemunch__search_symbols')).toBe(true)
-    expect(toolMatches('(', 'Bash')).toBe(true)
-  })
-  test('bad json is undefined', () => {
-    expect(parseConfig('{nope')).toBeUndefined()
   })
 })
 
 describe('ledger', () => {
-  test('edits after the last passing test are unverified', () => {
+  const run = { key: 'pytest', command: 'pytest', kinds: ['test' as const], verify: ['test' as const], ok: false, at: 1, ms: 5, turn: 1, agent: '', error: 'E boom' }
+  test('edits remember who made them; a passing check remembers when', () => {
     const l = emptyLedger('s', 0)
-    beginTurn(l, 1)
     recordEdit(l, '/r/src/a.ts', 10, '')
-    recordEdit(l, '/r/README.md', 11, '')
-    expect(unverified(l).map(f => f.path)).toEqual(['/r/src/a.ts'])
-    recordCommand(l, { key: 'npm test', command: 'npm test', kinds: ['test'], verify: ['test'], ok: true, at: 20, ms: 900, turn: 1, agent: '' })
-    expect(lastEvidenceAt(l)).toBe(20)
-    expect(unverified(l)).toHaveLength(0)
-    expect(verifiedSince(l, '/r/src/a.ts')).toBe(true)
-    expect(verifiedSince(l, '/r/src/never-edited.ts')).toBe(false)
-    expect(verifiedSince(l, undefined)).toBe(false)
     recordEdit(l, '/r/src/a.ts', 30, 'agent-1')
-    expect(unverified(l)).toHaveLength(1)
-    expect(verifiedSince(l, '/r/src/a.ts')).toBe(false)
-    expect(l.files['/r/src/a.ts']?.agents).toEqual(['', 'agent-1'])
+    expect(l.files['/r/src/a.ts']).toEqual({ path: '/r/src/a.ts', edits: 2, lastAt: 30, agents: ['', 'agent-1'], code: true })
+    expect(lastEvidenceAt(l)).toBe(0)
+    recordCommand(l, { ...run, ok: true, at: 20 })
+    expect(lastEvidenceAt(l)).toBe(20)
+    beginTurn(l)
+    expect([l.turn, Object.keys(l.turnEdits)]).toEqual([1, []])
   })
-  test('a tdd-guard advisory is dropped once its file passed a test after the edit', () => {
-    const tdd = 'TDD GUARD: write the failing test first'
-    rt.ledger = emptyLedger('s', 0)
-    recordEdit(rt.ledger, '/r/src/a.ts', 10, '')
-    rt.pending = [tdd, 'docs: update the README']
-    rt.pendingFiles = new Map([[tdd, '/r/src/a.ts']])
-    expect(takePending()).toEqual([tdd, 'docs: update the README'])
-    recordCommand(rt.ledger, { key: 'npm test', command: 'npm test', kinds: ['test'], verify: ['test'], ok: true, at: 20, ms: 900, turn: 1, agent: '' })
-    rt.pending = [tdd]
-    rt.pendingFiles.set(tdd, '/r/src/a.ts')
-    expect(takePending()).toEqual([])
-  })
-  test('identical failures count up; a pass clears them', () => {
+  test('identical failures count up; another error starts over; a pass clears them', () => {
     const l = emptyLedger('s', 0)
-    const run = { key: 'pytest', command: 'pytest', kinds: ['test' as const], verify: ['test' as const], ok: false, at: 1, ms: 5, turn: 1, agent: '', error: 'E boom' }
     recordCommand(l, run)
     recordCommand(l, { ...run, at: 2 })
-    const third = recordCommand(l, { ...run, at: 3 })
-    expect(third?.n).toBe(3)
+    expect(recordCommand(l, { ...run, at: 3 })?.n).toBe(3)
     expect(loops(l)).toHaveLength(1)
+    expect(recordCommand(l, { ...run, error: 'E other' })?.n).toBe(1)
     recordCommand(l, { ...run, ok: true, at: 4 })
-    expect(loops(l)).toHaveLength(0)
+    expect(Object.keys(l.failures)).toEqual([])
+  })
+  test('two agents that each fail once are no loop', () => {
+    const l = emptyLedger('s', 0)
+    recordCommand(l, run)
+    recordCommand(l, { ...run, agent: 'agent-1' })
+    expect(recordCommand(l, { ...run, agent: 'agent-2' })?.n).toBe(1)
+  })
+  test('the note comes on the third and the sixth failure and states the facts only', () => {
+    const at = (n: number) => loopNote({ n, sig: 'E boom', lastAt: 0, command: 'pytest -q' })
+    expect([1, 2, 4, 5, 7].map(at).every(x => x === undefined)).toBe(true)
+    expect(at(3)).toBe('mercy: `pytest -q` has now failed 3 times in a row with the same error: E boom')
+    expect(at(6)).toContain('6 times')
   })
   test('mcp server names', () => {
     expect(mcpServer('mcp__claude_ai_Gmail__create_draft')).toBe('claude_ai_Gmail')
@@ -132,27 +79,33 @@ describe('ledger', () => {
 })
 
 describe('paths, secrets, format', () => {
-  test('classification', () => {
+  test('source code is code, build output and dependencies are not', () => {
     expect(isCode('/r/src/a.tsx')).toBe(true)
+    expect(isCode('/r/README.md')).toBe(false)
     expect(isCode('/r/node_modules/x/a.js')).toBe(false)
-    expect(isTest('/r/src/a.test.ts')).toBe(true)
-    expect(isTest('/r/pkg/a_test.go')).toBe(true)
     expect(shortPath('/a/b/c/d.ts')).toBe('…/c/d.ts')
   })
-  test('secrets', () => {
-    // fixtures are split so this tracked file holds no literal key (the guard would deny rewriting it)
-    expect(findSecret(`const k = "${'AKIA' + 'ABCDEFGHIJKLMNOP'}"`)?.kind).toBe('AWS access key')
-    expect(findSecret('const k = "AKIAIOSFODNN7EXAMPLE"')).toBeUndefined()
-    expect(findSecret('-----BEGIN OPENSSH ' + 'PRIVATE KEY-----')?.kind).toBe('private key')
-    expect(findSecret('const ok = "sk-short"')).toBeUndefined()
-    expect(isSecretHome('/r/.env.local')).toBe(true)
-    expect(isSecretHome('/r/.env.production')).toBe(true)
-    expect(isSecretHome('/r/src/env.ts')).toBe(false)
-    // committed templates are not where secrets live (audit H-05)
-    for (const t of ['/r/.env.example', '/r/server/.env.sample', '/r/.env.template', '/r/.env.dist', '/r/.env.defaults']) {
-      expect(isSecretHome(t), t).toBe(false)
-    }
-    expect(writtenText({ edits: [{ new_string: 'a' }, { new_string: 'b' }] })).toBe('a\nb')
+  test('hooks and state folders keep the separator of the platform', () => {
+    expect(hooksDirFrom('/u/.claude/mods/mercy')).toBe('/u/.claude/hooks')
+    expect(statePathFrom('/u/.claude/hooks', 'x.json')).toBe('/u/.claude/state/x.json')
+    expect(statePathFrom(hooksDirFrom('D:\\u\\.claude\\mods\\mercy'), 'x.json')).toBe('D:\\u\\.claude\\state\\x.json')
+  })
+  test('live-looking secrets are seen, documented placeholders are not', () => {
+    // split so that this tracked file holds no literal key
+    expect(holdsSecret(`const k = "${'AKIA' + 'ABCDEFGHIJKLMNOP'}"`)).toBe(true)
+    expect(holdsSecret('-----BEGIN OPENSSH ' + 'PRIVATE KEY-----')).toBe(true)
+    expect(holdsSecret('const k = "AKIAIOSFODNN7EXAMPLE"')).toBe(false)
+    expect(holdsSecret('const ok = "sk-short"')).toBe(false)
+  })
+  test('a command with a password in it is seen, one that only names it is not', () => {
+    const pw = 'hunter2' + 'x9Kq'
+    for (const c of [`DB_PASS=${pw} npm test`, `PGPASSWORD='${pw}' pytest -q`, `SSHPASS=${pw} sshpass -e ssh h 'npm test'`, `$env:DB_PASSWORD = "${pw}"; npm test`, `npm test -- --password ${pw}`,
+      `npm test -- --api-key=${pw}`, `DATABASE_URL=postgres://app:${pw}@db.example.com/x npm test`, `curl -H "Authorization: Bearer ${pw}" http://h/x`, `curl -H 'X-Api-Key: ${pw}' http://h/x`])
+      expect(holdsSecret(c), c).toBe(true)
+    for (const c of ['DB_PASSWORD=$DB_PASSWORD npm test', 'TOKEN=${TOKEN} npm test', 'set PW=%DB_PASS% && npm test', 'AUTH=true npm test', 'npx eslint src/auth src/components', 'npm run test:auth src/login.test.ts',
+      'pytest -k token tests/test_tokens.py', 'vitest run --passWithNoTests src/auth', 'npm test -- --token-file ./token.txt', 'BYPASS=cache npm test', 'API base URL comes from VITE_API_URL', 'auth: see src/auth/login2.ts',
+      'the auth token = a JWT in a cookie'])
+      expect(holdsSecret(c), c).toBe(false)
   })
   test('format', () => {
     expect(duration(950)).toBe('950ms')
@@ -160,5 +113,19 @@ describe('paths, secrets, format', () => {
     expect(duration(125_000)).toBe('2m05s')
     expect(compact(12_345)).toBe('12k')
     expect(meter(50, 4)).toBe('▰▰▱▱')
+  })
+})
+
+describe('the Agent tool text', () => {
+  test('the one line points to his rule; everything around it stays', () => {
+    const text = "Delegate review only when you want a second read. When in doubt, don't spawn.\n\nWhen you do spawn one, brief it."
+    const out = pointToHisRule(text)
+    expect(out).not.toContain("don't spawn")
+    expect(out).toContain("the user's CLAUDE.md")
+    expect(out.startsWith('Delegate review only')).toBe(true)
+    expect(out.endsWith('When you do spawn one, brief it.')).toBe(true)
+  })
+  test('a text without the line comes back unchanged', () => {
+    expect(pointToHisRule('Launch a new agent.')).toBe('Launch a new agent.')
   })
 })

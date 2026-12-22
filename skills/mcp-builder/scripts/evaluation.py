@@ -226,7 +226,7 @@ async def run_evaluation(
     """Run evaluation with MCP server tools."""
     model = model or os.environ.get("ANTHROPIC_MODEL")
     if not model:
-        raise SystemExit("No model: pass -m/--model or set ANTHROPIC_MODEL (no baked-in default; model ids retire).")
+        raise SystemExit("No model: pass --model or set ANTHROPIC_MODEL.")
     print("🚀 Starting Evaluation")
 
     client = Anthropic()
@@ -319,13 +319,13 @@ Examples:
   python evaluation.py -t sse -u https://example.com/mcp -H "Authorization: Bearer token" eval.xml
 
   # Evaluate an HTTP MCP server with custom model
-  python evaluation.py -t http -u https://example.com/mcp -m claude-3-5-sonnet-20241022 eval.xml
+  python evaluation.py -t http -u https://example.com/mcp -m claude-sonnet-5-6 eval.xml
         """,
     )
 
     parser.add_argument("eval_file", type=Path, help="Path to evaluation XML file")
     parser.add_argument("-t", "--transport", choices=["stdio", "sse", "http"], default="stdio", help="Transport type (default: stdio)")
-    parser.add_argument("-m", "--model", default=None, help="Claude model to use (default: $ANTHROPIC_MODEL; required when the env var is unset)")
+    parser.add_argument("-m", "--model", default=None, help="Claude model to use (default: $ANTHROPIC_MODEL)")
 
     stdio_group = parser.add_argument_group("stdio options")
     stdio_group.add_argument("-c", "--command", help="Command to run MCP server (stdio only)")

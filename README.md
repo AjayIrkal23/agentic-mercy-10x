@@ -1,267 +1,161 @@
 <div align="center">
 
-<a href="https://storage.googleapis.com/docketrunvalidationbucket/launch-videos/agentic-mercy-10x-launch-v2.mp4"><img src="assets/film.webp" alt="Launch film preview: Claude Code writes the code, Enter, the prompt router ranks skills, graphify, token savings, 14 PreToolUse links on one edit, agentic-mercy-10x end card. Tap to watch the 3:34 film." width="100%"></a>
+<a href="https://storage.googleapis.com/docketrunvalidationbucket/launch-videos/agentic-mercy-10x-launch-v2.mp4"><img src="assets/film.webp" alt="Preview of the launch film. Tap to watch, 3:34." width="100%"></a>
 
-**[▶ Watch the launch film (3:34)](https://storage.googleapis.com/docketrunvalidationbucket/launch-videos/agentic-mercy-10x-launch-v2.mp4)** · [Download 1080p](https://storage.googleapis.com/docketrunvalidationbucket/launch-videos/download/agentic-mercy-10x-launch-v2-master.mp4) · [Release](https://github.com/AjayIrkal23/agentic-mercy-10x/releases/tag/launch-film-2026-10-06)
+**[Watch the launch film (3:34, made for version 4)](https://storage.googleapis.com/docketrunvalidationbucket/launch-videos/agentic-mercy-10x-launch-v2.mp4)**
 
-### One install, and every Claude Code prompt gets the right skill, tool, model and check.
+### A complete setup for Claude Code: agents, skills, checks and tools, installed with one command
 
-![Version](https://img.shields.io/badge/version-5.0.0-2E7D32?style=flat-square)
-![Claude Code](https://img.shields.io/badge/Claude_Code-2.1.288%2B_%C2%B7_tested_2.1.314-D97757?style=flat-square)
-![Models](https://img.shields.io/badge/models-Haiku_5.5_%C2%B7_Sonnet_5.5_%C2%B7_Opus_5.5-D97757?style=flat-square)
-![Platform](https://img.shields.io/badge/platform-Ubuntu%20%C2%B7%20macOS%20%C2%B7%20Windows-E95420?style=flat-square)
+![Version](https://img.shields.io/badge/version-6.0.0-2E7D32?style=flat-square)
+![Claude Code](https://img.shields.io/badge/Claude_Code-2.1.348%2B-D97757?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-E95420?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-000000?style=flat-square)
 
-**[Install](#install) · [Routing](#every-prompt-is-routed) · [/invoke](#invoke-a-specialist-per-act) · [Hooks](#hooks-that-enforce-the-workflow) · [mercy mod](#mercy-the-in-process-mod) · [Status deck](#status-line-and-pulse-deck) · [MCP](#15-mcp-servers-each-with-a-job) · [Verify](#verify) · [Changelog](docs/CHANGELOG.md)**
+**[Install](#install) · [What you get](#what-you-get) · [Updates](#updates) · [Uninstall](#uninstall) · [Changelog](docs/CHANGELOG.md)**
 
 </div>
 
-This repo is a complete `~/.claude`. Clone it, run one command, and every Claude Code
-session starts with routed skills, specialist agents on the right model, hooks that stop
-unsafe or unverified work, and a mod that watches the whole session from inside the
-claude process. You keep writing prompts. Nothing here needs a slash command to work.
+This repository is a whole `~/.claude`. You keep writing prompts; nothing here needs a command to work.
 
 ## Install
 
+Linux and macOS:
+
 ```bash
 git clone https://github.com/AjayIrkal23/agentic-mercy-10x ~/agentic-mercy
-~/agentic-mercy/install.sh              # visual installer, opens a browser tab
-~/agentic-mercy/install.sh --headless   # same install in the console (servers, ssh)
+~/agentic-mercy/install.sh              # shows its progress in the browser
+~/agentic-mercy/install.sh --headless   # in the terminal: servers, ssh, containers
 ```
 
-Windows 10/11, nothing preinstalled, no admin: double-click `install.cmd` in the clone (or
-`install.cmd -Headless` in a console; `install.cmd -Ci` only plans). It finds or installs a
-pinned Python, then installs PortableGit (Git Bash), Node 22, Claude Code, uv, gh and ollama
-per user into `%LOCALAPPDATA%\Programs\agentic-mercy` (override: `AGENTIC_MERCY_TOOLS_DIR`),
-each download SHA-256 checked; tools already on PATH are reused.
+Windows 10 and 11: clone or download it, then double-click `install.cmd` (or `install.cmd -Headless`).
 
-<img src="assets/install.webp" alt="Install flow: git clone and install.sh, then base tools, packages, local AI, 15 MCP servers and 13 plugins, and a self-heal loop until the doctor reports 0 FAIL" width="100%">
+It needs no administrator rights and asks nothing. Missing programs (Python, Node, Git on Windows, Claude Code, uv and others) come as exact
+versions whose hash is checked, into a folder of their own; good copies you already have are used. What each program is for:
+[PREREQUISITES.md](PREREQUISITES.md). At the end it lists the few steps only you can do, such as signing in.
 
-A fresh Ubuntu 24.04+ needs only `git`, `curl` and `python3`, and no sudo. The installer
-merges the clone into `~/.claude` (a file of yours that differs is kept as
-`<name>.pre-install`), installs what is missing into your home directory, and re-checks
-until the doctor reports 0 FAIL. Re-running is safe. The first run downloads about 3.5 GB,
-mostly ollama and its models. A fresh box starts on Claude Code 2.1.288 and the native updater
-moves it up; check `claude --version` and the doctor `mods` row after the first launch.
+**What happens to your own setup.** A `~/.claude` you already have keeps its settings, plugins, servers and hooks. Files the package replaces
+are kept in `~/.claude/backups/`, your first `settings.json` also as `settings.json.pre-install`. A folder in it that is a link, for example into
+your dotfiles, becomes a folder with a link to each thing you have there. Your permission mode stays as it was; a new
+machine starts in Claude Code's `auto` mode. Outside that folder your shell's start files get one marked block for the PATH (on Windows the PATH of
+your account gets the folders of the programs), `~/.claude.json` the servers, and jcodemunch its settings in `~/.code-index`. An ollama that the
+installer brought starts with your login. On Linux two user services guard the memory, also while you are logged out.
 
-Steps only you can do; the installer prints them at the end (also in the visual mode's
-console): run `claude` once and sign in · run `/mcp` and authorize openart · enable the
-Higgsfield connector at claude.ai · `gh auth login` · open a new terminal so `~/.claude/bin`
-and `~/.local/bin` are on `PATH`.
+**Read [`CLAUDE.md`](CLAUDE.md) first.** It holds the working rules of one developer, and they become the rules of every session on your machine: Claude
+starts no dev server, commits only when told, keeps source files under 250 lines, makes every new app an installable PWA and takes images from paid
+generators, to name a few. A `CLAUDE.md` of your own moves to `backups/`. Write your rules into a file such as `~/.claude/rules/mine.md`. Claude Code
+reads it in every session too, updates leave it alone, and it can say which rules of the package do not hold for you.
 
-Over SSH or without a browser: `install.sh --headless`. On another machine's ollama:
-`OLLAMA_HOST=http://<host>:11434 ~/agentic-mercy/install.sh --headless` (saved into
-`~/.claude/settings.user.json`; see [PREREQUISITES.md](PREREQUISITES.md)). A small or headless
-box (16 GB, no desktop): [docs/OOM-GUARD.md § Small or headless machine](docs/OOM-GUARD.md#small-or-headless-machine).
-`CLAUDE.machines.local.md` is per machine and gitignored: copy it by hand or write your own;
-without it directives 20, 21 and 30 do nothing.
+**Your own settings** go into `~/.claude/settings.user.json`. It wins over the package, and `null` removes a key. Example:
+[`settings.user.example.json`](settings.user.example.json).
 
-<details>
-<summary>What the installer puts on the machine</summary>
+**Another computer's ollama:** `OLLAMA_HOST=http://<host>:11434 ~/agentic-mercy/install.sh`. Search by meaning and code summaries then use it, and
+source text goes there unencrypted: use a host you trust. The two models (2 GB) are loaded there when they are missing.
 
-| Step | What |
+## What you get
+
+**Agents.** Claude hands work to them by itself. On your word it does so with `/invoke-review`, `/invoke-debug` and the like anywhere in a message, or with
+several at once: `/invoke audit plan -- <task>`.
+
+| Agent | For |
 |---|---|
-| Base tools (no sudo) | Node 22 + npm (official tarball, checksum verified), Claude Code (pinned to the mod's minimum version), uv, gh → `~/.local/bin` |
-| Packages | pinned semgrep, jcodemunch, jdocmunch, graphify (+ its serve venv), lean-ctx, tdd-guard, pyright, PyYAML |
-| Local AI | ollama (user space) + the `all-minilm` embedding and `qwen2.5-coder:3b` summary models; or another machine's ollama via `OLLAMA_HOST` in `settings.user.json` (nothing installed locally) |
-| Claude Code | 15 MCP servers at pinned versions, 7 marketplaces + 13 plugins (TokenEconomizer from a local clone), rendered `settings.json` (status line, mods env) |
-| Workbench | re-vendored skills (incl. the design trio Impeccable, UI UX Pro Max, Hallmark, and the video skills ffmpeg-skill and ghost-editor), the Impeccable engine (pinned, SHA-256 checked, `~/.impeccable`), the pinned OpenMontage checkout + its `make setup` (`~/.local/share/openmontage`, behind the `openmontage` skill), generated `/invoke` skills and agent blocks, skills index, validators, doctor |
-| OS tools (apt) | `tmux` (session restore after an OOM kill), `ss`, `curl`, and on a desktop `canberra-gtk-play`, `notify-send`, `pw-play` for the UI deck: installed with root or passwordless sudo, otherwise one `sudo apt-get install` line is printed (plus a one-time zram line when swap is under half of RAM). Everything but restore works without them |
-| Per machine | `settings.user.json` (mode 600) gets `OLLAMA_HOST` from the install environment, a machine-wide `CLAUDE_CODE_TOOL_MEMORY_LIMIT` of half the RAM on a Linux box over 12 GB (one cgroup that every session's tool commands share), and on a bare box `permissions.defaultMode: acceptEdits` (set `AGENTIC_MERCY_PERMISSION_MODE=bypassPermissions` before installing to keep the template's bypass) |
+| backend-implementor-specialist | server code, migrations, data repair |
+| frontend-implementor-specialist | client code: behaviour and data |
+| implementation-engineer | tooling, refactoring, tests, joining both sides |
+| frontend-uiux-designer | how something looks; critique of a design |
+| debug-detective | bugs nobody can explain, and slow apps |
+| planning-director | specification and plan |
+| researcher | answers from outside sources |
+| audit-specialist | the state of a module or repository |
+| santa-reviewer | one review of a finished change |
+| security-sentinel | access, input, private data |
+| qa-verifier | proof that finished work works |
+| release-engineer | deploys and servers |
+| media-producer | video, images, voice |
 
-An existing `settings.json` is kept as `settings.json.pre-install`, and your env (Bedrock,
-proxy), `apiKeyHelper`, `model`, permission mode and own hooks move into
-`settings.user.json`. Offline machine: `AGENTIC_MERCY_SKIP_BASE_TOOLS=1`. Per project, a
-read-only DB MCP: `python3 ~/.claude/scripts/add-db-mcp.py --supabase|--mongodb`.
-Installer internals: [`installer/CLAUDE.md`](installer/CLAUDE.md).
+Which model an agent runs on follows your plan and the kind of work: [docs/MODEL-ROUTING.md](docs/MODEL-ROUTING.md). How hard Claude thinks is up
+to you: `/effort` goes up to `max`, "max effort" in a message counts for the agents that start after it, too, and a level you saved moves on when a
+newer version of that model takes over.
 
-**Rollback** restores the `*.pre-install` files only; there is no uninstaller yet. It leaves
-registered the 15 user-scope MCP servers (`~/.claude.json`), the 7 marketplaces and 13
-plugins, the uv tools and npm globals, and the two user units (`claude-memwatch`,
-`claude-restore`) plus `~/.config/systemd/user.conf.d/10-oom.conf`
-(`installer/oomguard_setup.py` has no `--remove`), the `# >>> claude-workbench >>>` PATH block
-in `~/.bashrc` / `~/.profile` / `~/.zshrc`, the tools in `~/.local/bin` (node, claude, uv, gh,
-gitleaks), `~/.config/lean-ctx/config.toml`, a local ollama (binary, user unit, models) and
-lingering. Remove those by hand (`claude mcp remove`, `claude plugin uninstall`,
-`uv tool uninstall`, `npm rm -g`, `systemctl --user disable --now claude-memwatch claude-restore`,
-delete the PATH block, `loginctl disable-linger`); the OOM guard's own switches are in
-[docs/OOM-GUARD.md § Opt-out](docs/OOM-GUARD.md#opt-out).
+**Workflows** for work that is too large for one agent; Claude starts them by itself. `spec` writes a specification and lets readers who do not know
+the project test it until they find nothing serious. `build` works through a plan with several independent parts, `audit` reads a whole repository,
+`migrate` plans a port, `review` reads a very large change. What a run takes in minutes and money: [docs/WORKFLOWS.md](docs/WORKFLOWS.md)
 
-</details>
+**Checks while Claude works.** Small programs that Claude Code starts at fixed moments (hooks). They stop commands that cannot be undone and
+changes to production you did not ask for, tell Claude about a type error right after an edit, bring it back to the editing tools when it writes
+source files through the shell, where your rules would not reach it, and run the project's own checks before work is reported as done. When one of
+them breaks, work goes on; only the guards for destructive commands and for production block then.
+[hooks/README.md](hooks/README.md)
 
-## Every prompt is routed
+The project's own checks are its linter, type check and tests, so programs of a repository you opened run at the end of a turn, as `npm test`
+would run them: only inside the folder the session was started in, only when folder and program belong to you, and without the keys and tokens of
+your environment.
 
-`hooks/prompt_router/router.py` runs before Claude reads your prompt. It classifies the
-intent and the repo's stack, then injects up to 5 ranked skills, the MCP calls to make
-first and the specialist agent to dispatch, in about 800 tokens. A design-document prompt
-(fresh-eyes review, brainstorm, draft or drift report) also gets an EGM line that names the
-installed Elephant-Goldfish SKILL.md for the main agent to read and follow. The output below is real router
-output from a prompt about this README, trimmed.
+**A prompt hook that is mostly silent.** `hooks/prompt_hook.py` runs before Claude reads your prompt. It remembers what your words set (which
+model, whether the work is critical, which task a short follow-up belongs to). A prompt with work in it gets one line that asks for the steps
+first. Apart from that it is silent on about 95 of 100 prompts, and when it speaks, it states a fact that Claude cannot see.
 
-<img src="assets/router.webp" alt="Prompt router: a prompt goes through classify, rank, substrate, route and dedup, and the hook injects ranked skills and a dispatch line for frontend-uiux-designer" width="100%">
+**Servers.** jcodemunch finds symbols, callers and the impact of a change; jdocmunch searches documentation; graphify shows how modules
+connect; context7 has current library documentation; semgrep looks for security faults; sequential-thinking keeps the steps of a
+piece of work in order. These six are there from the first message on. lightpanda and playwright drive a browser, OpenArt makes images and
+video; they load when a task needs them. What only one project needs is added there: `python3 ~/.claude/scripts/add-db-mcp.py` for its database
+(read-only), with `--reticle` for a look into a running web app, with `--drawio` for diagrams.
 
-## /invoke: a specialist per act
+**Skills** for back ends, front ends, reviews, video, releases and more. They load when a task needs them.
 
-`/invoke plan impl -- <task>` runs one agent per act in canonical order and writes each
-artifact to `<repo>/.claude/runs/<ts>-<slug>/`. After any act that changes code, the
-closers (clean, review, docs, verify, plus security when auth or input files changed) run
-on their own. Models follow the plan tier (`rules/04-model-routing.md`); large tasks run as
-saved workflows under `workflows/`. The whole policy lives in `hooks/model-policy.json`.
+**The mod `mercy`** draws inside Claude Code: a pane with git, CI, usage and tasks, sounds when Claude waits, and the commands that worked in
+this repository before. [mods/CLAUDE.md](mods/CLAUDE.md)
 
-<img src="assets/invoke.webp" alt="/invoke acts in canonical order with their agents, model and artifact: audit, spec, plan, debug, test, impl, refactor, design, then the closers clean, security, review, docs and verify" width="100%">
+**A guard for memory** (Linux): every session runs in its own scope with a limit, so that a build that eats all memory does not take the
+computer or the other sessions with it. [docs/OOM-GUARD.md](docs/OOM-GUARD.md)
 
-## Hooks that enforce the workflow
-
-`settings.json` registers one `dispatch.py` per event, and each event runs a chain of
-small links that are isolated and fail open. Gates stop destructive git and shell
-commands, source reads that skip the code index, and commits that leave the docs behind.
-At Stop, the completion gates check docs, semgrep, review and dead code, and block at most
-once per turn.
-
-<img src="assets/hooks.webp" alt="Hook timeline across SessionStart, prompt, PreToolUse, PostToolUse and Stop with the real link names, typed as gate, advisory, exec or async" width="100%">
-
-## mercy: the in-process mod
-
-`mods/mercy` is TypeScript that runs inside the claude process (Claude Code 2.1.288 or
-later), next to the Python hooks. It learns each repo's verified commands, refuses dev
-servers, watchers and live secrets, blocks "done" while edited code has not passed a
-check, and resumes a task at the reset time after a usage limit. Running tdd-guard in its
-background lane took blocked write time from 11,613 s over 12 days to zero.
-
-<img src="assets/mercy.webp" alt="The mercy mod per session step: repo brain, governor, guard, ledger, verify gate, auto-resume and pulse deck, with a real guard refusal and the bridge to dispatch.py" width="100%">
-
-## Status line and pulse deck
-
-The status line shows model, effort, context, cost, the 5-hour window and git in about
-20 ms. The band above the prompt offers one-key actions (Run checks, Compact, Fix CI), and
-`/pulse` opens 13 views. None of it reaches the model unless you run a command.
-ponytail 5's band shares that slot: the task's cost, tokens, agent time, code reuse and last test
-run, with Review, Audit and Board buttons. The board (`~/.config/ponytail/band/board.html`) is
-filled from past sessions by the daily self-heal, so nobody types `/ponytail band import`.
-
-<img src="assets/deck.webp" alt="Claude Code terminal with the mercy action band, the mod status line and the real status line output, plus the 13 pulse views, background jobs and alerts" width="100%">
-
-## 15 MCP servers, each with a job
-
-Each server has a rule for when to call it, set in
-[`rules/00-tool-precedence.md`](rules/00-tool-precedence.md): jcodemunch before any grep,
-context7 for library APIs, semgrep on auth and input changes, sequential-thinking before a
-plan or a debug. Hooks only suggest servers that are connected, and the indexes refresh on
-events with no daemons.
-
-<img src="assets/mcp.webp" alt="15 MCP servers grouped by job, plus the claude.ai Higgsfield connector: code and docs intelligence, reasoning and memory, verify and secure, assets and diagrams, repo" width="100%">
-
-## Verify
+## Health
 
 ```bash
-python3 installer/doctor.py            # health: 0 FAIL expected
-python3 -m pytest hooks/tests tests -q # hook + installer tests
-python3 scripts/validate_skills.py     # skill catalog R1..R13
-python3 scripts/validate_mods.py       # mods: contract, plugin validate --strict, plugin test
+python3 ~/.claude/check.py
 ```
 
-Escape hatch if a hook misbehaves: `claude --safe-mode`.
+One line per part: ok, to know, or broken. Running the installer again repairs what is broken; once a day a session does that by itself, in the
+background, at low priority and not while memory is short. If a hook ever gets in your way: `claude --safe-mode`. In PowerShell on Windows, here and
+below: `py $HOME\.claude\check.py`.
 
-<details>
-<summary>What is on disk</summary>
+## Updates
 
-Counts change; recompute them rather than trusting this table.
+Once a day the installation looks for a new release. It accepts only one that is signed with a key it already knows, tries it in an empty
+folder first, and goes back by itself when a check fails that passed before. Files you edited in `~/.claude` stop an update; they are never
+overwritten.
 
-| Thing | Count | Recompute with |
-|---|---|---|
-| Local skills | 132 | `ls skills/*/SKILL.md \| wc -l` |
-| Plugin skills | 0 | `hooks/skills-index.json` → `_meta.plugin_count` |
-| Agents | 17 | `agents/*.md` minus README and team-lead |
-| Hook events wired | 13 | `settings.template.json` → `hooks` |
-| Dispatch links enabled | 61 | `hooks/dispatch.config.json` → `chains` |
-| MCP servers | 15 | `installer/manifest.json` → `mcp_servers` |
-| Plugins | 13 | `installer/manifest.json` → `plugins.install` |
-| Vendored skill sources | 27 | `hooks/skills-sources.json` |
-| Test files | 196 | `ls tests/test_*.py hooks/tests/test_*.py \| wc -l` |
-| Always-on context | about 16.6k chars doctrine (includes your machines file) | `python3 scripts/measure_context_cost.py` |
-
-Measured context cost before and after the 2026-10 merge: `docs/TOKEN-BUDGET.md`.
-
-</details>
-
-<details>
-<summary>Hook chains per event</summary>
-
-Every hook is a link in `hooks/dispatch.config.json` (types `gate`, `mutator`, `advisory`,
-`exec`, optional `async`). Architecture and link list: [`hooks/README.md`](hooks/README.md).
-
-| Event | Chain highlights |
+| `AGENTIC_MERCY_UPDATE` in `settings.user.json`, `env` | |
 |---|---|
-| SessionStart | permissions self-heal, state cleanup (async), OOM guard ensure (async), session ledger, plan-tier detect, aggregator, memory load, lifecycle, skills-index guard, daily self-heal (async) |
-| UserPromptSubmit | prompt router, hookify prompt rules |
-| PreToolUse | dangerous-bash, connector ask, first-write skill gate, config protection, gateguard, dox root, bash-write, doc enforcer, hookify, jcodemunch read gate, jdocmunch/graphify steer, tdd-guard (advisory), memory brake, opus-guard, workflow-model-guard |
-| PostToolUse | skill tracker, FE/BE reminder, codex capture, post-write aggregator, desloppify, semgrep tracker, MCP post-hints, context monitor, observe log (async) |
-| PostToolUseFailure | tool-failure hint (shell, writes, every MCP tool) |
-| Stop | completion gate, invoke-suite gate, format/typecheck gate, hookify stop rules, index flush (async), lifecycle |
-| StopFailure / InstructionsLoaded | API-error log / loaded-instructions log (async) |
-| SubagentStart | subagent context |
-| PreCompact | handoff snapshot (SubagentStop and PostCompact keep disabled chains, no registration) |
-| ConfigChange | permissions-deny guard |
-| TeammateIdle | teammate-idle gate |
-| SessionEnd | permissions self-heal, index session-end, session ledger end |
+| `notify` (default) | tells you once; `python3 ~/.claude/installer/self_update.py --apply` installs it |
+| `auto` | installs it a day after its release |
+| `off` | does not look |
 
-</details>
+`self_update.py --back` returns to the version before. By hand: pull the clone and run the installer again.
 
-<details>
-<summary>Models and teams</summary>
+## Uninstall
 
-The plan tier (`pro` / `max5` / `max20` / `api`) is detected at session start from the login
-and picks the models; the agent's role picks the row. Haiku 5.5 is the default worker on Pro and
-Max 5x, Sonnet executes on Max 5x; on Max 20x executors, tests and verify run Opus with a Sonnet
-floor, and Opus judges. Your `/model`, a per-turn "use opus" and a
-per-project pin always win. Rules: [`rules/04-model-routing.md`](rules/04-model-routing.md);
-full matrix and state files: [`docs/MODEL-ROUTING.md`](docs/MODEL-ROUTING.md).
+```bash
+python3 ~/.claude/installer/uninstall.py            # shows what would go and what stays
+python3 ~/.claude/installer/uninstall.py --apply
+```
 
-| Plan | Workers | Judges | Above the routed set |
-|---|---|---|---|
-| Pro | Haiku (Sonnet is the ceiling) | Sonnet | a `[sonnet]` / `[opus]` label alone keeps Haiku; say "use sonnet" this turn |
-| Max 5x | Sonnet (Haiku for explore, docs, verify) | Sonnet | Opus on "use opus" |
-| Max 20x | Opus (Sonnet for explore, docs) | Opus | Fable on "use fable" |
+It removes what the installer brought and puts back what it replaced. Your conversations, memory, `settings.user.json` and Claude Code itself
+stay. So do three things that can be large: the browser in `~/.cache/ms-playwright`, the code index in `~/.code-index`, and the models in `~/.ollama`.
 
-At 80 % of the 5-hour usage window the guard steps workers down a model (Sonnet on Max 20x, Haiku at the floor elsewhere).
-Team, enterprise and API logins count as `api`, which follows the Max 5x rules. The first
-launch after sign-in re-detects the plan and re-renders models and workflows.
+## What leaves your computer
 
-Per-project mode: "use opus for this project" / "back to normal", or
-`python3 ~/.claude/scripts/model-mode.py opus|sonnet|clear` inside the repo. A plain
-`Agent` call has no `name`; a named call launches a teammate and follows
-[`agents/team-lead.md`](agents/team-lead.md).
+Claude Code itself, as always. The browser servers open the pages Claude visits; context7, OpenArt and Higgsfield are hosted services that get
+what is asked of them. The weekly look for known holes in your dependencies runs on your machine. The package sends no statistics and switches
+off those of the programs it brings, except one: when semgrep fetches rules for a scan, it tells its maker which ones ran, on how many files and
+for how long, without code or file names.
 
-</details>
+## For people who change this package
 
-<details>
-<summary>Repo layout</summary>
+[installer/CLAUDE.md](installer/CLAUDE.md), [hooks/CLAUDE.md](hooks/CLAUDE.md), [docs/INDEX.md](docs/INDEX.md), [docs/RELEASING.md](docs/RELEASING.md).
+Tests: `python3 -m pytest hooks/tests tests -q` and `python3 scripts/validate_mods.py`.
 
-| Path | Holds |
-|---|---|
-| `CLAUDE.md`, `rules/` | always-on doctrine + path-scoped rules |
-| `skills/` | local, vendored and synced skills (`invoke*` are generated) |
-| `agents/` | specialist agents + the team playbook `team-lead.md` |
-| `hooks/` | dispatcher, links, prompt router, configs, tests |
-| `mods/` | Claude Code mods ([`mods/CLAUDE.md`](mods/CLAUDE.md)) |
-| `installer/`, `install.*` | one-command installer and doctor |
-| `scripts/` | vendoring, validation, model mode, DB MCP, inventory |
-| `templates/`, `workflows/` | per-project MCP template; 7 saved workflows (invoke, invoke-fullstack, review, audit, research, migrate, build) |
-| `docs/` | [changelog](docs/CHANGELOG.md), [ADRs](docs/adr/), [index](docs/INDEX.md), archive; the vendored ECC library: [`library/README.md`](library/README.md) |
+## Credits and licence
 
-Your own settings go in `settings.user.json`; `settings.json` is rendered from
-`settings.template.json` and must never contain the string `lean-ctx`. Updating vendored
-skills: `/invoke-update`, or `python3 scripts/vendor_skill.py --check`.
-
-</details>
-
-## Credits
-
-Vendored and plugin skills keep their upstream licenses; sources are pinned in
-`hooks/skills-sources.json` and `installer/manifest.json`. The hero art was generated with
-GPT Image 2.5 on OpenArt; the feature plates are rendered from HTML with the real names
-and output from this repo.
-
-## License
-
-MIT, see [`LICENSE`](LICENSE).
+MIT for the work of this repository, see [LICENSE](LICENSE). Skills copied or adapted from other projects keep their own licences:
+[skills/THIRD-PARTY.md](skills/THIRD-PARTY.md) and `hooks/skills-sources.json`. Programs, servers and plugins are listed in `installer/manifest.json`;
+jcodemunch and jdocmunch are free for private use and need a licence of their author at work.

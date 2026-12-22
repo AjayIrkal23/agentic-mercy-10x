@@ -111,7 +111,7 @@ def test_profile_paths_with_spaces_and_non_ascii_survive_untouched():
 
 
 def test_tools_dir_honours_the_override_and_defaults_under_localappdata():
-    assert winpath.tools_dir({"AGENTIC_MERCY_TOOLS_DIR": "/x/tools"}) == Path("/x/tools")
+    assert winpath.tools_dir({"AGENTIC_MERCY_TOOLS_DIR": "/x/tools"}).parent == Path("/x/tools")
     got = winpath.tools_dir({"LOCALAPPDATA": "/la"})
     assert got == Path("/la") / "Programs" / "agentic-mercy"
 
@@ -121,7 +121,7 @@ def test_the_sandbox_flag_keeps_the_default_tools_dir_inside_the_profile():
     must follow the redirected profile, an explicit override stays the caller's choice."""
     env = {"AGENTIC_MERCY_SANDBOX": "1", "USERPROFILE": "/sb", "LOCALAPPDATA": "/real/la"}
     assert winpath.tools_dir(env) == Path("/sb") / "AppData" / "Local" / "Programs" / "agentic-mercy"
-    assert winpath.tools_dir({**env, "AGENTIC_MERCY_TOOLS_DIR": "/x/t"}) == Path("/x/t")
+    assert winpath.tools_dir({**env, "AGENTIC_MERCY_TOOLS_DIR": "/x/t"}).parent == Path("/x/t")
     assert winpath.tools_dir({**env, "AGENTIC_MERCY_SANDBOX": "0"}) == Path("/real/la/Programs/agentic-mercy")
 
 

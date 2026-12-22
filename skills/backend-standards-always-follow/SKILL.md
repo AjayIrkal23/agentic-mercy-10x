@@ -1,44 +1,6 @@
 ---
 name: backend-standards-always-follow
-description: Always-on backend baseline for APIs, routes, controllers, schemas, services, persistence, auth, validation, workers, queues, and integrations.
-when_to_use: Use for any backend or server-side task (planning, implementing, debugging, reviewing) before the other backend skills.
-paths:
-- '**/*.go'
-- '**/server/**/*.{ts,js,mjs,cjs,py}'
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 711
-  triggers:
-    keywords:
-    - backend task
-    - backend change
-    - backend endpoint
-    - server-side
-    - api endpoint
-    - new endpoint
-    - add an endpoint
-    - controller
-    - route handler
-    - service layer
-    - background worker
-    - queue worker
-    - backend baseline
-    paths:
-    - /models/
-    - controller
-    - internal/
-    - internal/models/
-    - server/
-    - service
-    intents:
-    - backend
+description: "The owner's backend baseline: thin controllers, logic in services, validated input, backend-driven lists, 250-line files, and which companion skill holds the details. Use before planning, writing or reviewing any server code: endpoint, route, service, worker, queue."
 ---
 # Backend Standards Always Follow
 

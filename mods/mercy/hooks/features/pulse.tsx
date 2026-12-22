@@ -1,17 +1,14 @@
 // The visible side: a band above the prompt only when there is something to act on,
-// the /pulse pane with ten views (letter hotkeys, r refreshes), and the /mercy command
-// (status, brain, forget, ...; `release` is answered by the bridge, which owns the one release).
+// the /pulse pane (letter hotkeys, r refreshes), and the /mercy command.
 
 import type { EngineInterface, On } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 
 import type { PulseView } from '../../types'
-import { depsRows, lastSessionLine, portsRows } from '../lib/auto'
-import { brainSection, emptyFacts, storeKey } from '../lib/brain'
+import { brainSection, forgotten, storeKey } from '../lib/brain'
 import { sparkCells } from '../lib/deck'
 import type { Row } from '../lib/deckviews'
-import { ciRows, gitRows, memRows, todoRows, usageRows } from '../lib/deckviews'
-import { duration } from '../lib/format'
+import { ciRows, contextLabel, gitRows, memRows, todoRows, usageRows } from '../lib/deckviews'
 import { dropResume, noteError, resumeKey, rt, ui } from '../lib/runtime'
 import { snapshot } from '../lib/snap'
 import { PANE_ID } from '../lib/specs'
@@ -32,11 +29,10 @@ async function cancelResume($: EngineInterface): Promise<boolean> {
 
 async function press($: EngineInterface, a: BandAction): Promise<void> {
   try {
-    if (a.prompt) await $.prompt.submit({ text: a.prompt })
+    if (a.prompt) await $.prompt.submit({ text: `He pressed a button of mercy: ${a.prompt}` }) // hooks/lib/prompt_text.py knows this start
     else if (a.command === 'hide') await update($, HIDDEN, () => true)
     else if (a.command === 'open-pane') await $.ui.open({ id: PANE_ID, title: 'mercy pulse' })
     else if (a.command === 'cancel-resume') await cancelResume($)
-    else if (a.command === 'compact') await $.session.compact()
     else if (a.command === 'open-ci' || a.command === 'open-mem') {
       await update($, VIEW, () => (a.command === 'open-ci' ? 'ci' : 'memory'))
       await $.ui.open({ id: PANE_ID, title: 'mercy pulse' })
@@ -49,9 +45,13 @@ async function press($: EngineInterface, a: BandAction): Promise<void> {
 
 async function forget($: EngineInterface): Promise<string> {
   if (!rt.repoRoot) return 'Not in a git repo: nothing to forget.'
-  await $.store.delete(storeKey(rt.repoRoot))
-  rt.brain = emptyFacts(rt.repoRoot, await $.clock.now())
-  await $.state.set(BRAIN, rt.brain)
+  const now = await $.clock.now()
+  await $.store.set(storeKey(rt.repoRoot), forgotten(rt.repoRoot, now))
+  if (rt.brain) {
+    rt.brain = forgotten(rt.repoRoot, now)
+    rt.brainBase = forgotten(rt.repoRoot, now)
+    await $.state.set(BRAIN, rt.brain)
+  }
   return `Forgot everything mercy learned about ${rt.repoRoot}.`
 }
 
@@ -59,9 +59,8 @@ function statusReport(now: number): string {
   const s = snapshot(now)
   const f = rt.health.features
   return [
-    `mercy mods — features: ${Object.entries(f).map(([k, v]) => `${k} ${v}`).join(' · ') || 'not initialised'}`,
-    `bridge: ${rt.bridge.owned.length} links owned (${rt.bridge.owned.join(', ') || 'none'}); ${rt.bridge.ran} background runs, ${rt.bridge.failed} failed, ${s.queued} queued; blocking time moved off the critical path ≈ ${duration(rt.bridge.savedMs)}`,
-    `session: turn ${rt.ledger.turn}, ${Object.keys(rt.ledger.files).length} files edited, ${rt.ledger.commands.length} commands, ${rt.ledger.agents.length} subagents, context ${Math.round(rt.contextPct)}%`,
+    `mercy features: ${Object.entries(f).map(([k, v]) => `${k} ${v}`).join(' · ') || 'not initialised'}`,
+    `session: turn ${rt.ledger.turn}, ${Object.keys(rt.ledger.files).length} files edited, ${rt.ledger.commands.length} commands, ${rt.ledger.agents.length} subagents, context ${contextLabel(s)}`,
     `repo: ${rt.repoRoot ?? '(none)'}${rt.branch ? ` @ ${rt.branch}` : ''} · brain: ${rt.brain ? `${Object.keys(rt.brain.commands).length} commands, ${rt.brain.notes.length} notes` : 'off'}`,
     s.resumeLabel ? `auto-resume scheduled for ${s.resumeLabel}` : 'auto-resume: idle',
     `model caps: ${rt.modelCaps.applied} applied${rt.modelCaps.last ? ` (last: ${rt.modelCaps.last})` : ''}`,
@@ -74,12 +73,9 @@ function viewRows(view: PulseView, s: Snapshot, width: number): Row[] {
   if (view === 'git') return gitRows(s.deck?.git, s.now, width)
   if (view === 'ci') return ciRows(s.deck?.ci, s.now, width)
   if (view === 'todo') return todoRows(s.deck?.todos ?? [], width)
-  if (view === 'ports') return portsRows(s.deck?.ports, width, s.deck?.portsError)
-  if (view === 'deps') return depsRows(s.deck?.deps, s.now, width)
   if (view === 'today') return []
   if (view === 'memory') return memRows(s.deck?.mem, s.now, width)
-  const last = view === 'overview' ? lastSessionLine(s.deck?.lastSession, s.now) : undefined
-  return [...paneRows(view, s, width).map(text => ({ text })), ...(last ? [{ text: last, dim: true }] : [])]
+  return paneRows(view, s, width).map(text => ({ text }))
 }
 
 export function registerPulse(on: On): void {
@@ -90,7 +86,6 @@ export function registerPulse(on: On): void {
     if (await read($, HIDDEN)) return next(e)
     const model = bandModel(snapshot(await $.clock.now()))
     if (!model) return next(e)
-    const actions = model.actions.filter(a => !(a.command === 'compact' && e.props.isWorking))
     // Other mods (ponytail's band) share this slot: draw theirs below ours, never replace it.
     const below = await next(e).catch(() => undefined)
     const { Box, Text, Button } = $.ui.resolve(e)
@@ -100,8 +95,8 @@ export function registerPulse(on: On): void {
           <Text color={line.startsWith('✗') ? 'red' : 'yellow'} wrap="truncate-end">{line}</Text>
         ))}
         <Box flexDirection="row" gap={1}>
-          {actions.map(a => (
-            <Button key={`mercy-${a.key}`} label={a.label} dimColor={a.command === 'hide'} variant={a.key === 'verify' || a.key === 'ci' ? 'primary' : undefined} onPress={() => void press($, a)} />
+          {model.actions.map(a => (
+            <Button key={`mercy-${a.key}`} label={a.label} dimColor={a.command === 'hide'} variant={a.key === 'ci' ? 'primary' : undefined} onPress={() => void press($, a)} />
           ))}
         </Box>
         {below}

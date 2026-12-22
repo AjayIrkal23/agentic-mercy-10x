@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""secrets_scan.py — layer 2 of the go-live secrets check: known VALUES, never patterns.
+"""secrets_scan.py: is one of this machine's own secret or private values in what would be public?
 
-  secrets_scan.py --known-values --tree DIR [--diff REV_RANGE] [--values-from FILE ...] [--live]
-                  [--claude-dir DIR] [--min-len 8] [--allow TERM ...] [--debug-lengths]
+  secrets_scan.py --known-values --tree DIR [--values-from FILE ...] [--live] [--claude-dir DIR] [--allow TERM ...] [--allow-key KEY ...]
 
-Loads live secret/machine values (~/.claude/.env, .credentials.json token fields, settings.user.json env,
-the machines file + journal, ~/.config/lean-ctx/config.toml sensitive keys, scripts/grep_gates.machine_terms.json)
-unless --values-from is given without --live; searches the tree (inside a git work tree: the files git would
-commit, i.e. tracked + untracked-not-ignored) and the diff for each value in plain, URL-encoded, base64,
-JSON-escaped and slash-escaped form; prints `KEY file:line` only, never a value. A form matches only on token
-boundaries (no letter or digit right before or after it), so a short value inside a longer public word is not a hit.
-Exit 0 clean, 1 hits, 2 error (fail closed).
+gitleaks looks for patterns, this looks for values: those of ~/.claude/.env, the token fields of .credentials.json, the env of
+settings.user.json, addresses and names from the machines file and its journal, and scripts/grep_gates.machine_terms.json; with
+--values-from (and no --live) those of a file instead. It searches the files git would commit for each value as it is, URL-encoded,
+in base64 and escaped for JSON, between token boundaries, so a short value inside a longer public word is no hit. Prints
+`KEY file:line`, never a value. Exit 0 clean, 1 hits, 2 error.
 """
 from __future__ import annotations
 
@@ -26,11 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "hooks"))
 from lib import platform as plat  # noqa: E402
 
-try:
-    import tomllib  # type: ignore[import-not-found]
-except Exception:  # noqa: BLE001  Python < 3.11: line regex fallback
-    tomllib = None  # type: ignore[assignment]
-
+MIN_LEN = 8
 _SENSITIVE_KEY = re.compile(r"(?i)token|secret|passw|api[_-]?key|private")
 # public words and stock default credentials (a dev DB left on "postgres" matches every Postgres doc line)
 _PUBLIC = {"true", "false", "yes", "no", "localhost", "0.0.0.0", "127.0.0.1", "::1", "postgres", "postgresql",
@@ -120,18 +113,16 @@ def machine_terms(text: str) -> dict[str, str]:
     return out
 
 
-def _keep(value: str, min_len: int, allow, key: str = "") -> bool:
+def _keep(value: str, allow, key: str) -> bool:
     v = value.strip()
     if _USER_KEY_RE.search(key) and re.fullmatch(r"[a-z]+", v):
         return False  # a plain-word username ("postgres") is not distinctive; user@host logins are kept
-    return (len(v) >= min_len and "\n" not in v and v.lower() not in _PUBLIC and not _VERSION_RE.match(v)
+    return (len(v) >= MIN_LEN and "\n" not in v and v.lower() not in _PUBLIC and not _VERSION_RE.match(v)
             and not _MODEL_TAG_RE.search(v) and v not in allow)
 
 
-def load_values(values_from=(), live: bool = True, claude_dir: Path | None = None, min_len: int = 8, allow=(),
-                home: Path | None = None, allow_keys=()) -> dict[str, str]:
+def load_values(values_from=(), live: bool = True, claude_dir: Path | None = None, allow=(), allow_keys=()) -> dict[str, str]:
     claude_dir = Path(claude_dir) if claude_dir else plat.claude_dir()
-    home = Path(home) if home else Path.home()
     cands: list[tuple[str, str]] = []
     for f in values_from or ():
         cands += list(_env_file(Path(f)).items())
@@ -140,8 +131,7 @@ def load_values(values_from=(), live: bool = True, claude_dir: Path | None = Non
         for path, v in _leaves(_json_file(claude_dir / ".credentials.json")):
             if path and "token" in path[-1].lower():
                 cands.append(("CREDENTIALS_" + "_".join(path), v))
-        settings = _json_file(claude_dir / "settings.user.json")
-        for path, v in _leaves(settings):
+        for path, v in _leaves(_json_file(claude_dir / "settings.user.json")):
             if (path and path[0] == "env") or any(_SENSITIVE_KEY.search(p) for p in path[-1:]):
                 cands.append(("SETTINGS_" + "_".join(path), v))
         for name in ("CLAUDE.machines.local.md", "CLAUDE.machines.journal.local.md"):
@@ -149,42 +139,16 @@ def load_values(values_from=(), live: bool = True, claude_dir: Path | None = Non
                 cands += list(machine_terms((claude_dir / name).read_text(encoding="utf-8", errors="replace")).items())
             except OSError:
                 pass
-        cands += _lean_ctx(home / ".config" / "lean-ctx" / "config.toml")
         terms = _json_file(claude_dir / "scripts" / "grep_gates.machine_terms.json")
         terms = terms.get("terms", []) if isinstance(terms, dict) else terms
         for i, t in enumerate(terms if isinstance(terms, list) else [], 1):
             if isinstance(t, str):
                 cands.append((f"MACHINE_TERMS_{i}", t))
     out: dict[str, str] = {}
-    seen: set[str] = set()
-    skip_keys = set(allow_keys)
     for key, value in cands:
-        if key in skip_keys:
-            continue
-        if isinstance(value, str) and _keep(value, min_len, set(allow), key) and value not in seen:
-            seen.add(value)
+        if key not in allow_keys and _keep(value, allow, key) and value not in out.values():
             out[key] = value
     return out
-
-
-def _lean_ctx(path: Path) -> list[tuple[str, str]]:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
-    pairs: list[tuple[str, str]] = []
-    if tomllib is not None:
-        try:
-            for p, v in _leaves(tomllib.loads(text)):
-                if _SENSITIVE_KEY.search(p[-1]):
-                    pairs.append(("LEANCTX_" + "_".join(p), v))
-            return pairs
-        except Exception:  # noqa: BLE001  fall through to the regex
-            pairs = []
-    for m in re.finditer(r'(?m)^\s*([\w.-]+)\s*=\s*"([^"]+)"', text):
-        if _SENSITIVE_KEY.search(m.group(1)):
-            pairs.append(("LEANCTX_" + m.group(1), m.group(2)))
-    return pairs
 
 
 def forms(value: str) -> set[str]:
@@ -249,38 +213,16 @@ def scan_tree(root: Path, values: dict[str, str]) -> list[tuple[str, str, int]]:
     return sorted(set(hits), key=lambda h: (h[1], h[2], h[0]))
 
 
-def scan_diff(diff_text: str, values: dict[str, str]) -> list[tuple[str, str, int]]:
-    pairs = _pairs(values)
-    hits: list[tuple[str, str, int]] = []
-    path, n = "", 0
-    for line in diff_text.splitlines():
-        if line.startswith("+++ "):
-            path = line[4:].strip()
-            path = path[2:] if path.startswith("b/") else path
-        elif line.startswith("@@"):
-            m = re.search(r"\+(\d+)", line)
-            n = int(m.group(1)) if m else 0
-        elif line.startswith("+") and path:
-            hits += _scan_lines([line[1:]], pairs, f"diff:{path}", [n])
-            n += 1
-        elif line.startswith(" "):
-            n += 1
-    return sorted(set(hits), key=lambda h: (h[1], h[2], h[0]))
-
-
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="secrets_scan.py", description=__doc__.split("\n")[0])
     ap.add_argument("--known-values", action="store_true")
     ap.add_argument("--tree")
-    ap.add_argument("--diff")
     ap.add_argument("--values-from", action="append", default=[])
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--claude-dir")
-    ap.add_argument("--min-len", type=int, default=8)
     ap.add_argument("--allow", action="append", default=[])
     ap.add_argument("--allow-key", action="append", default=[],
-                    help="drop a value by KEY NAME (the operator never types the value); repeatable")
-    ap.add_argument("--debug-lengths", action="store_true")
+                    help="drop a value by the name of its key, so that nobody types the value; repeatable")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -290,29 +232,17 @@ def main(argv: list[str]) -> int:
         return 2
     live = a.live or not a.values_from
     try:
-        values = load_values([Path(v) for v in a.values_from], live, Path(a.claude_dir) if a.claude_dir else None,
-                             a.min_len, a.allow, allow_keys=a.allow_key)
+        values = load_values([Path(v) for v in a.values_from], live, Path(a.claude_dir) if a.claude_dir else None, a.allow, a.allow_key)
     except Exception as exc:  # noqa: BLE001  fail closed
         print(f"secrets_scan: cannot load values: {type(exc).__name__}", file=sys.stderr)
         return 2
-    if a.debug_lengths:
-        for k, v in sorted(values.items()):
-            print(f"{k} {len(v)} chars")
     if not values:
         print("secrets_scan: 0 values loaded")
-    tree = Path(a.tree)
-    hits = scan_tree(tree, values)
-    if a.diff:
-        cp = plat.run(["git", "-C", str(tree), "diff", a.diff], timeout=120)
-        if cp.returncode != 0:
-            print(f"secrets_scan: git diff failed: rc={cp.returncode}", file=sys.stderr)
-            return 2
-        hits += scan_diff(cp.stdout or "", values)
+    hits = scan_tree(Path(a.tree), values)
     for key, f, n in hits:
         print(f"{key} {f}:{n}")
-    files = len(_text_files(tree)) if values else 0
-    diff = f", diff {'y' if a.diff else 'n'}" if a.diff else ""
-    print(f"secrets_scan: {len(hits)} hits ({len(values)} values, {files} files{diff})")
+    files = len(_text_files(Path(a.tree))) if values else 0
+    print(f"secrets_scan: {len(hits)} hits ({len(values)} values, {files} files)")
     return 1 if hits else 0
 
 

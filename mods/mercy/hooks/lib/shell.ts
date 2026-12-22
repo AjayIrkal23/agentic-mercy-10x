@@ -39,8 +39,7 @@ export function words(segment: string): string[] {
 }
 
 const ASSIGN = /^(?:\$env:)?[A-Za-z_][A-Za-z0-9_]*=/i
-// `wsl` stays here for `timeoutSeconds`; `realCommand` parses its options itself (winshell.ts `wslCommand`)
-const WRAPPERS = new Set(['sudo', 'env', 'time', 'nice', 'nohup', 'exec', 'command', 'stdbuf', 'ionice', 'wsl'])
+const WRAPPERS = new Set(['sudo', 'env', 'time', 'nice', 'nohup', 'exec', 'command', 'stdbuf', 'ionice'])
 const WRAPPER_VALUE_FLAGS = new Set(['-n', '-u', '-o', '-e', '-c'])
 const RUNNERS = new Set(['uv', 'poetry', 'pipenv', 'hatch', 'pdm'])
 // `python`, `python3.12`, `python313`, `pythonw`; and the launcher's `-3`, `-3.12`, `-3.12-32`, `-V:3.12`, `-u`
@@ -62,19 +61,8 @@ function dropFlags(a: string[]): string[] {
 }
 
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
-const UNIT_S: Record<string, number> = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
 
-/** `timeout 30 <cmd>` in front of the command (past env and wrappers): its limit in seconds. */
-export function timeoutSeconds(argv: readonly string[]): number | undefined {
-  let i = 0
-  while (i < argv.length && (ASSIGN.test(argv[i] as string) || WRAPPERS.has(head(argv[i] as string)))) i++
-  if (head(argv[i] ?? '') !== 'timeout') return undefined
-  for (i++; i < argv.length && (argv[i] as string).startsWith('-'); i++) if (argv[i] === '-k' || argv[i] === '-s') i++
-  const m = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(argv[i] ?? '')
-  return m ? Number(m[1]) * (UNIT_S[m[2] as string] ?? 1) : undefined
-}
-
-/** The script a wrapper runs (`bash -c '<s>'`, `eval <s>`, a `( <s> )` subshell), else undefined (H-10). */
+/** The script a wrapper runs (`bash -c '<s>'`, `eval <s>`, a `( <s> )` subshell), else undefined. */
 export function innerScript(text: string, argv: readonly string[]): string | undefined {
   const group = /^\(([\s\S]*)\)[^()]*$/.exec(text.trim())
   if (group) return group[1]

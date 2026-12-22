@@ -28,7 +28,7 @@ Frontend MUST NEVER filter large datasets client-side. Frontend only sends query
 - Controller leaf: `/controllers/{domain}/{action}.controller.ts` with one controller function per file, or repo-local feature folders like `/controllers/{domain}/{feature}/{action}.controller.ts`
 - Schema: `/schemas/{domain}/{action}.schema.ts` or repo-local feature folders like `/schemas/{domain}/{feature}/{action}.schema.ts`
 - Types: `/types/{domain}/{name}.ts`
-- Model: `/models/{domain}/{ModelName}.ts`
+- Model: `/models/<collectionName>.model.ts`
 - Service: `/services/{domain}/{action}.service.ts` for flat repos, `/services/{domain}/{feature}/index.ts` with action entry files and helper modules when the repo uses controller-mirror feature folders, OR `/controllers/{domain}/services/{action}.ts` only when the repo has no dedicated `services/` tree
 - Helpers: `/utils/{domain}/query.ts` (filters/pagination builders)
 

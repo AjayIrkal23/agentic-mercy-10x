@@ -1,0 +1,342 @@
+{
+ "_about": "Every program the installer downloads as a file: one version, one URL, one SHA-256 per platform. Written by scripts/bump_tools.py (releases at least 7 days old). `files` and `url` take {version} and {file}; `missing` says why a platform has none. What each program is for, and which older copy of the user is good enough, stands in manifest.json `dependencies`.",
+ "tools": {
+  "uv": {
+   "version": "0.13.15",
+   "source": {
+    "github": "astral-sh/uv",
+    "tag": "{version}"
+   },
+   "url": "https://github.com/astral-sh/uv/releases/download/{version}/{file}",
+   "files": {
+    "linux-x64": "uv-x86_64-unknown-linux-gnu.tar.gz",
+    "linux-arm64": "uv-aarch64-unknown-linux-gnu.tar.gz",
+    "darwin-arm64": "uv-aarch64-apple-darwin.tar.gz",
+    "darwin-x64": "uv-x86_64-apple-darwin.tar.gz",
+    "windows-x64": "uv-x86_64-pc-windows-msvc.zip",
+    "windows-arm64": "uv-aarch64-pc-windows-msvc.zip"
+   },
+   "published": "2026-12-12",
+   "sha256": {
+    "linux-x64": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab",
+    "linux-arm64": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767",
+    "darwin-arm64": "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21",
+    "darwin-x64": "75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5",
+    "windows-x64": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c",
+    "windows-arm64": "3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055"
+   }
+  },
+  "node": {
+   "version": "24.24.0",
+   "source": {
+    "node": 24
+   },
+   "url": "https://nodejs.org/dist/v{version}/{file}",
+   "files": {
+    "linux-x64": "node-v{version}-linux-x64.tar.xz",
+    "linux-arm64": "node-v{version}-linux-arm64.tar.xz",
+    "darwin-arm64": "node-v{version}-darwin-arm64.tar.xz",
+    "darwin-x64": "node-v{version}-darwin-x64.tar.xz",
+    "windows-x64": "node-v{version}-win-x64.zip",
+    "windows-arm64": "node-v{version}-win-arm64.zip"
+   },
+   "published": "2026-12-07",
+   "sha256": {
+    "linux-x64": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17",
+    "linux-arm64": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31",
+    "darwin-arm64": "b44dda7ea8b483f634fc68905757ce3f75f20a52467d748a12dfc364eb605960",
+    "darwin-x64": "9f749d88dc6e897408052afabe47634f9543b3f79a1e019324cbc8adba4c4862",
+    "windows-x64": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+    "windows-arm64": "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f"
+   }
+  },
+  "claude": {
+   "version": "2.1.348",
+   "source": {
+    "claude": true
+   },
+   "url": "https://downloads.claude.ai/claude-code-releases/{version}/{file}",
+   "files": {
+    "linux-x64": "linux-x64/claude",
+    "linux-arm64": "linux-arm64/claude",
+    "darwin-arm64": "darwin-arm64/claude",
+    "darwin-x64": "darwin-x64/claude",
+    "windows-x64": "win32-x64/claude.exe",
+    "windows-arm64": "win32-arm64/claude.exe"
+   },
+   "published": "2026-12-15",
+   "sha256": {
+    "linux-x64": "4b9d91c439fe61367d06c797a894a59838b82b8b381425660361cf04cfcc5257",
+    "linux-arm64": "e39ac5dcb574a0bb2055c2e1b192f9ec81e4a2b9d42fd07e7fa119d04f06f8ee",
+    "darwin-arm64": "a95db1e78c6bc8c8554f5b88f3db8876b0990f60947bfc394bfd6aab237dedfc",
+    "darwin-x64": "45ed6967930db0554af970dd7685b489b8e3462bc819a1191a60efa050c495d9",
+    "windows-x64": "1884bd6f1669c573bb158d6ccb9561fbd0f041f24eb67fa0897cca8c02c8c3fa",
+    "windows-arm64": "5aaf8838b2ac19bc2e09c11d82693e639b7256291fe7b8862d74fc2f3cdb345f"
+   }
+  },
+  "gh": {
+   "version": "2.107.0",
+   "source": {
+    "github": "cli/cli",
+    "tag": "v{version}"
+   },
+   "url": "https://github.com/cli/cli/releases/download/v{version}/{file}",
+   "files": {
+    "linux-x64": "gh_{version}_linux_amd64.tar.gz",
+    "linux-arm64": "gh_{version}_linux_arm64.tar.gz",
+    "darwin-arm64": "gh_{version}_macOS_arm64.zip",
+    "darwin-x64": "gh_{version}_macOS_amd64.zip",
+    "windows-x64": "gh_{version}_windows_amd64.zip",
+    "windows-arm64": "gh_{version}_windows_arm64.zip"
+   },
+   "published": "2026-12-10",
+   "sha256": {
+    "linux-x64": "3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270",
+    "linux-arm64": "2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f",
+    "darwin-arm64": "91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe",
+    "darwin-x64": "fdaeb8bc75e2af94ef5beb57723c9d7521e546070479dffa370f98de95f006be",
+    "windows-x64": "c3614688f33174151507c695fecdcf6cb66455106a6c6bcd765d6b1ef71c2135",
+    "windows-arm64": "1c5eb26bb083ac483871170dfeefb535803b69a327bbebee9b0baa0ca83b3a20"
+   }
+  },
+  "ripgrep": {
+   "version": "15.1.0",
+   "source": {
+    "github": "BurntSushi/ripgrep",
+    "tag": "{version}"
+   },
+   "url": "https://github.com/BurntSushi/ripgrep/releases/download/{version}/{file}",
+   "files": {
+    "linux-x64": "ripgrep-{version}-x86_64-unknown-linux-musl.tar.gz",
+    "linux-arm64": "ripgrep-{version}-aarch64-unknown-linux-gnu.tar.gz",
+    "darwin-arm64": "ripgrep-{version}-aarch64-apple-darwin.tar.gz",
+    "darwin-x64": "ripgrep-{version}-x86_64-apple-darwin.tar.gz",
+    "windows-x64": "ripgrep-{version}-x86_64-pc-windows-msvc.zip",
+    "windows-arm64": "ripgrep-{version}-aarch64-pc-windows-msvc.zip"
+   },
+   "published": "2025-10-22",
+   "sha256": {
+    "linux-x64": "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599",
+    "linux-arm64": "2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e",
+    "darwin-arm64": "378e973289176ca0c6054054ee7f631a065874a352bf43f0fa60ef079b6ba715",
+    "darwin-x64": "64811cb24e77cac3057d6c40b63ac9becf9082eedd54ca411b475b755d334882",
+    "windows-x64": "124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a",
+    "windows-arm64": "00d931fb5237c9696ca49308818edb76d8eb6fc132761cb2a1bd616b2df02f8e"
+   }
+  },
+  "ast-grep": {
+   "version": "0.51.4",
+   "source": {
+    "github": "ast-grep/ast-grep",
+    "tag": "{version}"
+   },
+   "url": "https://github.com/ast-grep/ast-grep/releases/download/{version}/{file}",
+   "files": {
+    "linux-x64": "app-x86_64-unknown-linux-gnu.zip",
+    "linux-arm64": "app-aarch64-unknown-linux-gnu.zip",
+    "darwin-arm64": "app-aarch64-apple-darwin.zip",
+    "darwin-x64": "app-x86_64-apple-darwin.zip",
+    "windows-x64": "app-x86_64-pc-windows-msvc.zip",
+    "windows-arm64": "app-aarch64-pc-windows-msvc.zip"
+   },
+   "published": "2026-12-12",
+   "sha256": {
+    "linux-x64": "d45e3e09868fe7feda84a8d3ea507529c651b5a251e4a39b628a4030180b02e1",
+    "linux-arm64": "f69f77886e2facaf1ef953566f2dc50cbdc8a6ee0f491d77bbb213443fc7113b",
+    "darwin-arm64": "84f40ecf1732d4c3adf62a1a5e4b4d02f825f05cf82acdfcd71a85e7100fea2c",
+    "darwin-x64": "ac58607739258f84bcfa3ca1dac5cfff91f264135a9ade70893f4d2bae826ff3",
+    "windows-x64": "815abb95d923b4468dc5cae419b8e5af337de2622711cff51545539294114295",
+    "windows-arm64": "6b7802e86c7a954222471320ddcceea1937d8f1932667bec2e0a0dbd815d9de5"
+   }
+  },
+  "lightpanda": {
+   "version": "1.0.9",
+   "source": {
+    "github": "lightpanda-io/browser",
+    "tag": "{version}"
+   },
+   "url": "https://github.com/lightpanda-io/browser/releases/download/{version}/{file}",
+   "files": {
+    "linux-x64": "lightpanda-x86_64-linux",
+    "linux-arm64": "lightpanda-aarch64-linux",
+    "darwin-arm64": "lightpanda-aarch64-macos",
+    "darwin-x64": "lightpanda-x86_64-macos"
+   },
+   "missing": {
+    "windows-x64": "no Windows build",
+    "windows-arm64": "no Windows build"
+   },
+   "published": "2026-12-14",
+   "sha256": {
+    "linux-x64": "539417b087307056f3291b0792bfc4e50bec3cb408415b1fbc9af8ad66d58b06",
+    "linux-arm64": "af6c0a208abc64420b9d328e7eda5cf5da8e46d61862a74a4358b2368859a6b5",
+    "darwin-arm64": "89eae2ee0520f6b0c80519ba2fe3eb1395c52d80c1e41d6265cf3953943bf5a8",
+    "darwin-x64": "314ceb50d58f677ca021f77cb9d7568a1dab70393d68790eb8e52384a345bb64"
+   }
+  },
+  "osv-scanner": {
+   "version": "2.7.1",
+   "source": {
+    "github": "google/osv-scanner",
+    "tag": "v{version}"
+   },
+   "url": "https://github.com/google/osv-scanner/releases/download/v{version}/{file}",
+   "files": {
+    "linux-x64": "osv-scanner_linux_amd64",
+    "linux-arm64": "osv-scanner_linux_arm64",
+    "darwin-arm64": "osv-scanner_darwin_arm64",
+    "darwin-x64": "osv-scanner_darwin_amd64",
+    "windows-x64": "osv-scanner_windows_amd64.exe",
+    "windows-arm64": "osv-scanner_windows_arm64.exe"
+   },
+   "published": "2026-11-09",
+   "sha256": {
+    "linux-x64": "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8",
+    "linux-arm64": "983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81",
+    "darwin-arm64": "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3",
+    "darwin-x64": "b8420d5485ba792626315f1bf9a5a2046e971d38eea75bf9090c38852dbc3b1b",
+    "windows-x64": "7121dcf420aefbbf89a7f0050c4d3094e079ff93afd334dfc96f16b02ec85800",
+    "windows-arm64": "5f3998b55c9268f8468502bbcb60645038fd5b145ee5e685e6ae2a32e923afc7"
+   }
+  },
+  "golangci-lint": {
+   "version": "2.16.0",
+   "source": {
+    "github": "golangci/golangci-lint",
+    "tag": "v{version}"
+   },
+   "url": "https://github.com/golangci/golangci-lint/releases/download/v{version}/{file}",
+   "files": {
+    "linux-x64": "golangci-lint-{version}-linux-amd64.tar.gz",
+    "linux-arm64": "golangci-lint-{version}-linux-arm64.tar.gz",
+    "darwin-arm64": "golangci-lint-{version}-darwin-arm64.tar.gz",
+    "darwin-x64": "golangci-lint-{version}-darwin-amd64.tar.gz",
+    "windows-x64": "golangci-lint-{version}-windows-amd64.zip",
+    "windows-arm64": "golangci-lint-{version}-windows-arm64.zip"
+   },
+   "published": "2026-12-09",
+   "sha256": {
+    "linux-x64": "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758",
+    "linux-arm64": "528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066",
+    "darwin-arm64": "8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf",
+    "darwin-x64": "7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073",
+    "windows-x64": "56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219",
+    "windows-arm64": "f0441ab6d2510278e337ef9e5d62ad4e5bcc3ffc52828016054a19750448e420"
+   }
+  },
+  "gitleaks": {
+   "version": "8.30.1",
+   "source": {
+    "github": "gitleaks/gitleaks",
+    "tag": "v{version}"
+   },
+   "url": "https://github.com/gitleaks/gitleaks/releases/download/v{version}/{file}",
+   "files": {
+    "linux-x64": "gitleaks_{version}_linux_x64.tar.gz",
+    "linux-arm64": "gitleaks_{version}_linux_arm64.tar.gz",
+    "darwin-arm64": "gitleaks_{version}_darwin_arm64.tar.gz",
+    "darwin-x64": "gitleaks_{version}_darwin_x64.tar.gz"
+   },
+   "missing": {
+    "windows-x64": "the program is not signed and Smart App Control may block it",
+    "windows-arm64": "not signed, see windows-x64"
+   },
+   "published": "2026-03-21",
+   "sha256": {
+    "linux-x64": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "linux-arm64": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
+    "darwin-arm64": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
+    "darwin-x64": "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+   }
+  },
+  "ollama": {
+   "version": "0.40.23",
+   "source": {
+    "github": "ollama/ollama",
+    "tag": "v{version}"
+   },
+   "url": "https://github.com/ollama/ollama/releases/download/v{version}/{file}",
+   "files": {
+    "linux-x64": "ollama-linux-amd64.tar.zst",
+    "linux-arm64": "ollama-linux-arm64.tar.zst",
+    "darwin-arm64": "ollama-darwin.tgz",
+    "darwin-x64": "ollama-darwin.tgz",
+    "windows-x64": "ollama-windows-amd64.zip",
+    "windows-arm64": "ollama-windows-arm64.zip"
+   },
+   "published": "2026-12-14",
+   "sha256": {
+    "linux-x64": "fbf188459b018a528cfac8b6b0c084bf090999a4d68e7508d74cc714b30b5963",
+    "linux-arm64": "8e390d3bc05f75e48eedc23f26d169de84f820c121c05e63f33ce34e296502a9",
+    "darwin-arm64": "db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed",
+    "darwin-x64": "db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed",
+    "windows-x64": "c43626a8ce01eb4c7b87cc2feca472871ce4acf040c8a3ddccde176e02af8358",
+    "windows-arm64": "274c63f91e61f598dd20fd5f406e2e7ffccc02359315f4148b95fa736f57effd"
+   }
+  },
+  "git": {
+   "version": "2.56.1.2",
+   "published": "2026-11-30",
+   "_note": "By hand: the tag (v2.56.1.windows.2) and the file name write the version differently. PortableGit, because MinGit has no bash.exe, which Claude Code's Bash tool needs.",
+   "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/{file}",
+   "files": {
+    "windows-x64": "PortableGit-{version}-64-bit.7z.exe",
+    "windows-arm64": "PortableGit-{version}-arm64.7z.exe"
+   },
+   "missing": {
+    "linux-x64": "the system's own git",
+    "linux-arm64": "the system's own git",
+    "darwin-arm64": "Apple's Command Line Tools",
+    "darwin-x64": "Apple's Command Line Tools"
+   },
+   "sha256": {
+    "windows-x64": "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391",
+    "windows-arm64": "6f417e0941afd7fb2db81ffea2984bb77b8df23e595cb183bc38fb3b6d43e30e"
+   }
+  },
+  "python": {
+   "version": "3.14.11",
+   "source": {
+    "download": true
+   },
+   "signer": "Python Software Foundation",
+   "url": "https://www.python.org/ftp/python/{version}/{file}",
+   "files": {
+    "windows-x64": "python-{version}-amd64.exe"
+   },
+   "missing": {
+    "windows-arm64": "runs the x64 build",
+    "linux-x64": "uv python install",
+    "linux-arm64": "uv python install",
+    "darwin-arm64": "uv python install",
+    "darwin-x64": "uv python install"
+   },
+   "published": "2026-12-08",
+   "sha256": {
+    "windows-x64": "6151191bc5710e215e92edd214056313415330105e563c8028b78054539dabae"
+   }
+  },
+  "ffmpeg": {
+   "version": "9.1",
+   "published": "2026-11-30",
+   "_note": "By hand: BtbN keeps the last build of each month for two years and deletes the others after two weeks, so only a month-end build may stand here.",
+   "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/{file}",
+   "files": {
+    "linux-x64": "ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz",
+    "linux-arm64": "ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz",
+    "windows-x64": "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip",
+    "windows-arm64": "ffmpeg-n9.1-7-gb19b76de55-winarm64-gpl-9.1.zip"
+   },
+   "missing": {
+    "darwin-arm64": "brew install ffmpeg",
+    "darwin-x64": "brew install ffmpeg"
+   },
+   "sha256": {
+    "linux-x64": "1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173",
+    "linux-arm64": "4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f",
+    "windows-x64": "9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14",
+    "windows-arm64": "aacf1a4bb73a3da118361d0a7e02dc9a3ebbd805b9218994b1a1cfad2579b73f"
+   }
+  }
+ }
+}

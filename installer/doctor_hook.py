@@ -1,56 +1,42 @@
-"""Doctor rows ``hook-command`` and ``statusline``: the RENDERED commands actually run.
+"""doctor_hook.py: doctor rows ``hook-command`` and ``statusline``: what Claude Code would really start, started once.
 
-link-doctor starts every dispatch link with ``sys.executable``; nothing else ever runs the
-string Claude Code runs (``py -3 <dir>/hooks/dispatch.py pre-tool-use`` on Windows). One run,
-the way Claude Code runs it (Git Bash on Windows: ``CLAUDE_CODE_GIT_BASH_PATH``, else the bash
-beside git; ``sh -c`` on POSIX; cmd.exe only on a Windows box with no Git Bash at all), a synthetic payload, ``CLAUDE_HOOK_DOCTOR=1`` and every state dir redirected
-to a temp dir, must exit 0 with JSON on stdout. ``statusline`` does the same for
-``statusLine.command`` (it pins an absolute interpreter, so a moved or removed Python blanks the
-status line while the ``py -3`` hooks keep working): exit 0 and a non-empty line. Both SKIP before
-the first render and run under ``--ci`` whenever a rendered ``settings.json`` exists (the CI
-rehearsal renders one). Pure stdlib; the runner is injectable.
+link-doctor runs the hook scripts with its own Python. Only this file runs the command out of ``settings.json``: a Python
+that moved, or a path with a space that lost its quotes, shows up nowhere else, because hooks fail open and a status line
+just goes blank. Hooks are in exec form (``command`` plus ``args``, no shell); an older string form and the status line go
+through the shell Claude Code uses. State goes to a throwaway folder. Pure standard library.
 """
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Callable
 
-_HOOKS = Path(__file__).resolve().parents[1] / "hooks"
-if str(_HOOKS) not in sys.path:
-    sys.path.insert(0, str(_HOOKS))
+_HERE = Path(__file__).resolve().parent
+for _p in (str(_HERE), str(_HERE.parent / "hooks")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from lib import platform as plat  # noqa: E402
+import winutil  # noqa: E402
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 PAYLOAD = {"hook_event_name": "PreToolUse", "session_id": "hook-command-doctor",
            "tool_name": "Bash", "tool_input": {"command": "true"}}
 
 
-def _git_bash() -> str:
-    """The bash Claude Code runs hooks under on Windows: ``CLAUDE_CODE_GIT_BASH_PATH``, else the Git for
-    Windows bash beside git (``<git>/../../bin/bash.exe``, as ``doctor_basetools`` finds it); "" when
-    there is none (the row then runs the command under cmd.exe) and always "" off Windows (``sh -c``)."""
-    if not plat.IS_WINDOWS:
-        return ""
-    named = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH", "")
-    if named and Path(named).is_file():
-        return named
-    git = shutil.which("git")
-    beside = Path(git).parent.parent / "bin" / "bash.exe" if git else None
-    return str(beside) if beside and beside.is_file() else ""
+def _shell(command: str):
+    """A command string the way Claude Code runs it: Git Bash on Windows, ``sh`` elsewhere."""
+    bash = winutil.git_bash(winutil.which("git"), [os.environ.get(winutil.GIT_BASH_VAR, "")]) if plat.IS_WINDOWS else ""
+    return [str(bash), "-c", command] if bash else command
 
 
-def _shell(command: str, payload: str, env: dict) -> tuple[int, str]:
-    bash = _git_bash()
-    argv = [bash, "-c", command] if bash else command
+def _run(argv, payload: str, env: dict) -> tuple[int, str]:
     try:
-        cp = subprocess.run(argv, shell=isinstance(argv, str), input=payload, capture_output=True,
-                            encoding="utf-8", errors="replace", timeout=30, env=env, check=False)
+        cp = subprocess.run(argv, shell=isinstance(argv, str), input=payload, capture_output=True, encoding="utf-8",
+                            errors="replace", timeout=30, env=env, check=False)
         return cp.returncode, cp.stdout or ""
     except subprocess.TimeoutExpired:
         return 124, ""
@@ -58,47 +44,51 @@ def _shell(command: str, payload: str, env: dict) -> tuple[int, str]:
         return 127, ""
 
 
-def check_hook_command(root: Path, ci: bool, run: Callable | None = None) -> tuple[str, str]:
-    settings = Path(root) / "settings.json"
-    if not settings.is_file():
-        return SKIP, "settings.json not rendered yet"
+def _settings(root: Path) -> dict | None:
     try:
-        command = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    except (OSError, ValueError, KeyError, IndexError, TypeError):
-        return FAIL, "settings.json has no hooks.PreToolUse[0].hooks[0].command"
+        return json.loads((Path(root) / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _env(scratch: str) -> dict:
+    env = dict(os.environ, CLAUDE_HOOK_DOCTOR="1", CLAUDE_STATUSLINE_CACHE_DIR=os.path.join(scratch, "cache"))
+    for var in ("CLAUDE_HOOK_STATE_DIR", "CLAUDE_HOOK_TELEMETRY_DIR", "CLAUDE_HOOK_DOTSTATE_DIR"):
+        env[var] = os.path.join(scratch, var.lower())
+    return env
+
+
+def check_hook_command(root: Path, run: Callable = _run) -> tuple[str, str]:
+    settings = _settings(root)
+    if settings is None:
+        return SKIP, "settings.json is not written yet"
+    try:
+        hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]
+        command, args = str(hook["command"]), hook.get("args")
+    except (KeyError, IndexError, TypeError):
+        return FAIL, "settings.json starts no hook before a tool call"
     with tempfile.TemporaryDirectory(prefix="hook-command-") as scratch:
-        env = dict(os.environ, CLAUDE_HOOK_DOCTOR="1")
-        for var in ("CLAUDE_HOOK_STATE_DIR", "CLAUDE_HOOK_TELEMETRY_DIR", "CLAUDE_HOOK_DOTSTATE_DIR"):
-            env[var] = os.path.join(scratch, var.lower())
-        rc, out = (run or _shell)(command, json.dumps(PAYLOAD), env)
+        rc, out = run([command, *args] if args is not None else _shell(command), json.dumps(PAYLOAD), _env(scratch))
     if rc != 0:
-        return FAIL, f"`{command.split()[0]} ...` exited {rc} (127 = interpreter not found on the hook shell's PATH)"
+        return FAIL, f"{command} exited {rc}" + (" (it is not there)" if rc == 127 else "")
     try:
         json.loads(out)
     except ValueError:
-        return FAIL, f"`{command.split()[0]} ...` exited 0 but printed no JSON: {out.strip()[:80]!r}"
-    return PASS, f"rendered PreToolUse command runs (`{command.split()[0]} ...`: exit 0, JSON out)"
+        return FAIL, f"{command} printed no JSON: {out.strip()[:80]!r}"
+    return PASS, f"{command} answers"
 
 
-def check_statusline(root: Path, ci: bool, run: Callable | None = None) -> tuple[str, str]:
-    """Run the rendered ``statusLine.command`` once, as Claude Code does, with a small sample payload.
-    A pinned interpreter that moved or was uninstalled exits 127 with no output: the status line goes
-    blank and no hook error says so (A3v2-02). The cache dir and cwd are throwaway."""
-    settings = Path(root) / "settings.json"
-    if not settings.is_file():
-        return SKIP, "settings.json not rendered yet"
-    try:
-        command = json.loads(settings.read_text(encoding="utf-8"))["statusLine"]["command"]
-        head = command.split()[0]
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-        return FAIL, "settings.json has no statusLine.command"
+def check_statusline(root: Path, run: Callable = _run) -> tuple[str, str]:
+    settings = _settings(root)
+    if settings is None:
+        return SKIP, "settings.json is not written yet"
+    command = (settings.get("statusLine") or {}).get("command")
+    if not command:
+        return SKIP, "no status line in settings.json"
     with tempfile.TemporaryDirectory(prefix="statusline-") as scratch:
         payload = {"session_id": "statusline-doctor", "cwd": scratch, "model": {"display_name": "doctor"},
                    "workspace": {"current_dir": scratch}}
-        rc, out = (run or _shell)(command, json.dumps(payload), dict(os.environ, CLAUDE_STATUSLINE_CACHE_DIR=os.path.join(scratch, "cache")))
+        rc, out = run(_shell(str(command)), json.dumps(payload), _env(scratch))
     if rc != 0:
-        why = "interpreter not found: the installer re-renders settings.json" if rc == 127 else "the installer re-renders settings.json"
-        return FAIL, f"statusLine `{head} ...` exited {rc} ({why})"
-    if not out.strip():
-        return FAIL, f"statusLine `{head} ...` exited 0 but printed nothing: the status line would be blank (re-render settings.json)"
-    return PASS, f"rendered statusLine command runs (`{head} ...`: exit 0, {len(out.strip())} chars)"
+        return FAIL, f"it exited {rc}" + (" (its Python is not there)" if rc == 127 else "")
+    return (PASS, "it prints a line") if out.strip() else (FAIL, "it printed nothing, so the line stays blank")

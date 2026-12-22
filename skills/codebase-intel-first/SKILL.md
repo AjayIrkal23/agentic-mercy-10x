@@ -1,131 +1,47 @@
 ---
 name: codebase-intel-first
-description: 'Code intelligence first: build a structural model with the jcodemunch symbol index and graphify
-  graph before reading files, grepping, or spawning Explore agents. Defines the precedence between jcodemunch/graphify
-  (discovery) and lean-ctx (residual file I/O).'
-metadata:
-  schema: 1
-  category: intel
-  surfaces:
-  - codebase
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 1313
-  triggers:
-    keywords:
-    - jcodemunch
-    - graphify
-    - code intelligence
-    - how is wired
-    - how does work
-    - who calls
-    - where is defined
-    - where is used
-    - blast radius
-    - find references
-    - call hierarchy
-    - dependency graph
-    - codebase map
-    - understand the codebase
-    - unfamiliar codebase
-    paths: []
-    intents:
-    - AUDIT
-    - PLAN
-    - REFACTOR
-when_to_use: 'Use at the start of any codebase task: planning, auditing, review, implementing, refactoring,
-  debugging, or ''help me understand X''.'
+description: "Which code search answers which question in a large repository, and when an index cannot be trusted. Use before changing something shared, when tracing who calls or uses a thing across a big codebase, or when search results look incomplete."
 ---
-# Codebase Intel First
+# Finding things in a large codebase
 
-The orchestration layer over jcodemunch (symbol index; toolbox in
-`references/jcodemunch-toolbox.md`) and `graphify` (dependency graph). Those tell you HOW to use each tool.
-This one tells you WHEN and IN WHAT ORDER — so code intelligence is the FIRST
-move in every phase, not an afterthought.
+| Question | Best first | Why |
+|---|---|---|
+| Text, definition, users of a name, or a map in a very large repository | `python3 ~/.claude/scripts/codefind.py text\|def\|uses\|map <name>` | says at the end how much of the repository it covered |
+| Where does this text, route, key or message occur | text search (`rg`) | complete and always current, also in config and templates |
+| Where is this function or type defined, what does it look like | jcodemunch `search_symbols`, `get_symbol_source` | exact lines instead of whole files |
+| Who uses it, what breaks if it changes | jcodemunch `check_references`, `get_blast_radius`, then text search for the name | the index knows imports and uses; text search catches strings, dynamic imports and other packages |
+| Which files import this file | `codefind.py uses path/to/file` | follows the aliases of each app as the compiler does; checked against 18,403 real imports, none missed |
+| How do I start on this task | jcodemunch `get_ranked_context` | a ranked set within a token budget |
+| How do modules hang together | graphify `query_graph`, `shortest_path` | see the skill `graphify` |
+| What do the documents say | jdocmunch `search_sections` | one section instead of the file |
+| Types, errors after an edit | the language server | knows the compiler's view |
 
-## The precedence rule (MUST — standing user directive)
+One small known file: just read it.
 
-> **Code → jcodemunch FIRST. Architecture / "how is X wired" / who depends on X →
-> graphify FIRST. Doc sets (docs/, md trees, READMEs) → jdocmunch FIRST. Non-trivial
-> reasoning over those facts → sequential-thinking. A single non-code file → `Read`
-> or `ctx_read` (both fine).**
+## Can the answer be trusted?
 
-Exemption: a trivial one-line answer or a single lookup (a path, a version). Order:
-facts (jcodemunch / graphify / jdocmunch) → reasoning (sequential-thinking) → action.
-Never `grep -r` / `find` / `ls -R` across source to learn how the code is shaped —
-query the index or the graph. The prompt router and post-write hooks print "call X
-now" lines; follow them.
+- Coverage is stated with the index: "29,009 of 29,009 files". Anything less means that "not found" proves nothing outside it.
+- jcodemunch looks at the files before each answer, and an answer without `index_refresh` is current. With it, `changed` names files that
+  the answer does not know as they are now; a text search of these closes the gap. Above 5,000 code files each edit stays there until a
+  later turn, because reading it into the index takes too long.
+- `check_references` names up to 50 importing files and 20 text hits. `import_references_truncated` or `content_truncated` means there are
+  more; `codefind.py uses <name>` counts all.
+- jdocmunch does not look at the files. `get_section` shows the old text and marks it with `_freshness` `edited_uncommitted` or
+  `stale_index`; search rows have no mark, and a document written in this session is missing until a later turn.
+- Above 40,000 code files a repository is indexed package by package: the packages worked on last have an index, the others get one when
+  work begins there. Ask with the id of the package the task touches, and start questions about the whole repository with text search.
+- "Nobody uses this" needs both the index and a text search before anything is deleted or renamed.
+- Two apps in one repository with the same alias (`@/`): `find_importers` and `get_blast_radius` count every import for the file of the
+  first app and find nobody for its twin in the second (`src/redux/hooks.ts` and `mobile/src/redux/hooks.ts`). `check_references`,
+  `check_delete_safe` and `codefind.py uses <file>` are right there.
+- `codefind.py uses <file>` cannot see a path that is put together at run time, or a file that a framework loads by its folder (a page, a
+  route, a migration). It says so in its last line.
+- Summaries in the index are written by a small model. For anything about permissions, tenants or money read the source.
+- Indexes are built and refreshed in the background. If one is missing or stale, work with text search and say so; do not stop to build it.
 
-## Phase playbook — run these BEFORE anything else
+`~/.claude` itself is not indexed: use text search and the language server there.
 
-Every graphify call takes `project_path=<repo root>`: the MCP server keeps the graph it
-started with, which is an empty placeholder when the session began outside the repo
-(e.g. in `~`). Without it `graph_stats` says 0 nodes and every query comes back empty.
-jcodemunch and jdocmunch calls take the `repo` id from `resolve_repo` / `doc_resolve_repo`.
+## Before changing something shared
 
-### Planning / "understand X" / architecture
-1. `mcp__graphify__graph_stats` — size + shape
-2. `mcp__graphify__god_nodes` — entry points & most-connected modules
-3. `mcp__graphify__query_graph "<your question>"` — NL structural query
-4. `mcp__jcodemunch__get_repo_map` / `get_repo_outline` — layout
-5. `mcp__jcodemunch__get_context_bundle` / `search_symbols "<name>"` — the relevant code
-→ Now write the plan. The graph IS your codebase map; don't rebuild it by reading dirs.
-
-### Auditing / review / dead-code / impact
-1. `mcp__jcodemunch__find_dead_code` / `get_dead_code_v2`
-2. `mcp__jcodemunch__get_blast_radius "<symbol>"`
-3. `mcp__jcodemunch__get_coupling_metrics` / `get_hotspots`
-4. `mcp__jcodemunch__find_references` / `find_importers "<symbol>"`
-5. `mcp__graphify__god_nodes` + `get_neighbors "<node>"`
-→ Complete + ranked. A grep-based audit silently misses cross-module call sites.
-
-### Implementing / changing code
-1. `mcp__jcodemunch__search_symbols "<name>"` + `get_symbol_source` — locate precisely
-2. `mcp__jcodemunch__find_references` / `find_importers` — EVERY caller before a signature change
-3. `mcp__jcodemunch__get_blast_radius "<symbol>"` — before touching anything shared
-4. `mcp__graphify__get_neighbors "<file>"` — downstream dependents
-→ Then edit. Native Read/Grep on source is blocked during coding until jcodemunch is used.
-
-### Debugging
-1. `mcp__jcodemunch__get_call_hierarchy "<fn>"` — callers + callees
-2. `mcp__jcodemunch__find_implementations` / `find_references`
-3. `mcp__jcodemunch__get_signal_chains` — data/control flow
-4. `mcp__graphify__shortest_path "<A>" "<B>"` — connect two points
-
-### Docs work
-1. `mcp__jdocmunch__get_toc` / `search_sections "<topic>"` — locate sections
-2. `mcp__jdocmunch__get_section` / `get_section_context` — read only what you need
-→ Repo not in `~/.doc-index` → `Read` the file.
-→ `search_sections` is hybrid (local ollama `all-minilm`) only for an index built with embeddings — `doc_list_repos` shows `has_embeddings: true`; otherwise it is lexical. Scope with `path_glob="docs/**"` (lockfiles and empty headings otherwise rank high).
-
-## After the graph points you somewhere
-
-Read the EXACT files/symbols surfaced — jcodemunch `get_symbol_source` for code,
-`Read` or `ctx_read` (both fine) for docs/config, `Bash` for git/build/lint/test.
-Read narrowly — jcodemunch already gave you byte-precise locations.
-
-## Freshness — do NOT rebuild unless told
-
-Event-driven `index-lifecycle.py` + SessionStart guards keep the index/graph fresh. Rebuild
-ONLY when a guard prints STALE/MISSING:
-- jcodemunch: `mcp__jcodemunch__index_folder({"path": "<root>", "incremental": true})`
-- graphify: `graphify update <root>` (Bash, cheap, no LLM)
-
-## Red flags (you are doing it wrong)
-
-| Thought | Correct move |
-|---|---|
-| "Let me grep the repo to find where X is" | `mcp__jcodemunch__search_symbols "X"` |
-| "Let me read this whole file to understand it" | `get_symbol_source` / `ctx_read mode=signatures` |
-| "Let me Explore-agent the architecture" | `mcp__graphify__query_graph` / `god_nodes` |
-| "I'll just change this function" | `find_references` + `get_blast_radius` first |
-| "The symbol summary says what it does" | Summaries are a small model's gloss and miss tenancy/auth checks; read `get_symbol_source` before any security claim |
-| "ctx_read is mandatory so I'll read to discover" | ctx_read is for files you LOCATED; discover via the graph |
-| "I'll skim the docs folder" | `mcp__jdocmunch__search_sections` / `get_toc` |
-| "I'll reason it through inline" (plan/debug/design) | `mcp__sequential-thinking__sequentialthinking` |
-
-See also: `graphify`, `references/jcodemunch-toolbox.md`, `references/rules-codebase-intel-first.md` (precedence rule).
-
-ECC graft: `references/ecc-explorer.md` — trace-first exploration and searching the repo before the web.
+List the callers, also in tests, other packages, the mobile app and generated clients. Change them together or keep the old form working.
+A public endpoint, a stored field and an event have users you cannot see.

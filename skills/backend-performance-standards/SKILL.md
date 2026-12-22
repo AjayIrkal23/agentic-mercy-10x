@@ -1,40 +1,11 @@
 ---
 name: backend-performance-standards
-description: Backend query efficiency, repeated DB work, file-size pressure, scaling risk, and safe optimization boundaries.
-when_to_use: Use when reviewing repositories, models, SQL, or hot paths for N+1 queries, missing indexes, or scaling risk.
+description: "The owner's limits for making server code faster: bounded queries, no repeated database work, index awareness, contracts unchanged. Use when a list, query or endpoint is slow or a model or SQL file changes. For how to measure, see performance-optimization."
 paths:
 - '**/{repository,repositories}/**'
 - '**/*.model.{ts,js}'
 - '**/server/**/models/**/*.{ts,js}'
 - '**/*.sql'
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 264
-  triggers:
-    keywords:
-    - n+1 query
-    - n+1 queries
-    - missing index
-    - slow query
-    - slow endpoint
-    - query efficiency
-    - repeated queries
-    - scaling risk
-    - hot path
-    - backend performance
-    paths:
-    - cmd/
-    - internal/
-    - server/
-    intents:
-    - backend
 ---
 # Backend Performance Standards
 

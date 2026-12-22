@@ -1,24 +1,8 @@
 ---
 name: brand
-argument-hint: "[update|review|create] [args]"
-description: "Brand voice, visual identity, messaging frameworks, and brand consistency — tone of voice, branded content, marketing copy, style guides, and brand-compliance review of existing assets."
-when_to_use: Use for brand voice/tone, visual-identity standards, messaging frameworks, style guides, and brand-consistency reviews; asset pixels go to Higgsfield.
-metadata:
-  author: claudekit
-  version: "1.0.0"
-  category: design
-  surfaces: [frontend]
-  triggers:
-    keywords: [brand voice, tone of voice, brand identity, visual identity, messaging, messaging framework, brand guidelines, style guide, brand consistency, brand compliance, branded content, marketing copy, tagline, positioning, brand assets]
-    intents: [design]
+description: Write down how a brand speaks and looks (voice, messages, colours, type, logo rules) and check texts and assets against it. Use when the user wants brand guidelines, a tone of voice or a consistency review. To create a logo or brand pictures use higgsfield-brandkit.
+argument-hint: '[update|review|create] [args]'
 ---
-
-> **Assets: Higgsfield MCP (`higgsfield-generate`) is configured and mandatory.** Every raster,
-> video, 3D, or audio asset is generated through `mcp__higgsfield__generate_image` /
-> `generate_video` / `generate_3d` / `generate_audio`. Any Gemini / Imagen path in this skill's
-> `scripts/` is legacy and must not be run. Use this skill for its *voice, identity, messaging,
-> and consistency reasoning*; hand pixel generation to Higgsfield. See
-> the Assets section of `~/.claude/rules/frontend.md`.
 
 # Brand
 
@@ -32,6 +16,10 @@ Brand identity, voice, messaging, asset management, and consistency frameworks.
 - Brand consistency review and audit
 - Asset organization, naming, and approval
 - Color palette management and typography specs
+
+## Script Paths
+
+Script paths in this skill and its `references/` are relative to the directory that contains this SKILL.md, not to the project: `scripts/<file>` is this skill's own `scripts/` folder, and `../<skill>/scripts/<file>` is a sibling sub-skill installed alongside it. Build the full path from that directory (Claude Code reports it as the skill's base directory when the skill loads) and keep the working directory at the project root — the scripts read and write project files such as `docs/brand-guidelines.md`, `assets/design-tokens.json` or `src/` relative to it.
 
 ## Quick Start
 
@@ -61,6 +49,13 @@ node scripts/sync-brand-to-tokens.cjs
 # 3. Verify
 node scripts/inject-brand-context.cjs --json | head -20
 ```
+
+The sync stops when it detects existing token files, `:root` custom properties
+or Tailwind v4 `@theme` variables in common CSS entry points and their local
+CSS imports, or Tailwind theme colors and presets. Review the reported source
+before proceeding. If the detected files are the managed
+`assets/design-tokens.*` outputs from an earlier sync and replacing them is
+intentional, re-run with `--force`.
 
 **Files synced:**
 - `docs/brand-guidelines.md` → Source of truth
@@ -109,4 +104,8 @@ node scripts/inject-brand-context.cjs --json | head -20
 2. Load corresponding `references/{subcommand}.md`
 3. Execute with remaining arguments
 
-ECC graft: `references/ecc-voice-bans.md` — voice profile fields and the hard-ban list.
+## What a voice profile needs
+
+Audience and what they already know; three traits, each with its limit ("confident, not arrogant"); words we use and words we avoid; sentence length and person; one good and one bad example per channel.
+
+Leave out praise without proof ("world-class", "revolutionary"), claims without a source, and anything that contradicts a legal text. Logos and pictures come from `higgsfield-brandkit`.

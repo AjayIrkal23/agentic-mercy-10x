@@ -6,7 +6,7 @@ hash must be 64 hex characters; ``require_hash`` makes it mandatory) and renames
 that, so a truncated or tampered archive never becomes ``dest``. A rename Windows denies (Defender /
 the indexer hold the fresh file open) is retried for ``RENAME_WAIT_S``. ``extract_zip_prefix`` is the
 contained ZIP extractor; the tar one lives in ``safe_tar`` (``extract_prefix`` is re-exported here).
-Pure stdlib.
+Pure standard library.
 """
 from __future__ import annotations
 
@@ -26,16 +26,19 @@ for _p in (str(_HERE), str(_HERE.parent / "hooks")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from lib.platform import pid_alive  # noqa: E402
-from safe_tar import _escapes, _inside, extract_prefix  # noqa: E402,F401 (re-exported: userspace)
+from safe_tar import _escapes, _inside, extract_prefix  # noqa: E402,F401 (re-exported: unpack)
 
 _UA = {"User-Agent": "agentic-mercy-installer"}
 RENAME_WAIT_S = 10.0  # how long a denied rename is retried (A5v2-02)
 
 
-def _open(url: str, timeout: float):
+def fetch(url: str, timeout: float, data: bytes | None = None) -> bytes:
+    """A short answer of the ollama server, which speaks plain http; ``data`` (JSON) makes it a POST."""
     if not url.startswith(("https://", "http://")):  # urllib would also open file:// and ftp://
         raise ValueError(f"refusing non-http url: {url[:40]}")
-    return urllib.request.urlopen(urllib.request.Request(url, headers=_UA), timeout=timeout)  # noqa: S310
+    req = urllib.request.Request(url, data=data, headers={**_UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+        return r.read()
 
 
 class _HttpsRedirect(urllib.request.HTTPRedirectHandler):
@@ -54,11 +57,6 @@ def _open_https(url: str, timeout: float):
     return opener.open(urllib.request.Request(url, headers=_UA), timeout=timeout)
 
 
-def fetch(url: str, timeout: float = 60) -> bytes:
-    with _open(url, timeout) as r:  # http stays allowed here: the ollama probe (127.0.0.1 or OLLAMA_HOST)
-        return r.read()
-
-
 def _rename(src, dst) -> None:
     """``os.replace``, retried with backoff while Windows answers PermissionError (a scanner or the
     search indexer holds a freshly written file or directory open) for up to ``RENAME_WAIT_S``."""
@@ -73,10 +71,11 @@ def _rename(src, dst) -> None:
             pause = min(pause * 2, 1.0)
 
 
-def download(url: str, dest, timeout: float = 900, sha256: str | None = None,
+def download(url: str, dest, timeout: float = 30, sha256: str | None = None,
              opener: Callable = _open_https, require_hash: bool = False) -> None:
     """Download ``url`` (https) to ``dest`` or raise OSError (truncated / checksum / no valid pinned
-    hash); never leaves a partial. A given ``sha256`` that is not 64 hex characters is refused, not skipped."""
+    hash); never leaves a partial. A given ``sha256`` that is not 64 hex characters is refused, not skipped. ``timeout``
+    is how long the other side may stay silent, not how long the download may take."""
     if not url.startswith("https://"):
         raise ValueError(f"refusing non-https url: {url[:40]}")
     if (require_hash or sha256 is not None) and not re.fullmatch(r"[0-9a-fA-F]{64}", sha256 or ""):

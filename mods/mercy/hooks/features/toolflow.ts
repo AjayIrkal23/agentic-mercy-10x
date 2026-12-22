@@ -1,55 +1,24 @@
-// Every tool call, main loop and subagents alike: guard checks before it runs, the
-// session ledger after it, loop and thrash nudges, and delivery of queued advisories.
+// Every tool call, main loop and subagents alike, goes into the session ledger. The one
+// thing the model hears from here: a command that failed three times with the same error,
+// told to the agent that ran it.
 
 import type { EngineInterface, On } from 'claude-code'
 
-import { analyze, commandKey, errorSignature } from '../lib/commands'
-import { bashDeny, loopNudge, secretDeny, thrashNudge } from '../lib/guard'
+import { analyze, commandKey, errorSignature, loopNote } from '../lib/commands'
+import { answered } from '../lib/evidence'
 import { recordAgentEnd, recordAgentStart, recordCommand, recordEdit, recordSkill, recordTool } from '../lib/ledger'
-import { dirname, targetPath, WRITE_TOOLS } from '../lib/paths'
-import { noteError, rt, takePending, ui } from '../lib/runtime'
-import { findSecret, isSecretHome, writtenText } from '../lib/secrets'
+import { targetPath, WRITE_TOOLS } from '../lib/paths'
+import { noteError, rt, ui } from '../lib/runtime'
 import { snapshot } from '../lib/snap'
 import { isShellTool, shellOf } from '../lib/tools'
 import { statusText } from '../lib/views'
 
 const LEDGER = { plugin: 'mercy', key: 'ledger' } as const
-const PATCH_TOOLS = new Set(['mcp__lean-ctx__ctx_patch'])
 const SKILL_MD = /[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md$/
 
 function argsOf(e: Record<string, unknown>): Record<string, unknown> {
   const { tool: _tool, tool_use_id: _id, agentId: _agent, ...input } = e
   return input
-}
-
-/** Whether git would track `path`: inside a work tree and not ignored (exit 1). No repo (128) or no answer: false. */
-async function committable($: EngineInterface, path: string): Promise<boolean> {
-  // run from the nearest existing folder, so a file in a folder not created yet still counts
-  let dir = /^([\\/]|[A-Za-z]:)/.test(path) ? dirname(path) : ''
-  while (dir && !(await $.fs.exists(dir))) dir = dirname(dir)
-  try {
-    // safe.directory: a repo owned by another OS user (the Windows replica's SSH account) also exits 128
-    const argv = ['git', '-c', 'safe.directory=*', 'check-ignore', '-q', path]
-    const r = await $.process.run(argv, dir ? { cwd: dir, timeoutMs: 3000 } : { timeoutMs: 3000 })
-    return r.exitCode === 1
-  } catch {
-    return false
-  }
-}
-
-async function guardPre($: EngineInterface, tool: string, input: Record<string, unknown>, agentId: string | undefined): Promise<string | undefined> {
-  if (isShellTool(tool)) {
-    const command = typeof input['command'] === 'string' ? input['command'] : ''
-    return bashDeny(command, analyze(command, input['run_in_background'] === true), agentId)
-  }
-  if (WRITE_TOOLS.has(tool) || PATCH_TOOLS.has(tool)) {
-    const path = targetPath(input) ?? ''
-    if (!path || isSecretHome(path)) return undefined
-    const hit = findSecret(writtenText(input))
-    if (!hit || !(await committable($, path))) return undefined
-    return secretDeny(path, hit)
-  }
-  return undefined
 }
 
 async function flush($: EngineInterface, now: number): Promise<void> {
@@ -66,17 +35,6 @@ export function registerToolflow(on: On): void {
     const started = await $.clock.now()
     const input = argsOf(e as unknown as Record<string, unknown>)
     const agent = e.agentId ?? ''
-    if (rt.options.guard === 'on') {
-      try {
-        const deny = await guardPre($, e.tool, input, e.agentId)
-        if (deny) {
-          recordTool(rt.ledger, e.tool, true)
-          return { deny }
-        }
-      } catch (err) {
-        noteError('guard', err)
-      }
-    }
     if (e.tool === 'Agent') {
       recordAgentStart(rt.ledger, {
         toolUseId: e.tool_use_id,
@@ -87,29 +45,25 @@ export function registerToolflow(on: On): void {
         startedAt: started,
       })
     }
-    if (e.agentId !== undefined) rt.subagentCalls.set(e.tool_use_id, String(e.agentId))
-    const r = await next(e).finally(() => rt.subagentCalls.delete(e.tool_use_id))
-    const context: string[] = []
+    const r = await next(e)
+    let note: string | undefined
     try {
       const now = await $.clock.now()
-      const failed = r.deny !== undefined || r.isError === true
+      const answer = isShellTool(e.tool) && r.isError === true && answered(String(input['command'] ?? ''), r.text)
+      const failed = r.deny !== undefined || (r.isError === true && !answer)
       recordTool(rt.ledger, e.tool, failed)
       if (r.deny === undefined) {
         const staged = (r.result as { staged?: boolean } | undefined)?.staged === true
         const path = targetPath(input)
-        if ((WRITE_TOOLS.has(e.tool) || PATCH_TOOLS.has(e.tool)) && !failed && !staged && path) {
-          recordEdit(rt.ledger, path, now, agent)
-          const nudge = thrashNudge(path, rt.ledger.turnEdits[path] ?? 0)
-          if (nudge) context.push(nudge)
-        }
+        if (WRITE_TOOLS.has(e.tool) && !failed && !staged && path) recordEdit(rt.ledger, path, now, agent)
         if (isShellTool(e.tool) && typeof input['command'] === 'string') {
           const info = analyze(input['command'], input['run_in_background'] === true, 0, shellOf(e.tool))
-          const fail = recordCommand(rt.ledger, {
+          const open = answer && info.verify.length > 0 // the check before the search passed or failed: nobody can say
+          const fail = open ? undefined : recordCommand(rt.ledger, {
             key: commandKey(input['command']), command: input['command'].slice(0, 200), kinds: info.kinds, verify: info.verify,
             ok: !failed, at: now, ms: now - started, turn: rt.ledger.turn, agent, error: failed ? errorSignature(r.text ?? '') : undefined,
           })
-          const nudge = fail ? loopNudge(fail) : undefined
-          if (nudge) context.push(nudge)
+          note = fail ? loopNote(fail) : undefined
         }
         if (e.tool === 'Skill' && typeof input['skill'] === 'string') recordSkill(rt.ledger, input['skill'])
         const skill = e.tool === 'Read' && path ? SKILL_MD.exec(path)?.[1] : undefined
@@ -123,14 +77,11 @@ export function registerToolflow(on: On): void {
             recordAgentEnd(rt.ledger, e.tool_use_id, { endedAt: now, ok: !failed, tokens: res.totalTokens, tools: res.totalToolUseCount })
           }
         }
-        // queued advisories belong to the main loop: a subagent's tool result must not take them (NEW-09)
-        if (e.agentId === undefined) context.push(...takePending())
       }
       await flush($, now)
     } catch (err) {
       noteError('toolflow', err)
     }
-    if (!context.length || r.deny !== undefined) return r
-    return { ...r, context: [...(r.context ?? []), ...context] }
+    return !note || r.deny !== undefined ? r : { ...r, context: [...(r.context ?? []), note] }
   })
 }

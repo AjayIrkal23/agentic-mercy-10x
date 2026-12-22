@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -140,6 +141,33 @@ def test_a_dead_temp_dir_falls_back_to_a_writable_one(monkeypatch, tmp_path):
     assert parent != dead and parent.is_dir()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="there everybody has a temporary folder of his own")
+@pytest.mark.parametrize("folder_is", ["his", "somebody else's", "a link", "open to all"])
+def test_a_cache_in_a_shared_folder_has_to_be_his_alone(monkeypatch, tmp_path, folder_is):
+    """In /tmp anybody can make the folder first, to plant a text or to lead a write to another file."""
+    sl, shared = _module(), tmp_path / "shared"
+    _no_temp_env(monkeypatch)
+    shared.mkdir()
+    monkeypatch.setenv("TMPDIR", str(shared))
+    folder = Path(sl._cache_dir())
+    if folder_is == "a link":
+        (tmp_path / "elsewhere").mkdir(mode=0o700)
+        folder.symlink_to(tmp_path / "elsewhere")
+    else:
+        folder.mkdir(mode=0o700)
+    entry = Path(sl._cache_path("/r"))
+    entry.write_text(json.dumps({"t": time.time(), "g": {**GOOD, "b": "planted"}}), encoding="utf-8")
+    before = entry.read_bytes()
+    if folder_is == "open to all":
+        folder.chmod(0o777)
+    if folder_is == "somebody else's":
+        real = os.lstat
+        monkeypatch.setattr(sl.os, "lstat", lambda p, **k: SimpleNamespace(st_mode=real(p, **k).st_mode, st_uid=os.getuid() + 1))
+    monkeypatch.setattr(sl, "_git_status", lambda cwd: dict(GOOD))
+    assert sl.git_info("/r")["b"] == ("planted" if folder_is == "his" else "main")
+    assert entry.read_bytes() == before and len(list(entry.parent.iterdir())) == 1
+
+
 def test_a_usable_temp_dir_never_imports_tempfile(monkeypatch, tmp_path):
     sl = _module()
     _no_temp_env(monkeypatch)
@@ -181,11 +209,11 @@ def test_a_git_child_holding_the_pipe_cannot_extend_the_timeout(tmp_path, monkey
 
 
 def test_a_character_utf8_cannot_encode_never_crashes(run):
-    """A lone surrogate is valid JSON (NTFS names, Node strings) but not encodable: replaced, not a traceback
+    """A lone surrogate is valid JSON (NTFS names, Node strings) but not encodable: left out, not a traceback
     and a blank line (A3v2-04)."""
     p = run(raw=json.dumps({"model": {"display_name": "A\ud800B"}}).encode())
     assert p.returncode == 0 and p.stderr == b""
-    assert p.stdout.decode("utf-8") == "◆ A?B\n"
+    assert p.stdout.decode("utf-8") == "◆ AB\n"
 
 
 def test_stdout_is_lf(run, repo):

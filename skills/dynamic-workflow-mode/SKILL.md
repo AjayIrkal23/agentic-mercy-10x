@@ -1,121 +1,34 @@
 ---
 name: dynamic-workflow-mode
-description: "Decide between an inline Workflow script, a task-local harness and a saved workflow in ~/.claude/workflows/; harness template, eval gates, and the rule for promoting a repeated harness into workflows/src + build_workflows.py. Use when building a custom harness, adding eval gates, or extracting a reusable workflow from ad-hoc multi-agent work."
-metadata:
-  schema: 1
-  origin: ECC
-  category: orchestration
-  surfaces: [claude-infra]
-  platforms: [linux, darwin, windows]
-  triggers:
-    keywords: [dynamic workflow, dynamic workflows, custom harness, task-local harness, harness per task, eval gate, eval gates, workflow harness, adaptive workflow, extract a workflow, promote to a saved workflow, reusable harness]
-    intents: [plan, impl]
+description: "House rules for running many agents from a Workflow script: when it pays, file owners, limits, checks that can fail, resuming after a usage limit. Use before writing or starting a workflow or a large fan-out. The script API itself is in workflow-authoring."
 ---
+# Many agents from a script
 
-# Dynamic workflow mode
+A script pays when there are four or more independent pieces, or the same step over many inputs. For less, start the agents directly: you see
+their answers and can steer. The saved ones are `spec`, `build`, `audit`, `review` and `migrate`; look there first.
 
-A harness is worth writing only when it is cheaper and safer than driving the same steps by hand. This
-skill picks the right shape (inline, task-local harness, saved workflow) and keeps every harness honest:
-a stated objective, a real eval, and a handoff the next session can resume from.
+## What has kept runs alive
 
-## Decision tree
+- **Every `agent()` call can fail:** it can throw (above all with a `schema`, when the agent forgets its last call), return `null`, or return a
+  limit error. Catch each one, log it and list it in the result. One lost agent must not end the run.
+- **Two limit errors in a row** mean that the limit is reached: stop starting agents, keep the state, resume after the reset. One run started
+  245 agents that all failed.
+- **State on disk.** Agents write large results to files in the run folder (`<repo>/.claude/runs/<date>-<slug>/`) and return a path with a few
+  lines. The folder says what is finished, so that a new session can go on.
+- **`agentType` on every call,** so that the agent brings its standards and the hook picks the model. No model names in the script unless he
+  asked for one.
+- No `Date.now()`, `Math.random()` or `import()` in a script. The caller passes dates and paths.
 
-1. **One-shot task**: keep it inline (plain tool calls or one `Agent`). No harness.
-2. **Multi-phase or fan-out work, once**: an inline `Workflow` script (`script` argument). It persists
-   under the session directory; iterate with `scriptPath`. Never write it into `workflows/`.
-3. **Repeated work with changing inputs**: a task-local harness: the inline script plus a run folder
-   (`.claude/runs/<utc-ts>-<slug>/`) holding its artifacts and `run.json`.
-4. **Repeated across sessions or repos**: promote it into the saved library (see Promotion below).
-5. **External state, approvals or safety risk**: add an eval gate and a human merge gate before any
-   autonomous step; commits happen only when the user asks.
+## Shape
 
-Before writing a new harness, check the saved library first: `invoke`, `invoke-fullstack`, `review`,
-`audit`, `research`, `migrate`, `build` (`~/.claude/workflows/index.json`). The router names one with a
-`WORKFLOW:` line when it fits.
+- Settle the shared contract first, in a file. Then each piece has its own files, and no file has two owners. Shared files belong to one
+  piece or to a last step that joins them.
+- `pipeline()` when the next step needs only its own input, `parallel()` when it needs all of them. Few at the same time on a PC with little
+  free memory: each agent may start its own tests.
+- A check that can fail after each piece: a command and the result expected. "The agent says it is done" is not a check.
+- A failed piece goes back once with the exact output, then to a new agent on a stronger model, then to you.
+- One review at the end by someone who did not write it. Verify its findings in one batch, not one agent per finding.
+- Commits, deploys and paid calls stay outside the script.
 
-## Harness template
-
-Fill this in before writing code:
-
-```markdown
-# Harness: <name>
-
-Objective:
-- Ship:
-- Do not ship:
-
-Inputs:
-- Repo or workspace:
-- External systems:
-- Credentials policy: (never in args, never in artifacts)
-
-Loop:
-1. Discover the current state.
-2. Produce the smallest useful artifact.
-3. Run the eval.
-4. Record status and handoff in the run folder.
-5. Stop on a failed gate, unclear ownership or an unsafe external action.
-
-Eval:
-- Command:
-- Expected pass signal:
-- Failure owner:
-
-Handoff:
-- Status:
-- Evidence (artifact paths):
-- Next action / resume command:
-```
-
-## Eval gates
-
-Every harness needs a task-specific eval; "it ran" is not one. Pick the cheapest reliable gate:
-
-| Work type | Eval gate |
-| --- | --- |
-| Code feature | focused test, lint, one integration path (commands that exit; never start servers) |
-| UI change | reticle or playwright check against the app the user already runs, plus a screenshot |
-| Agent workflow | stub run with a seeded scenario and expected routing (`tests/fixtures/workflows/stub.mjs`) |
-| Research / content | claim checklist with a source per claim |
-| Integration | dry-run command, config validation, no-secret scan |
-
-A harness is not reusable until another session can rerun its eval.
-
-## Workbench rules for every script
-
-- No `Date.now()`, `Math.random()`, `new Date()` or `import()`; the caller passes the run folder (its
-  name carries the date).
-- Null-check every `agent()` result (`ok(x)` or `.filter(Boolean)`); a dead agent is logged and
-  reported (`dead`, `incomplete`), never silently dropped.
-- Big text goes to files in the run folder; structured replies stay under ~2 KB.
-- Every `agent()` passes `agentType` and `model` side by side; executors take their escalated model
-  through `up({...}, '<model>')` when `args.tier_hint === 'escalate'`; judges never move.
-- Default to `pipeline()`; a `parallel()` barrier only when the next stage needs every result.
-
-## Promotion into the saved library
-
-Promote a harness that repeats when two of these hold: it recurs across sessions or repos; it needs
-specific safety sequencing; it has a stable input/output contract; operators keep skipping one of its
-gates. Then:
-
-1. Write `workflows/src/<name>.js.tpl` with `{{model:<role>}}` / `{{model:<role>:up}}` tokens (roles
-   from `hooks/model-policy.json` `tiers.<tier>.roles`).
-2. Add the `index.src.json` entry (`triggers`, `acts`, `min_size`, `args_schema`).
-3. Add a stub scenario under `tests/fixtures/workflows/scenarios/` and a stub test.
-4. Run `python3 scripts/build_workflows.py` (then `--check`); the router can name it from then on.
-
-A one-off harness stays an inline script.
-
-## Anti-patterns
-
-- Scripts that hide the real decision logic from the operator.
-- Treating a workflow as permission to skip tests or gates.
-- One-off docs where a run-folder artifact or a saved workflow is the real product.
-- Parallel agents with no ownership, merge gate or conflict policy (use `isolation: 'worktree'` only
-  when parallel agents edit the same files).
-- Private data (paths, hosts, credentials) in tracked scripts or docs.
-
-## Output standard
-
-Finish with the script or template path, the eval commands and their results, the run-folder handoff
-path, and the next extraction candidate. More: `docs/WORKFLOWS.md`.
+For a port or a large move, first list per area what exists, then decide for every part: keep, change, merge, drop. Check that nothing is
+missing from the list before anything is built.

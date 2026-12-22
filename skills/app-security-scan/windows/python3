@@ -1,0 +1,8 @@
+#!/bin/sh
+# The scanner calls `python3`. Python for Windows brings only `python` or `py`, and the `python3` that Windows itself puts on the
+# PATH opens the Store. With this folder first on the PATH of a scan, those calls reach the real one.
+for name in python py; do
+  if "$name" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then exec "$name" "$@"; fi
+done
+echo "python3: neither 'python' nor 'py' is a Python 3.9 or newer here" >&2
+exit 127

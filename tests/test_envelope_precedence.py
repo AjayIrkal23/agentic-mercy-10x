@@ -1,6 +1,6 @@
 """A generic error envelope must defer to the project's own contract (audit 2026-10-05 D-02/F-01).
 
-site-sync-vista mandates a flat `{success:false, message, code}`; three skills and
+One project mandates a flat `{success:false, message, code}`; three skills and
 rules/backend.md prescribed a nested `error:{code,message}` with no precedence clause,
 so a model following them would "fix" a working contract.
 """

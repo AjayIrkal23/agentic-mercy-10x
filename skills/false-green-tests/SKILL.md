@@ -1,46 +1,20 @@
 ---
 name: false-green-tests
-description: 'Find out why the tests pass but the app is broken. Catches false greens: a green suite over
-  a feature that does not work, a mocked API standing in for a real one, an assertion that holds no matter
-  what the app does, a click handler wired to nothing. Use when the suite is green and the user says it
-  is broken, when a test never fails, when coverage looks fine but bugs still ship, or before trusting
-  a passing run you did not watch.'
+description: 'Find why the tests pass while the app is broken: an API mocked away, an assertion that always holds, a handler that is not connected. Use when the suite is green and the user says it does not work, or when a test has never failed. The live part needs the Reticle server.'
 license: Apache-2.0
 metadata:
-  version: 3.3.0
+  version: 4.3.0
   homepage: https://www.reticle.sh
   repository: https://github.com/reticlehq/reticle
-  category: testing
-  surfaces:
-  - frontend
-  requires_mcp: reticle
-  triggers:
-    keywords:
-    - false green
-    - tests pass but broken
-    - tests pass but
-    - test never fails
-    - green suite
-    paths:
-    - '**/*.{test,spec}.{ts,tsx,js,jsx}'
-    intents:
-    - TEST
-    - DEBUG
-  guard: Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running
-    app.
-when_to_use: The suite is green but the user says the feature is broken; a test never fails; mocked APIs
-  standing in for real ones. Runtime checks need the reticle MCP connected.
 ---
 
-> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted.
-
-> **ECC graft (ecc:agents/pr-test-analyzer.md@25278e7d):** rate each coverage gap 1–10 by the blast radius of the untested branch; report the top three, each with the missing assertion.
+> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead.
 
 # The suite is green and the app is broken
 
 A green test is evidence about the test, not about the app. This skill separates the two by running the real app and comparing what it _does_ against what the test _claims_.
 
-It uses **Reticle**, which observes the running app from the inside: DOM, network, console, routing, and framework state. Not installed? Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide: see the [`install-and-verify`](https://github.com/reticlehq/reticle/blob/main/skills/install-and-verify/SKILL.md) skill.
+It uses **Reticle**, which observes the running app from the inside: DOM, network, console, routing, and framework state.
 
 ## The five shapes, in the order they are worth checking
 
@@ -58,7 +32,7 @@ A verdict of `no` here, against a green suite, is the false green.
 **2. The test drove a mock and the app drives an API.** Compare what the app actually requested with what the test stubbed:
 
 ```
-reticle_network({ sessionId, since })
+reticle_observe({ action: "network", sessionId, since })
 ```
 
 No request where the test asserted one means the suite verified a fixture. A stale client cache is the same failure with no request at all to look at, which is why registering TanStack Query matters: the cache is the only witness.
@@ -66,7 +40,7 @@ No request where the test asserted one means the suite verified a fixture. A sta
 **3. The UI moved and the state did not.** The strongest false green, and invisible to any DOM or screenshot check:
 
 ```
-reticle_state({ sessionId, store, path })
+reticle_look({ action: "state", sessionId, store, path })
 ```
 
 A view rendering one value while the store holds another is a bug the render tree cannot show you. If this returns empty or `hasCapabilities` is false, no store was registered: say so, because every state check above is vacuous until it is.
@@ -94,4 +68,4 @@ For every false green you confirm, the test that missed it is still there and wi
 
 ---
 
-Index of everything, one page at a time: `curl https://docs.reticle.sh/llms.txt`. Found a case Reticle could not see? `reticle_feedback` with `kind: "gap"`: that is the signal that decides what gets built.
+Index of everything, one page at a time: `curl https://docs.reticle.sh/llms.txt`. Found a case Reticle could not see? `reticle_session { action: "feedback" }` with `kind: "gap"`: that is the signal that decides what gets built.

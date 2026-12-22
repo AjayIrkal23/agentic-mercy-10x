@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "Servers that single projects need, so no other session starts them. PROJECT scope only (<repo>/.mcp.json).",
+    "Install into a repo: cd <repo> && python3 ~/.claude/scripts/add-db-mcp.py --reticle or --drawio.",
+    "reticle looks into a web app that runs with the Reticle SDK of the same version. Do not run its `init`: it changes package.json and the build config and adds hooks that log prompts.",
+    "Pinned versions, bump deliberately: @reticlehq/server 4.3.0 (the five skills for it are written for 4.3.0), @drawio/mcp 1.14.0."
+  ],
+  "mcpServers": {
+    "reticle": {
+      "command": "npx",
+      "args": ["-y", "@reticlehq/server@4.3.0", "mcp"],
+      "env": {"RETICLE_TELEMETRY": "0"}
+    },
+    "drawio": {
+      "command": "npx",
+      "args": ["-y", "@drawio/mcp@1.14.0"]
+    }
+  }
+}

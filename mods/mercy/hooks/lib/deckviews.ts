@@ -4,9 +4,8 @@
 import type { CiState, Deck, GitState, Limit, MemState, Todo } from '../../types'
 import { crossed, resetLabel } from './deck'
 import { ago, clip, compact, duration, meter, usd } from './format'
-import { lastEvidenceAt, loops, runningAgents, unverified } from './ledger'
+import { lastEvidenceAt, loops, runningAgents } from './ledger'
 import { shortPath } from './paths'
-import type { Outdated, Port } from './probes'
 import type { Snapshot } from './views'
 
 /** One pane line; `spark` marks where the usage view draws its Raster sparkline. */
@@ -24,6 +23,11 @@ function limitName(l: Limit): string {
   return LIMIT_NAMES[l.kind] ?? l.kind
 }
 
+/** `312k tokens (31% of the window)`; the engine compacts by tokens, so the share alone says little. */
+export function contextLabel(s: Pick<Snapshot, 'contextTokens' | 'contextPct'>): string {
+  return s.contextTokens > 0 ? `${compact(s.contextTokens)} tokens (${Math.round(s.contextPct)}% of the window)` : `${Math.round(s.contextPct)}%`
+}
+
 /** $/hour over the session, once it has run five minutes. */
 function burnRate(costUsd: number, elapsedMs: number): number | undefined {
   return elapsedMs >= 300_000 && costUsd > 0 ? costUsd / (elapsedMs / 3_600_000) : undefined
@@ -36,7 +40,7 @@ export function usageRows(s: Snapshot, width: number): Row[] {
   const burn = burnRate(s.costUsd, elapsed)
   const u = s.ledger.usage
   const rows: Row[] = [
-    { text: fit(`Context   ${meter(s.contextPct)} ${Math.round(s.contextPct)}%`), color: severity(s.contextPct) },
+    { text: fit(`Context   ${meter(s.contextPct)} ${contextLabel(s)}`), color: severity(s.contextPct) },
     ...(d?.limits ?? []).map(l => ({
       text: fit(`${limitName(l).padEnd(9)} ${meter(l.percent)} ${Math.round(l.percent)}%  ${l.resetsAt ? `resets ${resetLabel(l.resetsAt, s.now, s.offset ?? 0)}` : ''}`),
       color: severity(l.percent),
@@ -105,7 +109,7 @@ export function todoRows(todos: readonly Todo[], width: number): Row[] {
   ]
 }
 
-export type DeckBandRow = { line: string; key: string; label?: string; prompt?: string; command?: 'compact' | 'open-ci' | 'open-mem' }
+export type DeckBandRow = { line: string; key: string; label?: string; prompt?: string; command?: 'open-ci' | 'open-mem' }
 
 /** Decimal GB from memwatch's MB, one decimal: 6100 → `6.1 GB`. */
 export function gb(mb: number): string {
@@ -124,8 +128,7 @@ function memNumbers(m: MemState): string {
 export function memBand(m: MemState | undefined): DeckBandRow | undefined {
   if (!m || m.level === 'ok') return undefined
   const crit = m.level === 'crit'
-  const advice = crit ? 'stop fan-out, let the guard shed' : 'do not fan out agents or start vitest'
-  return { line: `${crit ? '✗' : '⚠'} memory ${m.level.toUpperCase()}: ${memNumbers(m)} — ${advice}`, key: 'mem', label: 'Memory', command: 'open-mem' }
+  return { line: `${crit ? '✗' : '⚠'} memory ${m.level}: ${memNumbers(m)}${crit ? '; the guard may stop the largest build or test run' : ''}`, key: 'mem', label: 'Memory', command: 'open-mem' }
 }
 
 /** The pane's memory view. */
@@ -143,17 +146,15 @@ export function memRows(m: MemState | undefined, now: number, width: number): Ro
   if (m.stuck) rows.push({ text: fit(`${m.stuck} stuck session(s)`), color: 'yellow' })
   if (m.shed) rows.push({ text: fit(`${m.shed} process(es) shed by the guard`), color: 'yellow' })
   if (m.restorePending) rows.push({ text: fit('restore pending: killed sessions come back when memory recovers'), color: 'cyan' })
-  rows.push({ text: fit(`updated ${m.ts > 0 ? ago(now, m.ts) : 'never'} · notifications: ${m.notifyOwner}`), dim: true })
+  rows.push({ text: fit(`updated ${m.ts > 0 ? ago(now, m.ts) : 'never'}`), dim: true })
   return rows
 }
 
-/** Band rows the deck adds: memory, context, the 5-hour window, a failing CI. */
+/** Band rows the deck adds: memory, the 5-hour window, a failing CI. */
 export function deckBand(s: Snapshot): DeckBandRow[] {
   const out: DeckBandRow[] = []
   const mem = memBand(s.deck?.mem)
   if (mem) out.push(mem)
-  const t = s.autoCompact ?? 0
-  if (s.contextPct >= 80) out.push({ line: `◔ context ${Math.round(s.contextPct)}%${t ? `: compacts by itself between turns at ${t}%` : ''}`, key: 'compact', label: 'Compact now', command: 'compact' })
   const five = s.deck?.limits.find(l => l.kind === 'five_hour')
   if (five && five.percent >= 85) out.push({ line: `⏳ 5-hour usage ${Math.round(five.percent)}%${five.resetsAt ? `, resets ${resetLabel(five.resetsAt, s.now, s.offset ?? 0)}` : ''}`, key: 'limit' })
   const ci = s.deck?.ci
@@ -165,11 +166,9 @@ export function deckBand(s: Snapshot): DeckBandRow[] {
   return out
 }
 
-/** Toast lines for usage marks crossed between two readings. */
-export function usageToasts(prevCtx: number, ctx: number, prev: readonly Limit[], next: readonly Limit[]): string[] {
+/** Toast lines for limit marks crossed between two readings. */
+export function limitToasts(prev: readonly Limit[], next: readonly Limit[]): string[] {
   const out: string[] = []
-  const c = crossed(prevCtx, ctx, [70, 85])
-  if (c) out.push(`context ${Math.round(ctx)}%: mercy compacts between turns at its threshold`)
   for (const l of next) {
     const m = crossed(prev.find(p => p.kind === l.kind)?.percent ?? 0, l.percent, [80, 95])
     if (m) out.push(`${limitName(l)} usage ${Math.round(l.percent)}%`)
@@ -192,9 +191,9 @@ export function recapMarkdown(s: Snapshot, deck: Deck | undefined): string {
     '| | |', '|---|---|',
     `| Duration | ${duration(s.now - l.startedAt)} · ${l.turn} turns |`,
     `| Cost | ${usd(s.costUsd) || '$0.00'}${burn ? ` (burn ${usd(burn)}/h)` : ''} |`,
-    `| Context | ${Math.round(s.contextPct)}% |`,
-    `| Files edited | ${files.length} (${unverified(l).length} not verified yet) |`,
-    `| Commands | ${l.commands.length} (${failed} failed) · last verification ${ev ? ago(s.now, ev) : 'never'} |`,
+    `| Context | ${contextLabel(s)} |`,
+    `| Files edited | ${files.length} |`,
+    `| Commands | ${l.commands.length} (${failed} failed) · last passing check ${ev ? ago(s.now, ev) : 'none yet'} |`,
     `| Subagents | ${l.agents.length} (${runningAgents(l).length} running) |`,
     ...(deck?.todos.length ? [`| Tasks | ${done}/${deck.todos.length} done |`] : []),
     `| Top tools | ${tools || '-'} |`,
@@ -204,47 +203,3 @@ export function recapMarkdown(s: Snapshot, deck: Deck | undefined): string {
   ].join('\n')
 }
 
-export function standupMarkdown(commits: ReadonlyArray<{ sha: string; subject: string; at: number }>, sinceLabel: string, s: Snapshot, deck: Deck | undefined): string {
-  const l = s.ledger
-  const files = Object.values(l.files).sort((a, b) => b.lastAt - a.lastAt)
-  const doing = deck?.todos.filter(t => t.status !== 'completed') ?? []
-  const blockers = [
-    ...(deck?.ci?.overall === 'fail' ? [`CI failing: ${ciLine(deck.ci)}`] : []),
-    ...loops(l).slice(0, 2).map(f => `\`${clip(f.command, 50)}\` keeps failing`),
-  ]
-  return [
-    `### Standup (since ${sinceLabel})`,
-    '**Done**',
-    ...(commits.length ? commits.slice(0, 15).map(c => `- ${c.subject} (\`${c.sha}\`)`) : ['- no commits']),
-    ...(files.length ? [`- This session: edited ${files.length} file(s) (${files.slice(0, 5).map(f => shortPath(f.path, 2)).join(', ')}${files.length > 5 ? ', …' : ''}); ${unverified(l).length ? `${unverified(l).length} not verified yet` : 'all verified'}`] : []),
-    '**Next**',
-    ...(doing.length ? doing.slice(0, 6).map(t => `- ${t.text}`) : ['- (no open tasks)']),
-    '**Blockers**',
-    ...(blockers.length ? blockers.map(b => `- ${b}`) : ['- none']),
-  ].join('\n')
-}
-
-/** `error`: the last scan failed; the table is then the last good scan, if any. */
-export function portsMarkdown(ports: readonly Port[], error?: string): string {
-  const failed = error ? `Port scan failed: ${error}${ports.length ? ' (the table is the last good scan)' : ''}` : ''
-  if (!ports.length) return failed || 'Nothing is listening on TCP.'
-  return [
-    ...(failed ? [failed, ''] : []),
-    '### Listening ports',
-    '| Port | Address | Process | PID | What |', '|---:|---|---|---:|---|',
-    ...ports.map(p => {
-      const local = p.address === '127.0.0.1' || p.address === '::1' || p.address === '0.0.0.0' || p.address === '::' || p.address === '*'
-      const port = local && p.label && /dev|vite|expo/.test(p.label) ? `[${p.port}](http://localhost:${p.port})` : String(p.port)
-      return `| ${port} | ${p.address} | ${p.process ?? '-'} | ${p.pid ?? '-'} | ${p.label ?? ''} |`
-    }),
-  ].join('\n')
-}
-
-export function depsMarkdown(rows: readonly Outdated[], dir: string): string {
-  if (!rows.length) return `All npm packages in \`${dir}\` are current.`
-  return [
-    `### Outdated packages in \`${dir}\``,
-    '| Package | Current | Wanted | Latest | Bump |', '|---|---|---|---|---|',
-    ...rows.map(r => `| ${r.name} | ${r.current} | ${r.wanted} | ${r.latest} | ${r.bump === 'major' ? '**major**' : r.bump} |`),
-  ].join('\n')
-}

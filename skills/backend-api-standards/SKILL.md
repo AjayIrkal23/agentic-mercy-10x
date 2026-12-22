@@ -1,39 +1,6 @@
 ---
 name: backend-api-standards
-description: 'Rules for list and search endpoints: filtering, sorting, pagination, stable response shapes, and query validation.'
-when_to_use: Use when adding or changing a REST endpoint, route handler, or controller, especially list/search with pagination.
-paths:
-- '**/routes/**'
-- '**/handlers/**'
-- '**/controllers/**'
-- '**/*.routes.ts'
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 962
-  triggers:
-    keywords:
-    - list endpoint
-    - search endpoint
-    - pagination
-    - paginate
-    - filter params
-    - sort params
-    - query params
-    - page and limit
-    - sortby
-    - server-side filtering
-    - rest endpoint
-    - request validation
-    paths: []
-    intents:
-    - backend
+description: "The owner's rules for list and search endpoints: page, limit, whitelisted sort and filter keys, defaults and caps, stable list shape, route and controller file layout. Use when adding or changing an endpoint, above all one with a table, search, filter or pagination."
 ---
 # Backend API Standards
 

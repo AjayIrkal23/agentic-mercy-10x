@@ -1,31 +1,13 @@
 ---
-version: 0.13.0
 name: higgsfield-marketplace-cards
-description: 'Marketplace product image cards through Higgsfield: a compliant main image, secondary product
-  images and A+ content modules.'
+description: 'Make the images of a marketplace listing with Higgsfield: a compliant main image, secondary pictures with text, and A+ content modules. Use when the user sells on Amazon or a similar shop and needs listing images or product detail cards.'
 argument-hint: '[--scope main|product-images|aplus|full-set] [prompt]'
 allowed-tools: Bash
-when_to_use: Marketplace listing images, product detail cards, product infographics, A+ content. Not for
-  brand photography outside a listing (higgsfield-product-photoshoot), video or UGC ads (higgsfield-generate),
-  or Soul training (higgsfield-soul-id).
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - marketplace listing
-    - listing images
-    - product detail card
-    - a+ content
-    - amazon listing
-    - product infographic
-    - marketplace cards
-    intents:
-    - design
 ---
 
-> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.
+> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.
+>
+> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.
 
 # Marketplace Cards
 
@@ -34,7 +16,7 @@ The CLI first calls the backend enhancer, where marketplace rules and templates 
 
 ## Bootstrap
 
-1. If `higgsfield` is not on `$PATH`, do not install it yourself: say so and use the connector tools.
+1. If `higgsfield` is not on `$PATH`, say so and use the connector (the installer is the user's step).
 2. If `higgsfield account status` fails with authentication errors, ask the user to run `higgsfield auth login`.
 
 ## UX Rules

@@ -96,7 +96,7 @@ caveman-active + ponytail-active present (both modes indeed active this session)
    - Go: `go install github.com/nizos/tdd-guard/reporters/go/cmd/tdd-guard-go@latest`
    - Vitest: `npm i -D tdd-guard-vitest` (per project; `-jest` variant for Jest)
    - pytest: `pip install tdd-guard-pytest`
-   Without reporters, tdd-guard has no red/green test.json state in any project (GO_UDP's `make tdd` pipeline is dead until tdd-guard-go is installed).
+   Without reporters, tdd-guard has no red/green test.json state in any project (the Go project's `make tdd` pipeline is dead until tdd-guard-go is installed).
 
 ## ORPHANED / SUSPECT
 

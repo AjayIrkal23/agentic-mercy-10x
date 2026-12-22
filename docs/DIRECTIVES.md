@@ -1,62 +1,65 @@
-# Standing directives (checklist; tests/test_directives.py keeps every row loaded)
+# Standing directives
 
-Strength: TEXT = the sentence is the only carrier; SOFT = a hook injects the text (the key
-must still sit in an always-on file); HOOK = code enforces it (the mechanism path must exist).
-Keys are exact substrings after whitespace, backticks and asterisks are stripped; several
-keys in one cell are joined with ` || `. Always-on files: `CLAUDE.md`, the imported part of
-`CLAUDE.machines.local.md`, `rules/0*.md`, `output-styles/caveman.md`, the session-start
-aggregator sample. `docs/**` is never searched. Rows marked `(owner machines only)` are skipped
-when the live machines file carries `<!-- machines:tailored -->` (another person's machine, whose
-tailored file leaves them out); the owner's machines never carry the marker, so they stay strict.
+What the owner asked for, why, and what carries it. `tests/test_directives.py` checks that every file named here exists, not the wording.
+Adding a row: say who asked, when and why. At each new main model, reread the oldest rows and drop the ones whose reason is gone.
 
-| # | directive | sentence_key | source | mechanism | strength |
-|---|---|---|---|---|---|
-| 1 | Agent and Workflow are pre-authorized; small tasks stay inline | `pre-authorized` | CLAUDE.md §1 | text | TEXT |
-| 2 | Omit `model`; the plan tier and the agent role pick it | `Omit model on Agent calls` | CLAUDE.md §2, rules/04 | `hooks/opus-guard.py`, `hooks/workflow-model-guard.py`, `hooks/model-policy.json` | HOOK |
-| 3 | `name` only for teammates | `name only for teammates` | CLAUDE.md §2 | `agents/team-lead.md`, `hooks/teammate-idle-gate.py` | SOFT |
-| 4 | Subagents never commit, never start servers | `never git commit and never start servers` | CLAUDE.md §2 | `hooks/subagent-context.py`; mod guard | SOFT |
-| 5 | Per-project model mode phrases | `use opus for this project` | CLAUDE.md §2 | `hooks/prompt_router/router.py`, `hooks/lib/model_mode.py` | HOOK |
-| 6 | No shell writes | `never writes files` | rules/01 | `hooks/bash-write-gate.py` (advisory; deny off) | TEXT |
-| 7 | FIND with jcodemunch → READ → Edit | `FIND with jcodemunch` | CLAUDE.md §3, rules/00 | `hooks/jcodemunch-enforce.py` | HOOK |
-| 8 | Ask before deleting files or removing features | `Ask before deleting files or removing features` | CLAUDE.md §3 | `hooks/dangerous-bash-gate.py` (shell forms only) | TEXT |
-| 9 | Commit only when asked | `Commit only when asked` | CLAUDE.md §3 | `hooks/blocking-doc-enforcer.py` (docs gate only) | TEXT |
-| 10 | MCPs are mandatory | `MCPs are mandatory` | CLAUDE.md §4, rules/00, rules/03 | router routes, `hooks/graphify-enforce.py`, `hooks/jdocmunch-enforce.py` | SOFT |
-| 11 | Verify without servers; evidence before done | `Never start dev servers` | CLAUDE.md §5 | mod verify gate; `hooks/mcp-post-hints.py` | SOFT |
-| 12 | dox: read root → dir CLAUDE.md; update the local one after | `update the local one after` | CLAUDE.md §6 | `hooks/dox-write-gate.py`, `hooks/hard-completion-gate.py` | HOOK |
-| 13 | Memory: search at project start, save on "remember" | `at the start of project work` | CLAUDE.md §7, rules/00 | `hooks/memory-load-on-start.py`, `hooks/lib/memory_gate.py` | HOOK |
-| 14 | scroll-craft before scroll code | `before writing scroll code` | CLAUDE.md §8 | router route | SOFT |
-| 15 | Higgsfield for assets, never placeholders | `never placeholders or stock URLs` | CLAUDE.md §8, rules/frontend | router UI line | SOFT |
-| 16 | Every new app and website is a PWA | `Every new app and every new website is a PWA` | CLAUDE.md §8, rules/frontend | text | TEXT |
-| 17 | Style: caveman + no-ai-slop + ponytail reply shape | `full technical accuracy || smallest complete change || no banned words` | CLAUDE.md §9, output-styles/caveman.md | `hooks/session-start-aggregator.py` STYLE_DIRECTIVE; output style | SOFT |
-| 18 | Machines file is private, never committed | `never commit it` | CLAUDE.md §10 | `.gitignore`, `scripts/grep_gates.py` G6/G7 | HOOK |
-| 19 | Autonomy: the user only prompts and develops | `I only prompt and develop || Never end a turn with "run X" || Ask me only for human-only steps` | CLAUDE.md §11 | `hooks/tools/selfheal-daily.py`, `tests/test_autonomy_wpd.py` | SOFT |
-| 20 | Run sudo yourself, never ask the user (owner machines only) | `never ask me to run sudo` | machines | `scripts/sudo-askpass.sh` (gitignored) | TEXT |
-| 21 | Dev PC #2 never sleeps; full performance (owner machines only) | `NEVER let the laptop sleep || Full performance always` | machines | text | TEXT |
-| 22 | Ubuntu + Windows parity | — | memory `cross-platform-ubuntu-windows` | `hooks/lib/platform.py`, `scripts/grep_gates.py`, CI | HOOK |
-| 23 | Zero `lean-ctx` strings in settings.json/CLAUDE.md | — | memory `lean-ctx-shadow-mode-deny-incident` | `installer/render.py` FORBIDDEN_SUBSTRING, `installer/doctor_checks.py` | HOOK |
-| 24 | `permissions.deny` stays `[]` | — | template | `hooks/settings-permissions-selfheal.py` (SessionStart exec and the ConfigChange link `permissions-deny-guard`, same file with arg `config-change`), `tests/test_template_contract.py` | HOOK |
-| 25 | Hooks fail open; Stop gates block once per turn; no daemons in hooks | — | hooks/CLAUDE.md | `hooks/dispatch.py`, `hooks/lib/turns.py`, `tests/test_timeout_ladder.py` | HOOK |
-| 26 | Subagents Read before Edit | — | subagent-context | `hooks/subagent-context.py`; native | HOOK |
-| 27 | Index/graph freshness event-driven; ollama remote, no local fallback | `falls back to a local ollama` | machines | `hooks/index-lifecycle.py`, `installer/ollama_setup.py` | TEXT |
-| 28 | Auto-resume after a usage limit | — | memory `auto-resume-after-limit` | `mods/mercy/hooks/features/lifecycle.ts`, `scripts/restore_sessions.py` | HOOK |
-| 29 | Sessions survive an OOM kill | — | memory `oom-kills-terminal-scope` | `hooks/memwatch-ensure.py`, `hooks/memwatch-brake.py`, `installer/oomguard_setup.py` | HOOK |
-| 30 | Production safety (owner machines only): never touch Contabo/GCP prod, cutover or rollback without the user's word; GCP VM read-only; servers run IST | `without my explicit word || GCP VM is read-only || Servers run IST || Read-only unless the user asks` | machines (prod-safety block written by `scripts/split_machines_file.py`) | text | TEXT |
-| 31 | ask-or-advise: every gate `ask` becomes a logged advisory when unattended (subagent, restored session, `-p`, Workflow); `.blast-bypass` never covers secret material; git hook bypass denied; GitHub write tools denied for subagents | — | gates, oom-sentinel | `hooks/lib/gate_mode.py`, `hooks/gateguard-write-gate.py`, `hooks/dangerous-bash-gate.py`, `hooks/connector-ask-gate.py` | HOOK |
-| 32 | Plan ceilings are hard: pro never Opus/Fable; max5 Opus only when asked that turn; Fable only when asked | `pro never Opus` | rules/04 | `hooks/opus-guard.py` (`hooks/tests/test_opus_guard.py::test_tier_matrix_per_role`) | HOOK |
+"Text" means the model is trusted with it. "Code" means a hook or test holds it even when the model forgets.
 
-## How to add a row
+| # | Directive | Reason | Since | Written in | Held by | Review |
+|---|---|---|---|---|---|---|
+| 1 | Agents and workflows start without asking | He wants help to start by itself | 2026-10 | `CLAUDE.md` | text; `agents/` descriptions | next model |
+| 2 | Opus leads and designs, Sonnet does the daily work, the hook picks | Quality where it counts, limits last longer | 2026-12-22 | `CLAUDE.md`, `docs/MODEL-ROUTING.md` | `hooks/opus-guard.py`, `hooks/model-policy.json` | next model |
+| 3 | "Opus only", "Sonnet only", "Fable only" hold until he changes them, and "use Opus for this project" pins one repository | He must be able to override | 2026-12-22 | `CLAUDE.md` | `hooks/lib/model_intent.py` | keep |
+| 4 | Plan ceilings; Fable only on his word | Other logins have other plans; Fable bills extra | 2026-10 | `docs/MODEL-ROUTING.md` | `hooks/model-policy.json` | next model |
+| 5 | No turn cap closes an agent | Caps ended 14 % of agents in mid-work | 2026-12-22 | this file | `tests/test_agent_frontmatter.py` | keep |
+| 6 | Work is done when it was checked, part by part | His most common complaint | 2026-12-22 | `CLAUDE.md` | `hooks/finish-check.py` | next model |
+| 7 | No dev servers, watchers or app copies | A second copy takes his port | 2026-09-26 | `CLAUDE.md` | `hooks/dangerous-bash-gate.py` | keep |
+| 8 | Ask before deleting files or features | He lost work once | 2026-09-27 | `CLAUDE.md` | `hooks/dangerous-bash-gate.py` | keep |
+| 9 | Commit and push only when he asks. A push that lands on `main`, `master`, `production`, `prod`, `live` or `release` waits for his word in the running task, from the main session too | He decides what is published, and in his largest project a push to `main` is a production deploy. On 18 November one went out after his "dev only until I say" | 2026-10, live branches 2026-12-22 | `CLAUDE.md`, `hooks/lib/push_target.py` | `hooks/commit-gate.py` | keep |
+| 10 | Production changes only on his word for the running task: release, change, rows, stop and delete each need their own, and moving a system is one order for all but the deletion. Only what he typed is his word. While he is there he is asked with one click instead of being refused, never for a deletion. One start or restart of something that is named dev or staging needs none | Live customers; and a refusal in the middle of work that he had ordered minutes before stops his day | 2026-11-03, levels and click 2026-12-22 | private machines file, `hooks/lib/owner_word.py`, `hooks/lib/dev_target.py` | `hooks/production-gate.py`, `hooks/dangerous-bash-gate.py` | keep |
+| 11 | Data destroyed on another machine never passes on a retry | No undo | 2026-12-22 | this file | `hooks/dangerous-bash-gate.py` | keep |
+| 12 | Backend and frontend structure rules stay as he wrote them | His codebases depend on them | 2026-08 | `rules/backend.md`, `rules/frontend.md`, the structure skills | `tests/test_protected_text.py` | only he changes them |
+| 13 | Source files under 250 lines | Reviewable files | 2026-08-23 | `CLAUDE.md`, structure skills | text | keep |
+| 14 | Files are opened with Read and changed with Edit or Write | He reviews the diffs, and his structure rules, the folder notes and the checks come only with these tools. Claude Code advises the shell in his permission mode, and the sentence in `CLAUDE.md` alone did not hold against it: 0 of 11 changes | 2026-07-19, held by code 2026-12-22 | `CLAUDE.md` | `hooks/shell-write-gate.py`, `mods/mercy/hooks/lib/filetools.ts` | next version of Claude Code: does it still advise that |
+| 15 | Tools and agents work by themselves; he runs nothing | He only prompts | 2026-10-05 | `CLAUDE.md` | `installer/daily.py` | keep |
+| 16 | Folder notes stay true and short | Long files slowed every task | 2026-07-21 | `CLAUDE.md` | `hooks/lib/dox.py` | next model |
+| 17 | "Remember" saves to memory | Decisions survive sessions | 2026-10 | `CLAUDE.md` | text | keep |
+| 18 | Real generated assets, no placeholders | Finished look | 2026-07-19 | `CLAUDE.md`, `rules/frontend.md` | `hooks/after-write.py` says it once when a page points to a stock image | keep |
+| 19 | New apps and sites are PWAs | He installs them on phones | 2026-10-25 | `CLAUDE.md`, `rules/frontend.md` | text | keep |
+| 20 | scroll-craft before scroll-driven pages | Best results so far | 2026-08-26 | `CLAUDE.md`, `rules/frontend.md` | text | next model |
+| 21 | Design agents are free in direction, strict in the checks | Rules made every page look alike | 2026-12-22 | `agents/frontend-uiux-designer.md`, `rules/frontend.md` | `hooks/ui-quality-autorun.py` (faults only) | next model |
+| 22 | Short plain chat style, and no stock phrases of a machine in anything he or others read | He reads many replies, and texts that sound generated go back | 2026-09-28 | `output-styles/caveman.md`, `CLAUDE.md`, `skills/no-ai-slop/SKILL.md` | output style | ask at next model |
+| 23 | The package runs on Ubuntu, Windows and macOS | His and his team's machines | 2026-10-05, macOS 2026-12-22 | `rules/claude-infra.md` | `scripts/grep_gates.py`, `.github/workflows/ci.yml` | keep |
+| 24 | The installer does everything alone, without weakening anybody's permissions | Others install it too | 2026-12-22 | `README.md` | `installer/doctor.py` | keep |
+| 25 | `permissions.deny` starts empty; rules he adds stay | Two programs once wrote his tools in there. They left the package, and with them the hook that emptied the list: it took his own rules away too | 2026-10-31, hook gone 2026-12-22 | `settings.template.json` | `hooks/settings-protection-gate.py` asks before Claude changes it; `installer/manifest.json` retires both programs | keep |
+| 26 | Hooks fail open, except the two gates for things without an undo (destructive commands, production) | A broken hook must not stop work | 2026-10 | `hooks/CLAUDE.md` | `hooks/dispatch.py` | keep |
+| 27 | Code search works up to a million files and says what it covers | A silent gap misleads | 2026-12-22 | `rules/claude-infra.md` | `hooks/lib/coverage.py` | keep |
+| 28 | Work continues after a usage limit or a crash | Nobody has to sit there and wait | 2026-10-05 | this file | `scripts/restore_sessions.py`, `mods/mercy/hooks/lib/resume.ts` | next release |
+| 29 | Private data never enters the repository | It is public | 2026-10 | private machines file | `.gitignore`, `scripts/grep_gates.py` | keep |
+| 30 | One heavy job at a time, nothing left running | Orphaned test workers filled the memory and froze his PC | 2026-12-22 | `CLAUDE.md` | `hooks/run_contained.py`, `hooks/tools/memwatch.py` | keep |
+| 31 | Motion for React; anime.js for SVG, standalone timelines and pages without React; GSAP only where a project has it or he names it | Each of the two does one job well, a third library is weight | 2026-07-23 | `skills/motion-dev/SKILL.md`, `rules/frontend.md` | text | only he changes it |
+| 32 | KokonutUI only when he names it | Its look works against the project's own design | 2026-07-23 | `skills/design-sources/SKILL.md` | text | keep |
+| 33 | The small, important tool servers load at the start | Tools fire by themselves; on demand, two of them had no call in 14 days | 2026-10-31 | `installer/manifest.json` | `tests/test_mcps_plugins.py` | next model |
+| 34 | A large or unclear feature gets a specification that fresh readers test before the build, and a comparison with the code after it (Elephant-Goldfish) | He wants the whole chain in his workflows; a gap in a plan is cheap before the build | 2026-12-22 | `CLAUDE.md`, `skills/egm/SKILL.md` | `workflows/spec.js`, `workflows/build.js` | next model |
+| 35 | Screens of an app: compact, little text, filters in one row, a table on the desktop and cards on the phone, wide dialogs instead of side drawers, like the approved pages | 334 prompts in nine projects ask for one of these, and 82 of the 205 screens he rejected | 2026-12-22 | `skills/app-screens/SKILL.md` | text | next model |
+| 36 | Files that leave an app (Excel, CSV, PDF): nothing frozen, long text never stretches a row, links read "Click here", rupees the Indian way, A4, all exports of an app alike | Corrected in five projects; 10 of 11 later files had frozen panes again | 2026-12-10 | `skills/report-files/SKILL.md` | `skills/report-files/scripts/check_file.py` | keep |
+| 37 | A whole app is checked for security holes when he asks for it in plain words, in a run of its own; Anthropic's plugin for it is installed and switched off | He wants it before big releases, and one scan costs a part of his week | 2026-12-22 | `skills/app-security-scan/SKILL.md`, `installer/manifest.json` | `tests/test_app_security_scan.py` | next model |
+| 38 | Work with more than one step is laid out with `sequentialthinking` first, in every project and in agents; one call per step, with what it settles | "Sequential thinking always on for all project". The server had been taken out hours before. No text may ask for reasoning to be written out: Claude's own safeguard ends such an answer | 2026-12-22 | `CLAUDE.md` | `hooks/prompt_hook.py`, `hooks/subagent-context.py`, `hooks/sequential_thinking.py` | keep |
+| 39 | Every agent thinks at `xhigh` on his plan; only his own words change it, a level on a call or in a workflow only raises it | "Basically all efforts always xhigh" | 2026-12-22 | `docs/MODEL-ROUTING.md` | `hooks/model-policy.json` (least_effort), `hooks/opus-guard.py` | keep |
 
-Append the next id; pick the strength by what actually carries the rule (code beats text).
-TEXT/SOFT rows name a key that is a verbatim substring of an always-on file; HOOK rows name
-the enforcing file first in `mechanism`. Change a key and its sentence in the same edit.
+## Directives of version 5 that are gone, and why
 
-## Rows that moved in the 2026-10 merge
+| Row there | It said | Why it is gone |
+|---|---|---|
+| 3 | A `name` only for members of an agent team | Agent teams are off: a named agent of a team lost its preloaded skills |
+| 7 | Find with jcodemunch, then read, then edit | The index held two thirds of the largest repository. Now a session hears how much it holds, and only a symbol searched as text is stopped once (`hooks/search-gate.py`) |
+| 10 | Tool servers are mandatory, one of them before every decision | "Mandatory" was the word of an earlier session; he had asked that tools start by themselves. Thinking first came back on his own word (row 38 above) |
+| 13 | Search the memory server at the start of project work | Claude Code loads its own memory at the start; the server left the default setup |
+| 23 | No `lean-ctx` in the settings | The program that wrote itself in there is gone (row 25 above) |
+| 26 | Agents read a file before they edit it | Claude Code refuses an edit without it, and row 14 above holds it for the shell |
+| 27 | ollama only on the computer he names, never a local copy instead | It is a setting now (`OLLAMA_HOST`), and `installer/ollama_setup.py` keeps to it |
+| 31 | A question of a gate becomes advice when he is away | It let through what it should have stopped, or a night's work stood still. A gate refuses with a reason now, and his words open it (`rules/claude-infra.md`) |
+| | `ultracode` only when he types it | Nothing has to hold it: it is off in Claude Code, and the saved workflows start by themselves |
 
-- Row 1: CLAUDE.md §1 now pre-authorizes `Workflow` beside `Agent` (one sentence).
-- Row 2: the model choice follows the plan tier (`rules/04-model-routing.md`), not fixed labels.
-- Row 17: the caveman rules ride in the `caveman` output style, no longer a full skill body
-  injected at session start.
-- Row 30: the production-safety block is appended to the imported machines file by
-  `scripts/split_machines_file.py`, so it survives the split; the GCP VM bullet's
-  `Read-only unless the user asks` is lifted back the same way.
-- Row 31: new (gates + oom-sentinel). Row 32: new (model-routing tier ceilings).
+The whole old file, with the exact sentences it guarded, is in
+[`archive/2026-12/docs/DIRECTIVES-v5.md`](archive/2026-12/docs/DIRECTIVES-v5.md).

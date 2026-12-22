@@ -1,4 +1,4 @@
-"""secrets_scan.py — layer 2 of the go-live secrets check: known values, key names only in output."""
+"""secrets_scan.py: a known value is found in any of its forms, and only the name of its key is printed."""
 from __future__ import annotations
 
 import importlib.util
@@ -50,13 +50,6 @@ def test_planted_tree_reports_key_names_only(capsys):
         assert leak not in out
 
 
-def test_diff_text_is_scanned_with_line_numbers():
-    diff = "\n".join(["diff --git a/docs/x.md b/docs/x.md", "--- a/docs/x.md", "+++ b/docs/x.md",
-                      "@@ -1,2 +10,3 @@", " context one", "-removed plantedsecretvalue", " context two",
-                      "+plantedsecretvalue", ""])
-    assert S.scan_diff(diff, _VALUES) == [("PLANTED_KEY", "diff:docs/x.md", 12)]
-
-
 def test_empty_value_set_passes(tmp_path, capsys):
     short = tmp_path / "short.env"
     short.write_text("A=abc\nB=\n", encoding="utf-8")
@@ -86,22 +79,14 @@ def test_machines_terms_windows_home():
 
 
 def test_live_sources_are_optional(tmp_path):
-    home = tmp_path / "h"
-    assert S.load_values(values_from=[], live=True, claude_dir=tmp_path, home=home) == {}
+    assert S.load_values(claude_dir=tmp_path) == {}
     (tmp_path / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "A" * 20, "expiresAt": 1},
                                                             "mcpOAuth": {"x": {"accessToken": ""}}}), encoding="utf-8")
-    assert S.load_values(values_from=[], live=True, claude_dir=tmp_path, home=home) == {
-        "CREDENTIALS_claudeAiOauth_accessToken": "A" * 20}
+    assert S.load_values(claude_dir=tmp_path) == {"CREDENTIALS_claudeAiOauth_accessToken": "A" * 20}
     (tmp_path / ".credentials.json").unlink()
     (tmp_path / "settings.user.json").write_text(
         json.dumps({"env": {"OLLAMA_HOST": "http://198.51.100.9:11434"}, "theme": "dark"}), encoding="utf-8")
-    assert S.load_values(values_from=[], live=True, claude_dir=tmp_path, home=home) == {
-        "SETTINGS_env_OLLAMA_HOST": "http://198.51.100.9:11434"}
-    (tmp_path / "settings.user.json").unlink()
-    toml = home / ".config" / "lean-ctx" / "config.toml"
-    toml.parent.mkdir(parents=True)
-    toml.write_text('api_key = "' + "k" * 12 + '"\nname = "' + "x" * 12 + '"\n', encoding="utf-8")
-    assert S.load_values(values_from=[], live=True, claude_dir=tmp_path, home=home) == {"LEANCTX_api_key": "k" * 12}
+    assert S.load_values(claude_dir=tmp_path) == {"SETTINGS_env_OLLAMA_HOST": "http://198.51.100.9:11434"}
 
 
 def test_binary_and_large_files_skipped(tmp_path):
@@ -118,14 +103,6 @@ def test_windows_paths_posix_in_output(tmp_path):
     (tree / "sub" / "deep").mkdir(parents=True)
     (tree / "sub" / "deep" / "f.md").write_text("plantedsecretvalue\n", encoding="utf-8")
     assert S.scan_tree(tree, _VALUES) == [("PLANTED_KEY", "t/sub/deep/f.md", 1)]
-
-
-def test_never_prints_values_even_in_debug(capsys):
-    S.main(["--known-values", "--tree", str(FIX / "planted"), "--values-from", str(FIX / "values.env"),
-            "--debug-lengths"])
-    out = capsys.readouterr().out
-    assert "PLANTED_KEY 18 chars" in out
-    assert "plantedsecretvalue" not in out and "quotedsecret99" not in out
 
 
 def test_allow_key_and_plain_username_rules(tmp_path, capsys):

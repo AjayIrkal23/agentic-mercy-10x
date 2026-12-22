@@ -1,110 +1,76 @@
 ---
 name: motion-dev
-description: "Primary motion engine for React app UI: Motion (motion.dev, the rebranded Framer Motion) — enter/exit transitions (`AnimatePresence`), layout and shared-element animations (`layout`/`layoutId`), gestures (`whileHover`/`whileTap`/`whileInView`/`drag`), and scroll-linked motion (`useScroll`). Package `motion`, import `motion/react` — not `framer-motion`. Pull exact API from Context7 `/websites/motion_dev`. Not for SVG draw/morph or non-React (animejs-motion), CSS-only hover states (native CSS), or asset pixels (Higgsfield)."
-when_to_use: Use when adding or reviewing motion in React components — mount/unmount transitions, layout or shared-element animation, gestures, scroll-linked effects — or when a file imports `motion/react` or `framer-motion`.
-paths:
-  - "**/*motion*.{tsx,jsx}"
-  - "**/animations/**"
-metadata:
-  category: frontend
-  surfaces: [frontend]
-  triggers:
-    keywords: ["motion/react", framer-motion, AnimatePresence, layoutId, motion.div, useScroll, whileHover, whileInView, MotionConfig, useReducedMotion, spring, stagger]
-    intents: [implement, design, review]
+description: "The owner's two animation libraries for the web: Motion (motion.dev, formerly Framer Motion) for React, and anime.js, which he also calls animate.js, for SVG, standalone timelines and pages without React. Use when adding or fixing an animation or transition, or to decide which engine it needs."
 ---
+# Motion on a page
 
-# Motion (motion.dev) — PRIMARY React UI motion engine
+| What moves | Engine |
+|---|---|
+| Hover, focus, a simple entrance | plain CSS |
+| React components: enter and exit, layout, shared elements, gestures, values that follow the scroll position | Motion |
+| SVG that draws itself, morphs or follows a path; a timeline that stands alone; a page without React | anime.js |
+| A whole scroll-driven page | `nateherk-design:scroll-craft` |
 
-**Standing directive:** Motion is the motion engine for **React app UI** in this user's stack.
-It's the rebranded successor to Framer Motion (package `motion`, import `motion/react`).
-It owns the things anime.js structurally can't do in React: **layout animations**, **exit
-animations**, gesture props, and deep hook integration.
+These two do different jobs, so a project may have both. A third library is not added: GSAP is for a project that already has it, or when
+he names it (`gsap-react`, `gsap-scrolltrigger`).
 
-## Split with anime.js (one engine per job — routing lives in `rules/frontend.md`)
+## Motion for React
 
-```
-React UI motion            → Motion       ← layout, AnimatePresence exit, drag, whileHover, useScroll
-SVG draw/morph, timelines,
-  standalone / non-React    → anime.js v4  ← svg.createDrawable/morphTo, createTimeline, createDraggable
-CSS hover/focus/active      → native CSS   (don't pull in JS)
-asset pixels                → Higgsfield
-```
-
-Overlap (both do spring/stagger/scroll) resolves by **context**: writing React component motion → Motion; SVG/standalone sequence → anime.js.
-
-## Docs — Context7 first, no local copy
-
-Query **Context7 `/websites/motion_dev`** for any non-trivial API. Human docs: https://motion.dev/docs
-- **AI Kit** (optional, official): a **Motion+** paid add-on (one-time, lifetime) — installs a
-  `/motion` skill (handwritten animation rules), an **MCP server** (doc/example search, perf
-  audits, a transition-curve editor), and can generate CSS springs with no import. In Cursor: `/moti`.
-  It's the official "AI writes good Motion code" tooling; this skill is the free-standing guidance.
-
-## Quick-ref (Motion v11+, `motion/react`)
+Package `motion`, import from `motion/react`. Older apps of his import `framer-motion` 12, which has the same API: follow what the
+project has and do not add the second package. Exact API: context7 `/websites/motion_dev`.
 
 ```jsx
-// npm i motion
-import { motion, AnimatePresence, useScroll, useTransform, useAnimate, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence, stagger, useScroll, useTransform, useReducedMotion } from "motion/react";
 
-// declarative enter
-<motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: .4, ease: "easeOut" }} />
+<AnimatePresence>{open && <motion.div key="panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />}</AnimatePresence>
 
-// EXIT — the anime.js-can't: mount/unmount animation (needs a key on the child)
-<AnimatePresence>
-  {open && <motion.div key="panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />}
-</AnimatePresence>
+<motion.div layout />                    // size and position changes
+<motion.div layoutId="card" />           // the same element in two places
 
-// LAYOUT — auto-animate position/size changes; layoutId = shared-element transition
-<motion.div layout />
-<motion.div layoutId="card" />
-
-// gestures
-<motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: .97 }} />
-<motion.div whileInView={{ opacity: 1 }} viewport={{ once: true }} />
-<motion.div drag dragConstraints={{ left: 0, right: 300 }} />
-
-// variants + stagger children
-const list = { show: { transition: { staggerChildren: .05 } } };
+const list = { show: { transition: { delayChildren: stagger(0.05) } } };   // staggerChildren is deprecated
 const item = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } };
-<motion.ul variants={list} initial="hidden" animate="show">
-  <motion.li variants={item} />
-</motion.ul>
-
-// spring (gesture-released only, per craft default)
-transition={{ type: "spring", stiffness: 300, damping: 30 }}
-
-// scroll-linked
-const { scrollYProgress } = useScroll();
-const y = useTransform(scrollYProgress, [0, 1], [0, -200]);
-
-// imperative when you need it
-const [scope, animate] = useAnimate();
-animate(scope.current, { opacity: 1 });
+<motion.ul variants={list} initial="hidden" animate="show"><motion.li variants={item} /></motion.ul>
 ```
 
-## Rules (the traps)
+- `AnimatePresence` needs direct children with a stable `key`, and must stay mounted itself; otherwise nothing leaves.
+- Exiting children are inert from version 15: a click on a closing panel does nothing.
+- Use `layout` for size and position. Animating `width`, `height`, `top` or `margin` makes the page lay out on every frame.
+- `<MotionConfig reducedMotion="user">` at the root covers most of `prefers-reduced-motion`; `useReducedMotion()` for the rest.
+- A second click in the middle of an animation should turn it round: drive it with `animate` props or variants, not with a one-shot
+  sequence.
+- Do not add `whileInView` to content above the fold: it starts invisible, and a slow phone shows an empty page.
 
-- **Package is `motion`, import `motion/react`** — the old `framer-motion` package/import is legacy.
-- **`AnimatePresence`** children must be direct `motion.*` with a stable **`key`**; it's what makes exit fire.
-- **`layout`** does FLIP under the hood — animate `layout`, don't hand-animate `width`/`top`.
-- **Reduced motion:** `const reduce = useReducedMotion();` → skip/shorten; or global `<MotionConfig reducedMotion="user">`.
-- **No-bounce default** (craft bar): `ease: "easeOut"` for entrances; `type: "spring"` with bounce ONLY for gesture-released motion (drag/flick/swipe).
+## anime.js
 
-## Craft bar (every shipped motion passes this)
+Package `animejs`; versions 4 and 5 share what stands here. Exact API: context7 `/websites/animejs`.
 
-- **Easing:** `easeOut` for entrances, `easeIn`/`easeInOut` for exits and moves; springs only for gesture-released motion.
-- **Duration:** UI feedback ≤ 300 ms (hover/press 100–150 ms, panels/modals 200–300 ms); page-level or hero choreography ≤ 600 ms. Motion never blocks input.
-- **Interruptible:** state-driven (`animate` props / variants), never one-shot imperative sequences the user cannot cut short; a second click mid-animation retargets, it does not queue.
-- **Reduced motion:** honour `prefers-reduced-motion` — `useReducedMotion()` or `<MotionConfig reducedMotion="user">`; fall back to opacity-only or none.
-- **Compositor-only:** animate `transform`/`opacity` (`x`, `y`, `scale`, `rotate`); never `width`/`height`/`top`/`margin` in a loop — use `layout` for size/position changes.
-- **Purpose:** motion explains a state change (where something came from or went); decorative motion is cut.
+```js
+import { animate, createScope, createTimeline, stagger, svg } from "animejs";
 
-## When NOT to use it
+animate(svg.createDrawable(".line"), { draw: ["0 0", "0 1"], duration: 1200, ease: "inOut(3)" });   // a line draws itself
+animate("#from", { d: svg.morphTo("#to"), duration: 500 });                                          // on a polygon: points, not d
+animate(".car", { ...svg.createMotionPath("#road"), duration: 5000, ease: "linear" });               // follows a path
 
-- SVG line-draw/morph, standalone timeline, or non-React → `animejs-motion`.
-- CSS hover/focus/active → native CSS `transition`.
-- Image/video/3D/audio pixels → Higgsfield.
-- Every motion that ships still passes the **motion-dev craft bar** above.
+createTimeline({ defaults: { ease: "out(3)" } })
+  .add(".title", { y: [20, 0], opacity: [0, 1] })
+  .add(".card", { y: [20, 0], opacity: [0, 1], delay: stagger(60) }, "-=150");                        // starts 150 ms before the end
 
-ECC graft: `references/ecc-motion.md` — duration/easing tokens, mandatory reduced-motion fallback, transform-only layout animation.
+useEffect(() => {                                                                                     // inside React
+  const scope = createScope({ root, mediaQueries: { calm: "(prefers-reduced-motion: reduce)" } })
+    .add((self) => { if (!self.matches.calm) animate(".logo", { rotate: 360 }); });
+  return () => scope.revert();
+}, []);
+```
+
+- It is `ease`, not `easing`, with names such as `"out(3)"`, `"inOutQuad"` or `"linear"`. The version 3 form, `import anime` and
+  `anime({ ... })`, is gone.
+- In React everything goes into one scope with the component's `ref` as `root`, and `revert()` on unmount; otherwise it runs twice in
+  development and leaks after navigation.
+- `spring({ bounce, duration })` as `ease` decides the length by itself: the `duration` of the animation no longer counts.
+- Something to drag outside React: `createDraggable`. Motion that follows the scroll position there: `autoplay: onScroll({ ... })`.
+
+## Starting values
+
+Good defaults, open to the brief and the design: hover and press 100 to 150 ms, panels and dialogs 200 to 300 ms, a hero up to 600 ms;
+ease out for what enters; a bouncy spring for what a finger released. Put durations and easings into the design tokens. One movement
+that explains what changed is worth more than many that decorate. Every animation has a still version for reduced motion.

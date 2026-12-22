@@ -26,9 +26,9 @@ import os
 import sys
 
 from _common import add_common, apply_common, aac_args, cfr_args, default_output, die, emit, X264_PRESETS, fmt_secs, \
-    as_limited, draws_chroma, drawn_chain, drawtext_text_opts, escape_drawtext, ffmpeg_base, info, label_chain, matrix_chain, range_chain, probe, run, validate_color, video_args
+    as_limited, draws_chroma, drawn_chain, drawtext_text_opts, escape_drawtext, ffmpeg_base, info, mix_color_chains, probe, run, validate_color, video_args
 from _common.fonts import font_choice, record_font_choice
-from _common import drawtext_fontfile  # noqa: E402
+from _common import drawtext_fontfile, fps_value, rate_text  # noqa: E402
 from _common import ffmpeg_filters, filter_missing_hint  # noqa: E402
 from _common.emit import note, record_fallback  # noqa: E402
 from _common.fonts import script_font_for_text  # noqa: E402
@@ -60,20 +60,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="+", help="video clips, filled into the grid left-to-right, top-to-bottom")
     ap.add_argument("-o", "--output", help="output file (default: <first name>_grid.<ext>)")
-    ap.add_argument("--cols", type=int, required=True, help="grid columns")
+    ap.add_argument("--cols", type=int, required=True, help="grid columns: the layout is --cols by --rows")
     ap.add_argument("--rows", type=int, required=True, help="grid rows")
     ap.add_argument("--cell-width", type=int, default=480, help="each cell's width in px, must be even (default 480)")
     ap.add_argument("--cell-height", type=int, default=270, help="each cell's height in px, must be even (default 270)")
-    ap.add_argument("--fps", type=float, default=30.0, help="output frame rate every cell is conformed to (default 30)")
+    ap.add_argument("--fps", type=fps_value, default=30.0, help="output frame rate every cell is conformed to (default 30)")
     ap.add_argument("--label", choices=["auto", "none"], default="auto",
                      help="auto (default): burn each cell's filename (extension stripped) into its bottom-right corner; none: no label")
     ap.add_argument("--font", default="DejaVu Sans", help="label font (fontconfig family name, default DejaVu Sans)")
     ap.add_argument("--font-size", type=int, default=16, help="label font size (default 16)")
     ap.add_argument("--font-color", default="white", help="label text colour (default white)")
     ap.add_argument("--pad", action="store_true", help="hold each shorter cell's last frame (and pad --audio-from's track with silence) out to the longest clip's duration, instead of stopping at the shortest")
-    ap.add_argument("--audio-from", type=int, help="0-based index into inputs to take audio from (default: no audio)")
+    ap.add_argument("--audio", "--audio-from", dest="audio_from", type=int, help="0-based index into inputs to take audio from (default: no audio)")
     ap.add_argument("--gap", type=int, default=0, help="gap between cells in px, must be even (default 0, cells touch)")
-    ap.add_argument("--background", default="black", help="colour of the gap/pad borders (default black)")
+    ap.add_argument("--pad-color", "--background", dest="background", default="black", help="colour of the gap/pad borders, the pad-color of other tools (default black)")
     ap.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
     ap.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
     add_common(ap)
@@ -99,8 +99,6 @@ def main() -> int:
         die(f"--cell-width/--cell-height must be > 0, got width={args.cell_width} height={args.cell_height}")
     if args.cell_width % 2 or args.cell_height % 2:
         die(f"--cell-width/--cell-height must be even (4:2:0 chroma), got width={args.cell_width} height={args.cell_height}")
-    if args.fps <= 0:
-        die(f"--fps must be > 0, got {args.fps:g}")
     if args.gap < 0 or args.gap % 2:
         die(f"--gap must be >= 0 and even, got {args.gap}")
     validate_color(args.background, "--background")
@@ -154,20 +152,9 @@ def main() -> int:
     for p, still in zip(args.inputs, stills):
         cmd += (still_loop_args(p, target_duration) if still else []) + ["-i", p]
 
-    # each cell converted by its own tags to the BT.709 the grid is tagged with (a BT.601 or an RGB
-    # input): without it 5.1/6.1 relabelled them, and 7.1+ converted cells to one another's matrix.
-    # Beside a converted cell an untagged one gets a BT.709 label, so 7.1+'s xstack has nothing to
-    # convert; a grid of untagged/BT.709 clips is what it was.
-    # A --background or --font-color with chroma is drawn in the BT.709 the grid is tagged with
-    # (drawn_chain): every untagged cell is labelled for it too, and the gaps are each cell's own
-    # pad instead of xstack's fill, which 5.1/6.1 draw in BT.601 (a grey needs neither).
     colours = [args.background] + ([args.font_color] if args.label == "auto" else [])
     chroma = draws_chroma(colours, None)
-    convert = [matrix_chain(m, None) for m in metas]
-    if any(convert) or chroma:
-        convert = [c or label_chain(m, None) for c, m in zip(convert, metas)]
-    # xstack mixes samples: a full-range cell beside a limited one is taken to limited range (#410)
-    convert = [c + range_chain(m, None) for c, m in zip(convert, metas)]
+    convert = mix_color_chains(metas, None, draws_colour=chroma)
     parts = []
     for i, p in enumerate(args.inputs):
         drawn = [  # (with this colour, with black)
@@ -193,7 +180,7 @@ def main() -> int:
             drawn.append((f"pad=iw+{gap_r}:ih+{gap_b}:0:0:color={args.background}", f"pad=iw+{gap_r}:ih+{gap_b}:0:0:color=black"))
         # a non-square-pixel clip is squared at its display aspect before it is fitted (#411)
         sq = (square_pixels(metas[i]["video"]) + ",") if square_pixels(metas[i]["video"]) else ""
-        chain = f"fps={args.fps:g},{sq}scale={args.cell_width}:{args.cell_height}:force_original_aspect_ratio=decrease,"
+        chain = f"fps={rate_text(args.fps)},{sq}scale={args.cell_width}:{args.cell_height}:force_original_aspect_ratio=decrease,"
         chain += drawn_chain(",".join(c for c, _n in drawn), as_limited(metas[i]), colours, ",".join(n for _c, n in drawn),
                              line_meta=None, tag=f"c{i}", labelled=True)
         parts.append(f"[{i}:v]{convert[i]}{chain}[v{i}]")

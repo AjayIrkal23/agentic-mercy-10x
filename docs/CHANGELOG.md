@@ -1,5 +1,99 @@
 # Changelog
 
+## v6.0.0 Less in the way, and an installer that keeps every machine current
+
+**Installing and updating**
+
+- Raised versions now reach machines that already have the package. Until now a program counted as done as soon as any copy of it was there.
+- Every program, Python tool and npm package is an exact version with a hash. Each lies in its own folder, so an update never changes files
+  under a running session, and going back is switching a link.
+- The package updates itself, when you allow it: signed releases only, tried in an empty folder first, taken back when a check breaks.
+- macOS is supported by the same installer. Before a release, CI installs it for real on both kinds of Mac.
+- `installer/uninstall.py` removes what was installed and puts back what was replaced.
+- One health check, `python3 check.py`, instead of three that disagreed.
+- The installer no longer loosens anybody's settings. Earlier versions switched a setup without a permission mode to
+  `bypassPermissions`; that is taken back where it happened. New machines start in `auto`. Your own choices move to `settings.user.json`.
+- Files that can hold a key are made readable for you alone on Linux and macOS. Before, the health check only told you to do it.
+- A program of the package that cannot start any more, for example because the home folder was moved, is noticed and installed again.
+- On a slow line the installer waits five minutes for the browser of playwright, not twenty. The next session then loads it in the background.
+- An MCP server you set up yourself stays as it is, also when it has the name of one of ours.
+- Your own `node` stays your `node`, also an older one: what the package needs starts its Node by the full path. A folder named with
+  `AGENTIC_MERCY_TOOLS_DIR` may hold other things: the programs go into `agentic-mercy-tools` inside it, and nothing beside that is touched.
+- Coming from version 5, its rules, agents, skills and workflows that this version dropped go away, also when it was installed from a ZIP. Files you
+  edited stay, and a removed skill is kept in `backups/version-5/`.
+- An update no longer has a moment in which an open session finds a hook missing. Claude Code would block the prompt then.
+- The daily check keeps out of the way: lowest priority, one download at a time, its own memory limit, and it waits while memory is short.
+
+**Limits**
+
+- Commands of all sessions together may use a third of the memory (at least 4 GB) instead of all but 4 GB, and fewer agents run at once. The old
+  limit let a computer with 30 GB run out of memory.
+- Nothing holds the effort down any more: `/effort max` and `effort: max` on an agent work. Version 5 capped both at `xhigh`. A cap in your own
+  `settings.user.json` still counts.
+- A level you saved with `/effort` moves on when a newer version of the same model takes over. Claude Code saves it per version, so until now it
+  was lost without a word. `python3 check.py` shows the levels.
+- Where a Linux system keeps `/tmp` in memory, Claude Code's scratch files go to `/var/tmp` on the disk. One session held 2.4 GB of memory with
+  them. Sessions that are open keep their folder.
+- Sessions really come back after a crash. Before, the restore started without your PATH, found no `claude`, and noted a success each time. Now it
+  counts only when the session has answered, and the next session is told when one did not come back, and why.
+- The memory guard warns only when memory is short, not when a single program is under pressure or the swap is full. It no longer touches editors,
+  and of a browser only tabs.
+- When nothing else is left to stop, the guard stops the session that was idle for longest and brings it back when memory is free. That was
+  promised before and never happened.
+- After a usage limit a session that you had closed in between comes back by itself once the limit has reset.
+- The settings file of an open session is no longer deleted after a day.
+- The small browser (lightpanda) no longer takes a full processor core until the session ends after a page or the computer hung for 30 seconds.
+
+**While Claude works**
+
+- The prompt router is replaced by a small prompt hook. In 60 days the model loaded 10 of 974 skills the router named, ran 0 of 101 workflows,
+  and half of its advice did not fit the prompt.
+- Thirteen agents instead of eighteen, each with short instructions. An agent starts with 8,000 to 44,000 tokens instead of about 200,000.
+- What you say about models and effort holds: "opus only", "dont use sonnet" and "max effort" stay in force after `/clear`, `/branch`, a restart, and a
+  stop by a limit or an overload. A model you name for a task is no longer dropped by your next longer sentence about the same work. "All agents on
+  opus with extra effort in this project" pins a project, and the status line shows the effort that really goes out
+  ([MODEL-ROUTING.md](MODEL-ROUTING.md)).
+- On the Ultra plan every agent thinks at `xhigh`, also `Explore` and the agents of workflows and plugins. Only your words go below it. The smaller
+  plans keep lower levels, because their limits are smaller.
+- A hook starts only where it can matter, and stays silent when it has nothing new to say. Type errors are told right after an edit; the slower
+  checks run once, at the end.
+- About a fifth of the skills are gone (108 instead of 139); `docs/archive/2026-12/skills/README.md` says where their knowledge went.
+- Claude opens files with Read and changes them with Edit or Write again. Claude Code itself had begun to advise the shell for that when permissions
+  are bypassed or in `auto` mode, and then the rules for the file, the notes of its folder and the checks after an edit never came. The mod takes the
+  advice out, and a hook holds back the first shell command of a session that writes into a source file.
+- The root `CLAUDE.md` of your projects is no longer changed. Version 5 kept a list of all folders in it, up to 41,000 characters in every session;
+  `scripts/drop_folder_lists.py <folder>` shows what of it is left there, and `--apply` takes it out.
+- New workflow `spec` for a large or unclear feature: one agent writes the specification, readers who do not know the project test it, and it is
+  corrected until they find nothing serious. The workflows audit, build, migrate and review stay.
+- Ask whether an app is safe, and Anthropic's Claude Security looks for the holes: many agents in a separate background run, every finding
+  challenged. The plugin is installed and switched off, so that no other session pays for it (skill `app-security-scan`).
+- jcodemunch, jdocmunch, graphify, context7 and semgrep are there from the first message on. Their lists hold what is used, so all five together
+  cost 16,600 tokens instead of 29,300. The browsers and OpenArt load when a task needs them.
+- Work with more than one step is laid out step by step first, in every project and by the agents too: the tool `sequentialthinking` is always
+  there, and every prompt with work in it gets a line that asks for it. Its server is written new. It takes 12 MB per session instead of 50, 360
+  tokens instead of 1,100, and keeps nothing. It asks for steps and what they settle, not for reasoning: Claude's own safeguard ends an answer
+  that is asked to write its reasoning out.
+- The code index of a large repository is complete: version 5 stopped at two thirds of 29,000 files. Its server looks at the files before each answer
+  and names what it does not know yet. Until now a function could be called safe to delete seconds after a file had begun to use it.
+- New script `scripts/codefind.py`: text, definitions, the users of a name or a file, and the map of the packages, in a repository of any size and
+  without an index. Its last line says what was covered and what it cannot see.
+- New server modules have one layout in every rule: `{domain}/{action}` for routes, controllers, schemas and services, and Mongo models flat in
+  `models/`. A project that already has another form keeps it.
+- A page is looked at even when the app is not open: agents show the build from its folder, without a server. The pages of the frontend agent are
+  measured once at the end, like those of the designer.
+- New skill `app-screens`: list pages, filters, stats cards, dialogs and their phone view the way the owner accepts them. The same few corrections
+  came in 40 % of the screens he rejected.
+- New skill `report-files` for Excel, CSV and PDF files that leave an app or go to a client: the rules that were corrected again and again in five
+  projects, and a script that names what is wrong in a finished file and shows its pages.
+
+**Gone from the default setup**
+
+- Servers: lean-ctx, memory, github, browser-tools, markdownify, reticle, drawio. Plugins: superpowers and its three
+  relatives, karpathy-guidelines, firecrawl, TokenEconomizer. They are removed only where an earlier version installed them and you did not change
+  them; add any of them again and it stays. Your notes in `memory/memory.jsonl` are kept. For a single project, `scripts/add-db-mcp.py --reticle`
+  and `--drawio` bring those two back.
+- tdd-guard. It made about 13,300 hidden model calls in ten days on one machine.
+
 ## v5.4.0 2026-11-16 Video skills: ffmpeg-skill, ghost-editor and OpenMontage, used on their own in video work
 
 Owner: install kurbaitaev/ghost-editor, kajisho5/ffmpeg-skill and OpenMontageInc/OpenMontage, and make
@@ -169,7 +263,7 @@ own, one after another, with nothing for the user to run.
   the manifest gained after a machine's install (`egm@egm`) and pins TokenEconomizer `toolprune` off.
   When it adds or installs anything it forces one settings re-render: `claude plugin marketplace add`
   rewrites `settings.json` without the template's `autoUpdate: false`, and the newer file kept the
-  drift (doctor `render-equivalence` FAIL on Rohit's PC).
+  drift (doctor `render-equivalence` FAIL on a second PC).
 - **POSIX replica sync** runs each remote step in `bash -lc`: a bare ssh PATH lacks `~/.local/bin`, so
   the doctor's `base-tools` row FAILed on a healthy box.
 
@@ -388,7 +482,7 @@ Stop gates, ≤1 block per turn (`lib/turns.py`). The suite gate enforces only s
 
 ### dox history moved 2026-10 — hooks/CLAUDE.md index-lifecycle.py
 
-event-driven jcodemunch/jdocmunch/graphify/dox freshness, active repo only, no daemons; the jcodemunch db is the one whose recorded `source_root` is this checkout (same-named clones get their own); `_doc_name_for(root)` does the same for jdocmunch: the bare basename only when the manifest's `source_root` is this checkout (or absent), else `<name>-<sha1(realpath)[:8]>`. `reprobe --root <abs>` (CLI; the mercy mod and the graphify hooks call it) probes one root like session-start, claims locks, spawns the detached builders and prints ONE JSON line `{"surfaces": {...}, "spawned": [...]}` in ~2 s (non-git/NEVER_INDEX root: empty maps; UNAVAILABLE is reported FAILED plus an `unavailable` list). `post-write` also spawns one detached reprobe for a Bash/PowerShell `git commit/pull/merge/checkout/switch/rebase/reset/cherry-pick/revert/am/stash pop` (dispatch link `index-git-reprobe`). `build_fail` telemetry carries `err` (last 400 chars of the builder's stderr, `Deprecated:` banner lines dropped so jcodemunch's stdout JSON error shows; secrets scrubbed). An incremental jcodemunch flush runs `index-file` only when the checkout has a db, else a full `index` ("No indexed folder found"). The jdocmunch probe counts untracked docs (`--others --exclude-standard`) and skips `graphify-out/` (a committed graph re-staled the docs on every graph build). `_build_graphify` skips (FAILED backoff, `build_deferred` telemetry) while `MemAvailable` is under `GRAPHIFY_MIN_AVAIL_MB` (12 GB: 8 GB still let it start beside agents' vitest) and, where `systemd-run` and the user bus exist, runs `graphify update` in its own scope (`MemoryMax=5G`, no swap): its 4.4 GB run on site-sync-vista was the OOM victim that stopped whole terminal scopes on 2026-10-26. After a successful graph build `_prune_graph_backups` keeps the newest `GRAPH_BACKUPS_KEEP` (3) `graphify-out/YYYY-MM-DD/` snapshots (graphify writes one per day for a curated graph and never prunes; 2026-10-08 sweep freed 505 MB); a dir git tracks is never deleted. The per-repo state file is only written under `platform.locked_update` (`_update_state`): post-write appends to the journal and flushes inside the lock, a flush clears only what it flushed, and probes / builders persist just the surface records they computed (`_save_surfaces`), so concurrent hooks keep every journal entry (4 processes x 120 post-writes: 120 of 480 kept before, 480 of 480 after). `_load_state` retries a `PermissionError` 3 x 20 ms, then returns a blank flagged `_unreadable` that nothing persists.
+event-driven jcodemunch/jdocmunch/graphify/dox freshness, active repo only, no daemons; the jcodemunch db is the one whose recorded `source_root` is this checkout (same-named clones get their own); `_doc_name_for(root)` does the same for jdocmunch: the bare basename only when the manifest's `source_root` is this checkout (or absent), else `<name>-<sha1(realpath)[:8]>`. `reprobe --root <abs>` (CLI; the mercy mod and the graphify hooks call it) probes one root like session-start, claims locks, spawns the detached builders and prints ONE JSON line `{"surfaces": {...}, "spawned": [...]}` in ~2 s (non-git/NEVER_INDEX root: empty maps; UNAVAILABLE is reported FAILED plus an `unavailable` list). `post-write` also spawns one detached reprobe for a Bash/PowerShell `git commit/pull/merge/checkout/switch/rebase/reset/cherry-pick/revert/am/stash pop` (dispatch link `index-git-reprobe`). `build_fail` telemetry carries `err` (last 400 chars of the builder's stderr, `Deprecated:` banner lines dropped so jcodemunch's stdout JSON error shows; secrets scrubbed). An incremental jcodemunch flush runs `index-file` only when the checkout has a db, else a full `index` ("No indexed folder found"). The jdocmunch probe counts untracked docs (`--others --exclude-standard`) and skips `graphify-out/` (a committed graph re-staled the docs on every graph build). `_build_graphify` skips (FAILED backoff, `build_deferred` telemetry) while `MemAvailable` is under `GRAPHIFY_MIN_AVAIL_MB` (12 GB: 8 GB still let it start beside agents' vitest) and, where `systemd-run` and the user bus exist, runs `graphify update` in its own scope (`MemoryMax=5G`, no swap): its 4.4 GB run on one repository was the OOM victim that stopped whole terminal scopes on 2026-10-26. After a successful graph build `_prune_graph_backups` keeps the newest `GRAPH_BACKUPS_KEEP` (3) `graphify-out/YYYY-MM-DD/` snapshots (graphify writes one per day for a curated graph and never prunes; 2026-10-08 sweep freed 505 MB); a dir git tracks is never deleted. The per-repo state file is only written under `platform.locked_update` (`_update_state`): post-write appends to the journal and flushes inside the lock, a flush clears only what it flushed, and probes / builders persist just the surface records they computed (`_save_surfaces`), so concurrent hooks keep every journal entry (4 processes x 120 post-writes: 120 of 480 kept before, 480 of 480 after). `_load_state` retries a `PermissionError` 3 x 20 ms, then returns a blank flagged `_unreadable` that nothing persists.
 
 ### dox history moved 2026-10 — hooks/lib/CLAUDE.md platform.py
 
@@ -485,13 +579,13 @@ started a local server and re-pulled the weights.
 - **Probes**: the index-lifecycle summarizer healthcheck and the doctor's ollama row follow
   `OLLAMA_HOST` (the literal URLs left `index-lifecycle.config.json` and `doctor_probes`).
 - **Doc embeddings in hook builds**: the hook ran `jdocmunch-mcp index-local` without the MCP
-  server's embedding env, so no automatic doc rebuild ever added vectors (site-sync-vista: 12k of
+  server's embedding env, so no automatic doc rebuild ever added vectors (in one repository 12k of
   29k sections, stale since 2026-10-05). The CLI now runs with `mcpServers.jdocmunch.env`
   (provider, telemetry off). A doc index that already has a vector sidecar embeds its changed
   docs, with a 900 s cap (`jdocmunch_embed`; a new `OLLAMA_HOST` re-embeds the whole corpus)
   and the jcodemunch ollama-down DEFER. Every other doc
-  index runs `--embeddings off` (a first embed of CONCORD-WEBSITE's 295k sections cannot finish in
-  a hook). Live: a site-sync-vista hook build embedded 2,846 new sections in 41 s, coverage 99.9%.
+  index runs `--embeddings off` (a first embed of 295k sections cannot finish in
+  a hook). Live: a hook build embedded 2,846 new sections in 41 s, coverage 99.9%.
 
 ### 2026-10-08 code-intel wiring audit
 
@@ -507,9 +601,8 @@ deprecation banner, and branch switches never reaching the indexes.
   JSON error is kept; an incremental flush with no index db runs a full index instead of failing
   `index-file`; the doc-index probe counts untracked docs and ignores `graphify-out/`; a graph build
   keeps the newest 3 `graphify-out/YYYY-MM-DD/` backups (never git-tracked ones). One sweep freed
-  505 MB (GO_UDP 524 → 235 MB, gatepass 287 → 98 MB). The db lookup also scans every index db
-  by recorded `source_root`: repos whose db is named after the git remote (SubStore,
-  SubStore-laneCI, Software Updater Docketrun, JASHN EVENTS AND ENTERTAINMENT) probed MISSING and
+  505 MB in two repositories. The db lookup also scans every index db
+  by recorded `source_root`: repos whose db is named after the git remote, not the folder, probed MISSING and
   fully rebuilt every session. A flush no longer retries a surface in FAILED backoff. The git
   trigger also sees `git.exe` and quoted / absolute git paths (PowerShell).
 - **One infra-root list**: `lib/code_files.is_infra_root` replaces three copies (the read gate's
@@ -773,7 +866,7 @@ Plan and research: `plans/ui-mods-2026-10-05/` (gitignored).
   package), 0 FAIL; `claude mcp list` shows 14 stdio servers Connected, higgsfield and openart
   waiting for OAuth; a re-run takes 17 s.
 
-## 2026-10-05 — workbench audit fix pass (site-sync-vista run)
+## 2026-10-05 — workbench audit fix pass
 
 Second pass over the same audit (v3.2.1 below holds the first fixes). Grouped by area, with
 finding ids.
@@ -841,7 +934,7 @@ finding ids.
   from `autonomous-skill-router.config.json` (E-13); subagent pinned-mode line says omit
   `model`; alias `gsd-execute-phase` → `workflow-orchestrator` (D-01); marketplaces
   `karpathy-skills`, `nateherk`, `ponytail` set to `autoUpdate: false` (A-03); memory
-  SessionStart matches `WATCH_SDK` to `watch-sdk` entities (F-10); the project's jdocmunch
+  SessionStart matches `MY_APP` to `my-app` entities (F-10); the project's jdocmunch
   index has embeddings (G-08).
 - Lead wrap-up: `MERCY_MOD_RELEASED` removed (it went stale across `/clear` and ran links
   twice), so only `MERCY_MOD_FAILED` hands a call back and `dispatch.py` no longer reads
@@ -876,7 +969,7 @@ finding ids.
   after a determiner ("a small go cli"), so "let's go program it" no longer pushes
   golang-patterns.
 
-## v3.2.1 — 2026-10-05 workbench audit fixes (site-sync-vista run)
+## v3.2.1 — 2026-10-05 workbench audit fixes
 
 Why: an end-to-end audit (ten area reviews, a 30-prompt router test, nine headless runs
 in a copy of a Vite + Fastify + Mongoose + Expo repo) found gates that blocked twice per

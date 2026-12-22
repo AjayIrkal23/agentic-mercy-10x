@@ -1,6 +1,7 @@
 """SANTA1-04: in the PowerShell tool `rm` / `rd` / `rmdir` are `Remove-Item` aliases and `-r` is
-`-Recurse`, so they are judged like `Remove-Item -Recurse`. In Bash `rm -r` stays ungated
-(`rm -rf` is the Bash rule). The gate fixture comes from test_powershell_gates.py."""
+`-Recurse`, so they are judged like `Remove-Item -Recurse`. In Bash `rm -r` has its own row since
+2026-12-22 (audit HK-06); `rd` is no Bash command. The gate fixture comes from
+test_powershell_gates.py."""
 from __future__ import annotations
 
 import pytest
@@ -22,9 +23,10 @@ def test_powershell_tool_gates_abbreviated_recurse_aliases(gate, cmd):
     assert gate(cmd, tool="PowerShell") == "deny", cmd
 
 
-@pytest.mark.parametrize("cmd", ["rm -r ./build", r"rm -r D:\Projects\app", "rd -r build"])
-def test_bash_tool_rm_r_is_unchanged(gate, cmd):
-    assert gate(cmd, tool="Bash") == "allow", cmd
+@pytest.mark.parametrize("cmd,want", [("rm -r ./build", "deny"), (r"rm -r D:\Projects\app", "deny"),
+                                      ("rm -r /tmp/x", "allow"), ("rd -r build", "allow")])
+def test_bash_tool_judges_rm_r_by_its_own_row(gate, cmd, want):
+    assert gate(cmd, tool="Bash") == want, cmd
 
 
 @pytest.mark.parametrize("cmd", [

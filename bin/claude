@@ -2,8 +2,11 @@
 # agentic-mercy oomguard launcher: every interactive `claude` runs in its own systemd scope that
 # survives one OOM victim, with RAM-derived agent caps. Subcommands (`claude plugin test`, `claude mcp
 # list`), hook helpers (-p/--print/--bare), nested launches (CLAUDECODE / CLAUDE_WORKBENCH_SCOPE) and hosts
-# without a user bus exec the real binary untouched. Design: docs/OOM-GUARD.md (layer L1).
+# without a user bus (every Mac) exec the real binary. Runs with bash 3.2 up to there. Design: docs/OOM-GUARD.md (layer L1).
 set -u
+
+# A shell of Claude started this one: what stands behind `-p` is then an order of Claude, not of the owner (hooks/lib/turns.py)
+if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ]; then export AGENTIC_MERCY_STARTED_BY_CLAUDE=1; fi
 
 self=$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")
 is_wrapper() { head -c 512 "$1" 2>/dev/null | grep -q 'agentic-mercy oomguard launcher'; }
@@ -37,15 +40,19 @@ for a in "$@"; do
   esac
 done
 subcmd=0
-case "${1:-}" in  # subcommands take no session model (`claude --help` Commands list, 2.1.3xx)
-  agents|attach|auth|auto-mode|config|doctor|gateway|import|install|kill|logs|mcp|migrate-installer|plugin|plugins|purge|respawn|rm|setup-token|stop|ultrareview|update|upgrade) has_model=1; subcmd=1 ;;
-  # hidden from --help; hosts sessions (keeps the scope), but 2.1.314 refuses --settings/--model before the verb
-  remote-control|rc) has_model=1; has_settings=1 ;;
+case "${1:-}" in  # the commands of `claude --help`: they take no session model
+  accept-program|agents|attach|auth|auto-mode|config|doctor|gateway|import|install|kill|logs|mcp|migrate-installer|plugin|plugins|purge|respawn|rm|setup-token|stop|ultrareview|update|upgrade) has_model=1; subcmd=1 ;;
+  # any other single word may be a command newer than this list (or remote-control, which --help hides): options
+  # in front of it would break it, so it gets none; as a prompt it only loses the tier's model
+  [a-z]*) case "$1" in *[!a-z-]*) ;; *) has_model=1; has_settings=1 ;; esac ;;
 esac
 if [ "$unattended" = 1 ]; then
   export CLAUDE_WORKBENCH_UNATTENDED=1
 fi
 state="${CLAUDE_HOOK_STATE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state}"
+# Claude Code tells the model when less than this is free; it reads both only from the environment it starts in
+export CLAUDE_CODE_WARN_MEMORY_FREE_GIB="${CLAUDE_CODE_WARN_MEMORY_FREE_GIB:-4}"
+export CLAUDE_CODE_WARN_DISK_FREE_GIB="${CLAUDE_CODE_WARN_DISK_FREE_GIB:-10}"
 
 # tier main model (docs/MODEL-ROUTING.md §6), interactive launches only, when nothing else chose one:
 # no --model, no ANTHROPIC_MODEL, no saved /model pick in settings.json. Claude Code deletes a
@@ -57,10 +64,12 @@ if [ "$has_model" = 0 ] && [ "$unattended" = 0 ] && [ "$bare" = 0 ] && [ -z "${A
   # a /login or `claude auth login` since the last SessionStart rewrote .credentials.json after
   # state/plan-tier.json: re-detect now (lib/plan_tier, ~30 ms), else a stale tier picks the model
   detect="$(dirname "$self")/../hooks/plan-tier-detect.py"
-  if [ -f "$cfg/.credentials.json" ] && [ -f "$detect" ] && ! [ "$state/plan-tier.json" -nt "$cfg/.credentials.json" ]; then
-    python3 "$detect" --state "$state/plan-tier.json" --quiet >/dev/null 2>&1 || true
-  fi
   ucfg=$(cat "$cfg/settings.json" 2>/dev/null || true)
+  if [ -f "$cfg/.credentials.json" ] && [ -f "$detect" ] && ! [ "$state/plan-tier.json" -nt "$cfg/.credentials.json" ]; then
+    py=python3  # the hooks' interpreter; a Mac's own python3 may be a dialog
+    if [[ $ucfg =~ \"command\":[[:space:]]*\"([^\"]*python[^\"/]*)\" ]]; then py=${BASH_REMATCH[1]}; fi
+    "$py" "$detect" --state "$state/plan-tier.json" --quiet >/dev/null 2>&1 || true
+  fi
   # --model outranks every settings file: a project's own model pick (cwd or repo root) stops the injection
   for d in "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null || true)"; do
     [ -n "$d" ] && ucfg+=$(cat "$d/.claude/settings.json" "$d/.claude/settings.local.json" 2>/dev/null || true)
@@ -107,11 +116,17 @@ clamp() {
   [ "$v" -gt "$hi" ] && v=$hi
   printf '%s' "$v"
 }
-wf=$(clamp $(( avail_gib / 3 )) 1 8)
-sub=$(clamp $(( avail_gib / 2 )) 2 6)
+# ~1 subagent per free GiB (agents run in-process; their tool subprocesses are the cost). The ceiling is what
+# settings.json says for this machine: these numbers go in front of that file and may only lower it
+scfg=$(cat "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null || true)
+top_wf=12; top_sub=12
+if [[ $scfg =~ \"CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS\"[[:space:]]*:[[:space:]]*\"([0-9]{1,3})\" ]]; then top_wf=${BASH_REMATCH[1]}; fi
+if [[ $scfg =~ \"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\"[[:space:]]*:[[:space:]]*\"([0-9]{1,3})\" ]]; then top_sub=${BASH_REMATCH[1]}; fi
+wf=$(clamp $(( avail_gib * 2 / 3 )) 2 "$top_wf")
+sub=$(clamp "$avail_gib" 3 "$top_sub")
 export CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS="${CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS:-$wf}"
 export CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS="${CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS:-$sub}"
-if [ "$avail_gib" -lt 8 ]; then size=small; elif [ "$avail_gib" -lt 16 ]; then size=medium; else size=large; fi
+if [ "$avail_gib" -lt 4 ]; then size=small; elif [ "$avail_gib" -lt 8 ]; then size=medium; else size=large; fi
 
 mkdir -p "$state/launch-caps" 2>/dev/null || true
 printf '{"mem_available_mb":%s,"workflow_agents":%s,"subagents":%s,"size_guideline":"%s","ts":%(%s)T}\n' \
@@ -128,8 +143,8 @@ if [ "$has_settings" = 0 ]; then
   fi
 fi
 
-# scope MemoryHigh: CLAUDE_SCOPE_MEMORY_HIGH > oomguard.local.json memory_high > MemTotal minus 4 GiB for the
-# desktop, never below half of MemTotal (hooks/lib/oomguard_config.memory_cap_mb; bin/claude-tmux repeats it)
+# scope MemoryHigh: CLAUDE_SCOPE_MEMORY_HIGH > oomguard.local.json memory_high > a third of MemTotal, at least
+# 4 GiB, never more than half (installer/render.py machine_limits; bin/claude-tmux repeats it)
 mh=${CLAUDE_SCOPE_MEMORY_HIGH:-}
 if [ -z "$mh" ]; then
   ocfg=$(cat "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/oomguard.local.json" 2>/dev/null || true)
@@ -137,9 +152,10 @@ if [ -z "$mh" ]; then
 fi
 if [ -z "$mh" ]; then
   total_mb=$(( total_kb / 1024 ))
-  cap_mb=$(( total_mb - 4096 ))
-  [ "$cap_mb" -lt $(( total_mb / 2 )) ] && cap_mb=$(( total_mb / 2 ))
-  if [ "$total_mb" -le 0 ]; then mh=12G; else mh="${cap_mb}M"; fi
+  cap_mb=$(( total_mb / 3 ))
+  [ "$cap_mb" -lt 4096 ] && cap_mb=4096
+  [ "$cap_mb" -gt $(( total_mb / 2 )) ] && cap_mb=$(( total_mb / 2 ))
+  if [ "$total_mb" -le 0 ]; then mh=4G; else mh="${cap_mb}M"; fi
 fi
 
 # OOMPolicy= on a scope needs systemd >= 253: 249 (Ubuntu 22.04) refuses the whole systemd-run with

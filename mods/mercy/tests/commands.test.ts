@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { analyze, classifyArgv, commandKey, errorSignature, scriptKind } from '../hooks/lib/commands'
+import { classifyArgv, commandKey, errorSignature, scriptKind } from '../hooks/lib/commands'
 import { realCommand, splitSegments, words } from '../hooks/lib/shell'
+import { analyze } from './kinds'
 
 const kind = (cmd: string) => analyze(cmd).kinds
 
@@ -76,11 +77,6 @@ describe('classification', () => {
     expect(analyze('git -C repo push origin main').isPush).toBe(true)
     expect(kind('git status')).toEqual(['git'])
   })
-  test('an automatic golive run commits and pushes through child processes', () => {
-    expect(analyze('python3 scripts/golive.py --yes-automatic --skip push').isCommit).toBe(true)
-    expect(analyze('py -3 scripts\\golive.py --from merge --yes-automatic').isCommit).toBe(true)
-    expect(analyze('python3 scripts/golive.py --plan').isCommit).toBe(false)
-  })
   test('text that merely mentions a server is not one', () => {
     expect(analyze('grep "npm run dev" README.md').isServer).toBe(false)
     expect(analyze('echo vite').isServer).toBe(false)
@@ -110,8 +106,8 @@ describe('classification', () => {
   })
 })
 
-describe('audit 2026-10-05', () => {
-  test('package-manager directory options do not hide the script (H-01)', () => {
+describe('spellings that hid what a command does', () => {
+  test('package-manager directory options do not hide the script', () => {
     expect(analyze('npm --prefix server run dev-http').isServer).toBe(true)
     expect(analyze('pnpm -C web dev').isServer).toBe(true)
     expect(analyze('yarn --cwd web start').isServer).toBe(true)
@@ -121,7 +117,7 @@ describe('audit 2026-10-05', () => {
     expect(kind('npm --prefix server run build')).toEqual(['build'])
     expect(kind('npm --prefix=server test')).toEqual(['test'])
   })
-  test('bare vitest watches unless told not to (H-03)', () => {
+  test('bare vitest watches unless told not to', () => {
     for (const cmd of ['vitest', 'npx vitest src/x.test.ts', 'vitest --coverage']) {
       expect(analyze(cmd).isWatch, cmd).toBe(true)
     }
@@ -130,7 +126,7 @@ describe('audit 2026-10-05', () => {
       expect(analyze(cmd).verify, cmd).toEqual(['test'])
     }
   })
-  test('a masked exit status is no evidence (H-02)', () => {
+  test('a masked exit status is no evidence', () => {
     expect(analyze('npm test 2>&1 | tail -20').verify).toEqual([])
     expect(analyze('npm run build; echo done').verify).toEqual([])
     expect(analyze('npm test || true').verify).toEqual([])

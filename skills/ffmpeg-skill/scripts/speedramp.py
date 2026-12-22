@@ -16,11 +16,14 @@ Examples:
   python3 speedramp.py clip.mp4 --segment 0-2:2.0 --segment 2-6:1.0
 """
 import argparse
+import math
+import re
 import sys
 from fractions import Fraction
 from typing import Any, List, Tuple
 
-from _common.decision import atempo_chain_with_lead, av_trim, conform_filter, delivered_rate, frame_durations, frame_rate, grid_at_or_after, stream_starts
+from _common.decision import atempo_chain_with_lead, av_trim, conform_filter, delivered_rate, frame_durations, frame_rate, grid_at_or_after, on_frame, stream_starts
+from _common.runner import with_mapped_chapters
 from _common import add_common, apply_common, aac_args, default_output, die, emit, ffmpeg_base, info, probe, run, video_args, X264_PRESETS, fmt_secs, time_arg
 from _common.emit import input_length, refuse_still
 
@@ -63,21 +66,33 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input")
     ap.add_argument("-o", "--output", help="output file (default: <name>_ramp.<ext>)")
-    ap.add_argument("--segment", action="append", required=True, dest="segments",
-                     help=f"START-END:FACTOR, repeatable; segments must cover 0..duration with no gaps or overlaps, in order. FACTOR is {MIN_SPEED}..{MAX_SPEED} (2.0 = twice as fast, 0.5 = half speed)")
+    ap.add_argument("--segment", action="append", dest="segments",
+                     help=f"one step of the ramp as START-END:FACTOR, repeatable; segments must cover 0..duration with no gaps or overlaps, in order. FACTOR is {MIN_SPEED}..{MAX_SPEED} (2.0 = twice as fast, 0.5 = half speed)")
+    ap.add_argument("--speed", metavar="FACTOR", help="instead of --segment: one span at this speed, the rest at 1x (--speed 2 --start 3 --end 4)")
+    ap.add_argument("--start", metavar="TIME", help="--speed: span start (default 0)")
+    ap.add_argument("--end", metavar="TIME", help="--speed: span end (default: the end)")
     ap.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
     ap.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
 
-    segments = [parse_segment(s) for s in args.segments]
+    if bool(args.segments) == (args.speed is not None):
+        die("give the ramp as --segment START-END:FACTOR (repeatable) or as one span, --speed FACTOR [--start TIME] [--end TIME]; one of the two")
+    if args.speed is None and (args.start or args.end):
+        die("--start and --end are the span of --speed; with --segment each START-END is in the segment")
+    segments = [parse_segment(s) for s in args.segments or ()]
     segments.sort(key=lambda s: s[0])
     meta = probe(args.input)
     if not meta.get("video"):
         die("input has no video stream")
     refuse_still(meta, args.input, "--segment ranges are times in a clip, and a still has none")  # not "0..0.000" (#531)
     dur = input_length(meta)
+    if args.speed is not None:  # one span (#676): the 1x pieces around it are what --segment would be given
+        if not re.fullmatch(r"\d+(\.\d*)?|\.\d+", args.speed):
+            die(f"--speed takes one FACTOR, got {args.speed!r}; several spans are --segment START-END:FACTOR, repeated")
+        a, b = time_arg(args.start or "0", "--start"), time_arg(args.end, "--end") if args.end else dur
+        segments = [parse_segment(f"{x!r}-{y!r}:{f}") for x, y, f in ((0.0, a, "1"), (a, b, args.speed), (b, dur, "1")) if y - x > 1e-3 or f != "1"]
     if abs(segments[0][0] - 0.0) > 0.01:
         die(f"segments must start at 0, first segment starts at {segments[0][0]:g}")
     if abs(segments[-1][1] - dur) > 0.5:
@@ -105,12 +120,12 @@ def main() -> int:
     # closed on r_frame_rate, -r then resampled the joined picture and it drifted 113 ms late (#512)
     out_rate = delivered_rate(meta) or rate
     srate = int((meta.get("audio") or {}).get("sample_rate") or 0)
-    bounds = [v0] + [grid_at_or_after(end, v0, rate) for _, end, _ in segments[:-1]]
+    bounds = [v0] + [grid_at_or_after(on_frame(end, v0, rate), v0, rate) for _, end, _ in segments[:-1]]  # (#653)
     retimed = 0.0  # where the segment starts on the output's clock
     for i, (start, end, factor) in enumerate(segments):
         vlabel, alabel = f"v{i}", f"a{i}"
         to_eof = i == len(segments) - 1 and last_runs_to_eof
-        seg_end = None if to_eof else (bounds[i + 1] if i + 1 < len(bounds) else grid_at_or_after(end, v0, rate))
+        seg_end = None if to_eof else (bounds[i + 1] if i + 1 < len(bounds) else grid_at_or_after(on_frame(end, v0, rate), v0, rate))
         if seg_end is not None and seg_end <= bounds[i] + 1e-6:
             # both ends on the same frame: the trims would be empty and the factor reach no frame
             die(f"--segment {start:g}-{end:g}:{factor:g} holds no frame: both ends fall on the frame at "
@@ -171,6 +186,12 @@ def main() -> int:
         cmd += aac_args()
     else:
         cmd += ["-an"]
+    edges = bounds + [math.inf]
+
+    def ramped(t: float) -> float:
+        # a source time on the output's clock: each segment's share of it at that segment's factor
+        return sum(max(0.0, min(t, edges[i + 1]) - edges[i]) / f for i, (_, _, f) in enumerate(segments)) - v0
+    cmd = with_mapped_chapters(cmd, meta, ramped, None)  # chapters follow the ramp (#470)
     cmd.append(output)
     run(cmd)
 

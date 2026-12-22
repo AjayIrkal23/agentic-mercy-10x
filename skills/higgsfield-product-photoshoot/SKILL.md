@@ -1,34 +1,13 @@
 ---
-version: 0.13.0
 name: higgsfield-product-photoshoot
-description: 'Brand-quality product images through Higgsfield product-photoshoot prompt enhancement: studio,
-  lifestyle, hero/banner, carousel, ad creative, virtual try-on, restyle.'
+description: 'Photograph a real product with Higgsfield: studio and lifestyle shots, hero banners, carousels, ad creatives and virtual try-on, with the product kept true to its reference. Use when a picture has to show the user''s own product. Not for listing cards with text (higgsfield-marketplace-cards).'
 argument-hint: '[--mode <mode>] [--count N] [prompt]'
 allowed-tools: Bash
-when_to_use: Product photo, studio shot, lifestyle or hands-on closeup, Pinterest pin, Meta ad creative,
-  a model wearing the product. Not for images without a product (higgsfield-generate) or marketplace cards;
-  never freehand the prompt.
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - product photo
-    - product shot
-    - studio shot
-    - lifestyle image
-    - virtual try-on
-    - ad creative
-    - meta ads
-    - pinterest pin
-    - hero banner image
-    - product photoshoot
-    intents:
-    - design
 ---
 
-> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.
+> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.
+>
+> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.
 
 # Product Photoshoot
 
@@ -40,7 +19,7 @@ Before any other command:
 
 1. If `higgsfield` is not on `$PATH`, install it:
    ```bash
-   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)
+   # the installer is the user's step: say that the tool is missing and use the connector
    ```
 2. If `higgsfield account status` fails with `Session expired` / `Not authenticated`, ask the user to run `higgsfield auth login` (interactive) and wait for confirmation.
 

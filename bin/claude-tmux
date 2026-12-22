@@ -28,9 +28,10 @@ if [ -z "$mh" ]; then
   fi
   case "$total_kb" in ''|*[!0-9]*) total_kb=0 ;; esac
   total_mb=$(( total_kb / 1024 ))
-  cap_mb=$(( total_mb - 4096 ))
-  [ "$cap_mb" -lt $(( total_mb / 2 )) ] && cap_mb=$(( total_mb / 2 ))
-  if [ "$total_mb" -le 0 ]; then mh=12G; else mh="${cap_mb}M"; fi
+  cap_mb=$(( total_mb / 3 ))
+  [ "$cap_mb" -lt 4096 ] && cap_mb=4096
+  [ "$cap_mb" -gt $(( total_mb / 2 )) ] && cap_mb=$(( total_mb / 2 ))
+  if [ "$total_mb" -le 0 ]; then mh=4G; else mh="${cap_mb}M"; fi
 fi
 # OOMPolicy= on a scope needs systemd >= 253 (249 on Ubuntu 22.04 refuses the whole systemd-run): bin/claude's rule
 oom=(-p OOMPolicy=continue)

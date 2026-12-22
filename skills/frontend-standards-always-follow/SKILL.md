@@ -1,34 +1,18 @@
 ---
 name: frontend-standards-always-follow
-description: "Always-on frontend baseline for any web UI, React, Next.js, Vite, dashboard, component, CSS, client-data, hook, state, styling, browser-UX, or frontend-performance work: route/component split, styling ownership layers, type ownership, 250-line file cap, reuse-first. Load this baseline; companion skills surface via their own paths."
-when_to_use: Use at the start of any frontend task and whenever a .tsx/.jsx file, a src CSS file, or a Vite/Next config is touched.
-paths:
-  - "**/*.{tsx,jsx}"
-  - "**/src/**/*.css"
-  - "**/vite.config.*"
-  - "**/next.config.*"
-metadata:
-  schema: 1
-  category: frontend
-  surfaces: [frontend]
-  platforms: [linux, darwin, windows]
-  token-cost: 1188
-  triggers:
-    keywords: [frontend change, frontend task, react, next.js, vite, component, css, styling, hook, state, dashboard, browser ux, client data, frontend performance, baseline]
-    paths: [.tsx, .jsx, /components/, /pages/, /hooks/, /store/, /routes/, /router/, /views/, src/types/, src/schemas/, slice., reducer., selector., use-]
-    intents: [frontend, implement, refactor]
+description: "The owner's frontend baseline: page and component split, who owns styling and types, 250-line files, reuse first, no client-side filtering of server data. Use before planning, writing or reviewing any web UI: page, component, hook, state, CSS."
 ---
 # Frontend Standards Always Follow
 
 > **React Native / Expo files** match this skill's globs too; its DOM, CSS and Tailwind
 > rules do not apply there. Load `expo-react-native` and the mobile app's own `CLAUDE.md`.
 
-> **Baseline first.** Load this skill at the start of any frontend task. Companion skills
-> surface natively via their own `paths:` as you touch matching files — do not bulk-load them:
+> **Baseline first.** Load this skill at the start of any frontend task. The companion skills do
+> not load by themselves: load the ones the change needs, not all of them:
 > `frontend-structure-standards` (src layout) · `frontend-response-handling` (API modules) ·
 > `frontend-server-data-patterns` (tables/lists/queries) · `react-hooks-patterns` (hooks) ·
 > `tailwind-design-system` + `shadcn` (CSS/tokens/components) · `motion-dev` (motion) ·
-> `frontend-ui-engineering` (components) · `webapp-testing` (specs/e2e) ·
+> `ui-floor-check` (finished screens) · `webapp-testing` (specs/e2e) ·
 > `vite-react-best-practices` (Vite config) · `modern-web-guidance` (native HTML/CSS/web-platform
 > features + Baseline support — search it before adding JS or a dependency) · `code-review-and-quality` (review).
 
@@ -74,7 +58,7 @@ This is the always-on frontend baseline. Apply it to any frontend task; the comp
 - `frontend-response-handling` for API parsing, normalized errors, and backend-driven list behavior.
 - `frontend-server-data-patterns` for tables, lists, search, and query-state flows.
 - `react-hooks-patterns` for complex local state, effects, refs, reducers, or custom hook extraction.
-- `tailwind-design-system`, `shadcn`, `frontend-ui-engineering`, or `motion-dev` only when the task explicitly needs them.
+- `tailwind-design-system`, `shadcn`, `ui-floor-check`, or `motion-dev` only when the task explicitly needs them.
 
 ## Completion Checklist
 

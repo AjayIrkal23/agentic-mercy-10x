@@ -1,46 +1,20 @@
 ---
 name: debug-broken-ui
-description: Find out why something in a running web app does not work, when the console is empty and
-  the code looks correct. Reads the click, the request, the store and the console together and returns
-  the file:line to open. Use when a button does nothing, a form will not submit, data will not load, a
-  page renders blank or stale, a modal will not close, or the user says "it's broken" and the code review
-  says it is fine.
+description: 'Find why something in a running web app does nothing although the console is empty and the code looks right: click, request, store and console read together, down to file and line. Use when a button, form or page is dead, blank or stale. Needs the Reticle server and an app that is already running.'
 license: Apache-2.0
 metadata:
-  version: 3.3.0
+  version: 4.3.0
   homepage: https://www.reticle.sh
   repository: https://github.com/reticlehq/reticle
-  category: frontend
-  surfaces:
-  - frontend
-  requires_mcp: reticle
-  triggers:
-    keywords:
-    - reticle
-    - button does nothing
-    - form will not submit
-    - silent failed request
-    - page renders blank
-    - data will not load
-    paths:
-    - '**/*.{tsx,jsx,vue,svelte,astro}'
-    intents:
-    - DEBUG
-  guard: Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running
-    app.
-when_to_use: A button does nothing, a form will not submit, data will not load, a page renders blank or
-  stale, a silent failed request — in a web app the user is already running. Needs the reticle MCP connected.
 ---
 
-> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted. `debug-investigation` stays the doctrine; Reticle is the evidence tool.
-
-> **ECC graft (ecc:skills/click-path-audit@25278e7d):** trace click → handler → store touchpoint → request → render, and list every touchpoint with `file:line` before proposing a fix.
+> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead.
 
 # The app is broken and the code looks fine
 
 Reading the source again will not tell you why. The evidence is in the running app, and most of it never reaches the screen: the request that failed, the store that never moved, the handler that was never bound, the element covered by something invisible.
 
-**Reticle** reads all of it from inside the page. Not installed? Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide: the [`install-and-verify`](https://github.com/reticlehq/reticle/blob/main/skills/install-and-verify/SKILL.md) skill.
+**Reticle** reads all of it from inside the page.
 
 ## Do not start by guessing. Start by reproducing.
 
@@ -72,8 +46,8 @@ reticle_look({ action: "state", sessionId, store })
 | `2xx` but nothing changed | the app never read the response: verdict says `outcome_unread` | usually a real bug in the success path |
 | Request fine, DOM fine, **store stale** | UI-vs-state desync, invisible to any screenshot | `reticle_look { action: "state" }` is the only witness; this is the highest-value read here |
 | Click did nothing, no error | the control is dead, occluded, or disabled | `reticle_look { action: "element" }` returns `occluded`, `box` (0×0), `styles.cursor`, `opacity` |
-| Element "not found" that you can see | virtualised list has not mounted it | `reticle_scroll_to`. A `query` that misses is not evidence of absence |
-| Looks logged in, behaves logged out | the token never persisted | `reticle_storage` |
+| Element "not found" that you can see | virtualised list has not mounted it | `reticle_run({ tool: "reticle_scroll_to", args: { by: "text", value } })`. A `find` that misses is not evidence of absence |
+| Looks logged in, behaves logged out | the token never persisted | `reticle_run({ tool: "reticle_storage", args: {} })` |
 | Console error that predates your click | a pre-existing fault, not your bug | call it out before continuing |
 
 ## Get the file, not a theory

@@ -1,84 +1,43 @@
 ---
 name: verification-loop
-description: 'Verification before claiming done: run the repo''s own build, type, lint and test commands, scan changed security-sensitive files with semgrep, and read the output before any claim.'
-when_to_use: Use before claiming any work complete, fixed, or passing, and before opening a PR.
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - general
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 560
-  origin: ECC
-  triggers:
-    keywords:
-    - verify it works
-    - verify the change
-    - run the checks
-    - before claiming done
-    - before i merge
-    - is it passing
-    - quality gates
-    - verification
-    paths: []
-    intents:
-    - VERIFY
+description: "Proving that work is done with the repository's own checks, and the form of the report. Use before saying done, fixed or passing, when he writes \"are you sure\", and before a commit, a pull request or a deploy."
 ---
-# Verification Loop
+# Checking that it works
 
-Evidence before assertions. A claim ("fixed", "passing", "done") needs a command you ran
-in this turn and its output, read by you.
+A claim is as good as the command behind it, run after the last edit, with its output read.
 
-## 1. Find the repo's commands (do not guess)
+## 1. Go back to the request
 
-Read, in order: the repo's `CLAUDE.md` / `AGENTS.md` / `CODEX.md`, then the manifest
-(`package.json` scripts, `Makefile`, `pyproject.toml`, `go.mod`, `Cargo.toml`), then CI
-(`.github/workflows/*`). Use exactly what they declare, from the package root they declare
-(monorepos: `npm --prefix server run build`, not the root script). Examples, only when
-the repo names them:
+List every separate thing he asked for. For each one: done, not done, or changed, and what shows it. This finds more than the test suite does.
 
-| Stack | build / types | lint | tests (one-shot) |
-|---|---|---|---|
-| Node/TS | `npm run build`, `npx tsc --noEmit` | `npm run lint` | `npm test` (vitest: `vitest run`, never bare `vitest`) |
-| Python | `pyright` / `mypy` if configured | `ruff check .` | `python3 -m pytest -q` |
-| Go | `go build ./...` | `go vet ./...` / `golangci-lint run` | `go test ./... -race` |
+## 2. Use the repository's commands
 
-Never start dev servers, watchers or the app to "check"; the user runs those.
+They are in its `CLAUDE.md`, then the manifest (`package.json`, `Makefile`, `pyproject.toml`, `go.mod`), then CI. Run them from the package
+that owns the code (`npm --prefix server run build`, not the root script). Smallest first: the test of the change, types and lint of the
+package, the package's full tests, and the build when imports, config or routes changed.
 
-## 2. Run, smallest scope first, then the suite
+One-shot commands only: `vitest run` instead of `vitest`, no servers and no watchers. He runs the app.
 
-1. The test you wrote or the one that covers the change; watch it pass (and, for new
-   behaviour, watch it fail first).
-2. Types and lint for the touched package.
-3. The package's full test command. A failure you did not cause is still reported, by
-   name.
-4. Build, when the change can break it (config, imports, types, routing).
+## 3. Look at the real thing
 
-## 3. Security and hygiene on the diff
+- Something visible: look at it at phone and desktop size, in the app he has open or in the build shown from its folder (how:
+  `ui-floor-check`). If you could not see it rendered, that is the first line of the report.
+- An endpoint: call it, including one refusal. A script: run it on a copy and look at what it wrote.
+- Data: count before and after.
+- A bug: repeat the steps that failed.
 
-- Auth, session, middleware, input handling or API files changed →
-  `mcp__semgrep__semgrep_scan` on those files (fallback: the `semgrep` CLI). Secrets are
-  found by semgrep and the repo's secret scanner, not by ad hoc greps.
-- `git diff --stat` and read each hunk: unintended edits, debug output left in, new files
-  you forgot, files over the repo's size limit.
-- Coverage: only report it when the repo defines a threshold; do not invent one.
+## 4. Read the diff once
 
-## 4. Report
+`git diff --stat`, then each hunk: edits nobody asked for, debug output, a file that was forgotten, callers of anything renamed, documents
+that are wrong now. Changes to login, permissions, input or an API get a semgrep scan of those files.
+
+## 5. Report
 
 ```
-VERIFY
-  tests:   <command> -> <final line, e.g. "42 passed, 1 skipped">
-  types:   <command> -> <errors or "clean">
-  lint:    <command> -> <errors/warnings or "clean">
-  build:   <command> -> <ok / error> (or "not run: <reason>")
-  semgrep: <files> -> <findings or "0"> (or "n/a: no security-sensitive files")
-  diff:    <N files>, unintended changes: <none / list>
-  NOT VERIFIED: <what needs a running app, device or real database>
+WORKS:       <each request, with what proved it>
+CHECKS:      <command> -> <its last line, as printed>
+FAILED:      <what, the exact message, caused by this change or older>
+NOT CHECKED: <what needs his eyes, a device, real data or production>
 ```
 
-"Ready" only when every run line is clean and the NOT VERIFIED list is stated.
-
-ECC graft: `references/ecc-note.md` — provenance note; same origin, nothing new to add.
+A failure that was there before is still named. If a check cannot run here, say which and why. "Should work" belongs under NOT CHECKED.

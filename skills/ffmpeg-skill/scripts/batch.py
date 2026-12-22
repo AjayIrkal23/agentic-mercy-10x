@@ -34,11 +34,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from _common import STATE, add_common, apply_common, child_args, die, emit, info, run_tool, MEDIA_EXT as _MEDIA_EXT
-from _common.runner import (with_flags, HW_FORCED_ENV, OWNED_ENV, _OutputLock, add_hw_orchestrator_args, copy_to_sibling, env_hw, read_json,
+from _common.runner import (with_flags, ENCODE_ENV, HW_FORCED_ENV, OWNED_ENV, _OutputLock, add_hw_orchestrator_args, copy_to_sibling, env_hw, read_json,
                             owned_identity, stop_children)
 from _common.emit import absorb_stage_hw, audit, note, record_skip, shown, steps_encoder_report, warn
 from _common.decision import NO_DEFAULT_ENCODE_EXT, brand_asset_files, rebase_project_paths
-from _common.runner import parse_json
+from _common.runner import parse_json, refuse_outside_roots, _STOPPING
 
 HERE = Path(__file__).resolve().parent
 MEDIA_EXT = {e for e in _MEDIA_EXT if e not in (".png", ".jpg", ".jpeg", ".webp")}  # one list (_common); a batch walks media, not stills
@@ -251,11 +251,13 @@ def gpu_key() -> str:
     not the CPU's bytes, so a --hw output is never served to a --no-hw run or the other way round
     (render.py's cache_key folds the same two variables in). Read after apply_common(), which has
     exported --hw/--no-hw to the steps. '' when every step encodes on the CPU -- no flag and no
-    $FFMPEG_SKILL_HW, or --no-hw -- so the keys of a cache written before --hw existed still hit."""
+    $FFMPEG_SKILL_HW, or --no-hw -- so the keys of a cache written before --hw existed still hit.
+    $FFMPEG_SKILL_ENCODE, when set, is part of it too: it sets the steps' encoder defaults (#576)."""
+    policy = os.environ.get(ENCODE_ENV, "").strip()
     if not env_hw():
-        return ""
+        return f":encode={policy}" if policy else ""
     # the variable alone leaves export.py's delivery presets on the CPU; --hw puts them on the GPU
-    return ":hw" if os.environ.get(HW_FORCED_ENV) == "1" else ":hw-env"
+    return (":hw" if os.environ.get(HW_FORCED_ENV) == "1" else ":hw-env") + (f":encode={policy}" if policy else "")
 
 
 JOBS_CAP = 8   # beyond this, concurrent encodes contend for the same cores and memory
@@ -790,11 +792,11 @@ def cached_output_changed(hit: Dict[str, Any], recipe: "Optional[Dict[str, Any]]
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder")
-    ap.add_argument("--recipe", required=True, help="batch.json")
-    ap.add_argument("--force", action="store_true", help="ignore the cache and redo everything")
+    ap.add_argument("--recipe", required=True, help="batch.json, the recipe (config) file")
+    ap.add_argument("--force", action="store_true", help="ignore the cache (no cache read) and redo everything")
     ap.add_argument("--watch", type=float, help="keep polling the folder every N seconds")
     ap.add_argument("--jobs", default="1", metavar="N",
-                    help="process N files at once, or 'auto' for min(cpu_count, 4). Capped at "
+                    help="process N files at once (in parallel, N workers), or 'auto' for min(cpu_count, 4). Capped at "
                          "min(N, cpu_count, 8): every item is already an ffmpeg that threads "
                          "across cores, so more than a few contend rather than go faster. "
                          "Default 1, which is 1.16's behaviour exactly.")
@@ -850,6 +852,8 @@ def main() -> int:
     # the children refuse an output whose directory does not exist, under --dry-run too, so the
     # directories are created for the plan as well -- and removed again afterwards when a dry
     # run created them and left them empty (a plan leaves nothing behind, sweep F15)
+    for d in (outdir, work):  # its cache, deliveries and intermediates are written here (#572)
+        refuse_outside_roots(str(d), "output")
     created = [d for d in (outdir, work) if not d.exists()]
     outdir.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -925,6 +929,9 @@ def main() -> int:
             # a second signal while the first one's stop runs (Ctrl-C reaches the whole group, and a
             # parent then sends SIGTERM): raising again broke into the stop or the table, and the
             # exit code became the second signal's (#510 review; runner._on_signal() does the same)
+            return
+        if _STOPPING["held"]:  # a step started and not yet watched: handled once it is (#465)
+            _STOPPING["pending"] = (_interrupt, signum)
             return
         interrupted["signal"] = signum
         _STOP.set()
@@ -1393,8 +1400,11 @@ def main() -> int:
     if unverified and not STATE.dry_run:
         note(f"{len(unverified)} item(s) completed but did not verify everything they wrote (see each row's unverified): "
              + ", ".join(unverified[:5]) + (" ..." if len(unverified) > 5 else ""))
+    # A successful watch summary is printed after Ctrl-C between passes. Keep the completed
+    # item results without starting another round of probes after the user asked to stop.
     emit(None, verification=[{"step": "item", "file": r["file"], "ok": bool(r.get("verified"))} for r in results]
          if not STATE.dry_run else [],
+         verification_paths=[] if args.watch else [r["file"] if r.get("written") is False else r["output"] for r in results],
          results=results, processed=done, total=len(results),
          jobs=jobs, jobs_requested=requested, wall_seconds=round(time.time() - started, 1),
          item_seconds_total=round(sum(float(r.get("seconds") or 0) for r in results), 1),

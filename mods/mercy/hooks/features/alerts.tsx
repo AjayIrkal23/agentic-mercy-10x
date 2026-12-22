@@ -11,7 +11,7 @@ import { clip, duration } from '../lib/format'
 import { hostOffsetMinutes, noteError, rt, ui } from '../lib/runtime'
 import { PREFS_KEY } from '../lib/specs'
 import type { Cmd } from '../lib/winalerts'
-import { toastCmd } from '../lib/winalerts'
+import { macToastCmd, toastCmd } from '../lib/winalerts'
 
 const DECK = { plugin: 'mercy', key: 'deck' } as const
 const WAITING = /^(?:permission_prompt|elicitation_dialog|agent_needs_input)$/
@@ -82,14 +82,25 @@ async function play($: EngineInterface, kind: SoundKind, turnMs?: number): Promi
   $.clock.after(0, () => void sound($, kind))
 }
 
-/** A desktop notification (quiet hours and the `notify` flag honoured). */
+/** A desktop notification (quiet hours and the `notify` flag honoured). Outside Windows the program that is there shows it. */
 export async function notify($: EngineInterface, title: string, body: string, urgency: 'normal' | 'critical', kind?: SoundKind): Promise<void> {
   if (!ui().notify || quietNow(await $.clock.now())) return
-  const cmd = toastCmd(title, body, urgency, rt.windows, kind, rt.systemRoot)
-  $.clock.after(0, () => void $.process.run(cmd.argv, runInit(cmd, 5000)).then(
-    r => (r.exitCode === 0 ? undefined : failedOnce('notify', r)),
-    err => failedOnce('notify', err instanceof Error ? err : new Error(String(err))),
-  ))
+  const cmds = [toastCmd(title, body, urgency, rt.windows, kind, rt.systemRoot), ...(rt.windows ? [] : [macToastCmd(title, body)])]
+  $.clock.after(0, () => void show($, cmds))
+}
+
+async function show($: EngineInterface, cmds: readonly Cmd[]): Promise<void> {
+  let failure: Parameters<typeof failedOnce>[1] | undefined
+  for (const cmd of cmds) {
+    try {
+      const r = await $.process.run(cmd.argv, runInit(cmd, 5000))
+      if (r.exitCode === 0) return
+      failure ??= r
+    } catch (err) {
+      failure ??= err instanceof Error ? err : new Error(String(err))
+    }
+  }
+  if (failure) failedOnce('notify', failure)
 }
 
 function firstLine(text: string): string {

@@ -1,16 +1,11 @@
-"""W7 (Windows parity v4.1): doctor rows on Windows, tested on every OS.
-
-secret-perms reads the DACL as SDDL (SIDs, no locale), junctions count as links, the rendered
-hook command is run once, the doctor probes 127.0.0.1. (The mods-runtime and encoding half is
-in test_doctor_win_mods.py.) icacls and the shell are injected, never the box's own."""
+"""doctor row ``secret-files`` on Windows, tested on every system: the access list is read as SDDL (no translated names), and
+``icacls`` and ``whoami`` are replaced."""
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
 
 import pytest
 
@@ -20,8 +15,6 @@ for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks")):
         sys.path.insert(0, _p)
 
 import doctor_host  # noqa: E402
-import doctor_hook  # noqa: E402
-import links  # noqa: E402
 
 ME = "S-1-5-21-1-2-3-1000"
 OTHER = "S-1-5-21-9-9-9-1004"
@@ -166,117 +159,6 @@ def test_dot_claude_json_is_checked_on_posix_too(tmp_path):
     assert st == "WARN" and ".claude.json" in det
 
 
-# --- A6-10: junctions are links too ------------------------------------------------- #
-def test_find_symlinks_lists_an_ntfs_junction(tmp_path, monkeypatch):
-    (tmp_path / "plain").mkdir()
-    (tmp_path / "junc").mkdir()
-    monkeypatch.setattr(os.path, "isjunction", lambda p: Path(p).name == "junc", raising=False)
-    assert links.find_symlinks(tmp_path) == [tmp_path / "junc"]
-
-
-# --- A6-12: the rendered hook command runs --------------------------------------- #
-def _settings(root, command="py -3 /x/hooks/dispatch.py pre-tool-use"):
-    (root / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
-        {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}), encoding="utf-8")
-    return command
-
-
-def test_hook_command_passes_on_json_and_fails_on_a_missing_interpreter(tmp_path):
-    cmd = _settings(tmp_path)
-    got: list = []
-
-    def ok(command, payload, env):
-        got.append((command, json.loads(payload), env))
-        return 0, "{}"
-    assert doctor_hook.check_hook_command(tmp_path, False, run=ok)[0] == "PASS"
-    command, payload, env = got[0]
-    assert command == cmd and payload["hook_event_name"] == "PreToolUse" and payload["tool_name"] == "Bash"
-    assert env["CLAUDE_HOOK_DOCTOR"] == "1"
-    for var in ("CLAUDE_HOOK_STATE_DIR", "CLAUDE_HOOK_TELEMETRY_DIR", "CLAUDE_HOOK_DOTSTATE_DIR"):
-        assert env[var] and not Path(env[var]).is_relative_to(tmp_path), var
-    assert doctor_hook.check_hook_command(tmp_path, False, run=lambda *a: (127, ""))[0] == "FAIL"
-    assert doctor_hook.check_hook_command(tmp_path, False, run=lambda *a: (0, "not json"))[0] == "FAIL"
-    assert doctor_hook.check_hook_command(tmp_path, False, run=lambda *a: (0, ""))[0] == "FAIL"
-
-
-def test_hook_command_skips_without_settings_and_runs_under_ci_when_one_exists(tmp_path):
-    """A6v2-04: the CI rehearsal renders a settings.json, so --ci still proves `py -3` under the hook shell."""
-    never = lambda *a: pytest.fail("must not run")  # noqa: E731
-    assert doctor_hook.check_hook_command(tmp_path, False, run=never)[0] == "SKIP"
-    assert doctor_hook.check_hook_command(tmp_path, True, run=never)[0] == "SKIP"
-    _settings(tmp_path)
-    assert doctor_hook.check_hook_command(tmp_path, True, run=lambda *a: (0, "{}"))[0] == "PASS"
-    assert doctor_hook.check_hook_command(tmp_path, True, run=lambda *a: (127, ""))[0] == "FAIL"
-
-
-def test_hook_command_fails_when_settings_carry_no_pre_tool_use_command(tmp_path):
-    (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
-    assert doctor_hook.check_hook_command(tmp_path, False, run=lambda *a: (0, "{}"))[0] == "FAIL"
-
-
-def test_hook_command_default_runner_uses_a_shell_stdin_and_redirected_state(tmp_path):
-    script = tmp_path / "hook.py"
-    script.write_text("import json, os, sys\njson.load(sys.stdin)\n"
-                      "print(json.dumps({'doctor': os.environ.get('CLAUDE_HOOK_DOCTOR')}))\n", encoding="utf-8")
-    _settings(tmp_path, f'"{Path(sys.executable).as_posix()}" "{script.as_posix()}"')
-    st, det = doctor_hook.check_hook_command(tmp_path, False)
-    assert st == "PASS", det
-
-
-def _fake_git(tmp_path, with_bash=True):
-    """`<root>/cmd/git.exe` beside `<root>/bin/bash.exe`: the Git for Windows layout."""
-    (tmp_path / "git" / "cmd").mkdir(parents=True)
-    (tmp_path / "git" / "cmd" / "git.exe").write_text("", encoding="utf-8")
-    if with_bash:
-        (tmp_path / "git" / "bin").mkdir()
-        (tmp_path / "git" / "bin" / "bash.exe").write_text("", encoding="utf-8")
-    return tmp_path / "git" / "cmd" / "git.exe", tmp_path / "git" / "bin" / "bash.exe"
-
-
-def _spy_shell(monkeypatch, tmp_path, *, env_bash=None, git="none", windows=True):
-    """Call `doctor_hook._shell` with subprocess.run recorded; the argv Claude Code's shell would get."""
-    seen: list = []
-    monkeypatch.setattr(doctor_hook.plat, "IS_WINDOWS", windows)
-    monkeypatch.setattr(doctor_hook.subprocess, "run", lambda argv, **kw: seen.append((argv, kw)) or
-                        subprocess.CompletedProcess(argv, 0, "{}", ""))
-    monkeypatch.setattr(doctor_hook.shutil, "which", lambda n, *a, **k: git if n == "git" and git != "none" else None)
-    if env_bash is None:
-        monkeypatch.delenv("CLAUDE_CODE_GIT_BASH_PATH", raising=False)
-    else:
-        monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", str(env_bash))
-    doctor_hook._shell("py -3 x.py", "{}", {})
-    return seen[0]
-
-
-def test_hook_command_runs_under_git_bash_found_beside_git_when_the_variable_is_unset(monkeypatch, tmp_path):
-    """P4: Claude Code runs hooks under Git Bash on Windows; a bash-only breakage (a backslash path in the
-    command) must show in the row, so fall back to `<git>/../../bin/bash.exe` as doctor_basetools does."""
-    git, bash = _fake_git(tmp_path)
-    argv, kw = _spy_shell(monkeypatch, tmp_path, git=str(git))
-    assert argv == [str(bash), "-c", "py -3 x.py"] and kw["shell"] is False
-
-
-def test_hook_command_prefers_the_named_bash_over_the_git_one(monkeypatch, tmp_path):
-    git, _bash = _fake_git(tmp_path)
-    named = tmp_path / "other-bash.exe"
-    named.write_text("", encoding="utf-8")
-    assert _spy_shell(monkeypatch, tmp_path, env_bash=named, git=str(git))[0][0] == str(named)
-
-
-def test_hook_command_falls_back_to_the_shell_without_any_bash(monkeypatch, tmp_path):
-    git, _bash = _fake_git(tmp_path, with_bash=False)
-    argv, kw = _spy_shell(monkeypatch, tmp_path, git=str(git))
-    assert argv == "py -3 x.py" and kw["shell"] is True
-    argv, kw = _spy_shell(monkeypatch, tmp_path, env_bash=tmp_path / "missing.exe")
-    assert argv == "py -3 x.py" and kw["shell"] is True
-
-
-def test_hook_command_uses_the_posix_shell_off_windows(monkeypatch, tmp_path):
-    git, _bash = _fake_git(tmp_path)
-    argv, kw = _spy_shell(monkeypatch, tmp_path, git=str(git), windows=False)
-    assert argv == "py -3 x.py" and kw["shell"] is True  # `sh -c`, as Claude Code's hook runner
-
-
 # --- SEC1-04: icacls / whoami come from %SystemRoot%\System32, never a PATH or cwd lookup ---- #
 def _spy_run(monkeypatch, stdout=""):
     seen: list = []
@@ -304,15 +186,3 @@ def test_icacls_and_whoami_fall_back_to_the_bare_name_without_systemroot(monkeyp
     doctor_host._icacls_save(tmp_path / "f")
     doctor_host._user_sid()
     assert [a[0] for a in seen] == ["icacls", "whoami"]
-
-
-# --- A6-08: the doctor probes 127.0.0.1 (IPv6 `localhost` costs 2 s on Windows) ---- #
-def test_the_manifest_ollama_probe_uses_the_ipv4_literal(monkeypatch):
-    """No literal in the manifest: the probe follows OLLAMA_HOST, and its default (and a
-    `localhost` OLLAMA_HOST) is the IPv4 literal."""
-    import ollama_setup
-    m = json.loads((_ROOT / "installer" / "manifest.json").read_text(encoding="utf-8"))
-    assert "url" not in m["doctor_probes"]["ollama"]
-    assert urlparse(ollama_setup.tags_url()).hostname == "127.0.0.1"
-    monkeypatch.setenv("OLLAMA_HOST", "localhost:11434")
-    assert urlparse(ollama_setup.tags_url()).hostname == "127.0.0.1"

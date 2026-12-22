@@ -82,7 +82,7 @@ Preferred:
 - `/types/{domain}/{name}.ts` (shared request/response/service types)
 - `/services/{domain}/{action}.service.ts` (single service in each file for flat repos)
 - `/services/{domain}/{feature}/index.ts` with action entry files and helper modules such as `shared.ts`, `audit.ts`, `reference.ts`, `constraints.ts`, `deleteGuards.service.ts`, `lookupToken.service.ts`, `mapping.ts`, `normalization.ts`, `snapshot.ts`, or `core.ts` when the repo uses controller-mirror feature folders
-- `/models/{domain}/{ModelName}.ts`
+- `/models/<collectionName>.model.ts`
 - `/utils/{domain}/query.ts` (query builders, whitelists)
 - `/utils/{domain}/mappers.ts` (DTO mapping if needed)
 

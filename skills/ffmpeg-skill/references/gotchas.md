@@ -20,7 +20,7 @@ The one-line form each section below starts from (SKILL.md keeps a shorter line 
 - Emoji need `--emoji-assets DIR` (a PNG per glyph) to render in colour; without it they come out monochrome, reported. -> [#emoji](#emoji)
 - Non-Latin text picks a font by script (`graphics.py` shapes Devanagari, Bengali, Tamil, Thai via libass; drawtext cannot); no font = failed job. -> [#fonts-by-script](#fonts-by-script)
 - `--fit crop` 16:9→9:16 throws away 70% of the width; "60 seconds" by speed or by trim are different answers — say which and why. -> [#reframing-fps-and-duration](#reframing-fps-and-duration)
-- TikTok/Reels cover the bottom fifth and right column with their own UI — templates keep text out of those zones; `look.py --safe tiktok` shows them. -> [#platform-safe-zones](#platform-safe-zones)
+- TikTok/Reels/Shorts cover the bottom fifth, the right column and the top eighth with their own UI — templates keep text out of those zones; `look.py --safe tiktok` shows them. -> [#platform-safe-zones](#platform-safe-zones)
 - `scenes.py --highlights` ranks by loudness (or duration), never by meaning: check the sheet before trusting picks. -> [#highlights](#highlights)
 - CPU re-encodes: x264 `medium`. -> [#chaining-and-speed](#chaining-and-speed)
 
@@ -78,7 +78,8 @@ and draw one element on it
 with `graphics.py`/`overlay.py --keep-alpha`. An alpha line keeps the source's colour tags (as
 `--codec prores` does); an RGB source that is neither HDR nor BT.2020 (qtrle, PNG) written to ProRes 4444 or VP9 becomes BT.709
 YUV, tagged BT.709. `--alpha-mode premultiplied` multiplies the written colour by the alpha;
-sources are taken as straight. A VP9 layer with alpha is decoded with libvpx-vp9; FFmpeg's own VP9
+sources are taken as straight unless `color.py --source-alpha-mode premultiplied` says the colour is
+already multiplied (it is divided by the alpha before the grade and multiplied again after, #453). A VP9 layer with alpha is decoded with libvpx-vp9; FFmpeg's own VP9
 decoder drops the alpha.
 
 ### Log footage
@@ -188,7 +189,7 @@ come out soft (a 1280x720 source fit to 9:16 is 406x720 until export scales it t
 Cue length and timing are handled for you since 1.12: `caption.py` wraps every
 cue to the safe area by measured width at the chosen `--size`, splits a cue past
 `--max-lines` (default 2) into consecutive cues, holds a cue shorter than
-`--min-duration` (default 1.0 s) — never past the next cue — and shifts
+`--min-duration` (default 1.0 s) — never past the next cue or the picture's end — and shifts
 everything by `--offset SECONDS`. It reports what it changed on one `cues:` line
 and writes the adjusted copy next to the output, never over the file you passed
 in. Wrapping needs the input video (the line width comes from its real frame
@@ -324,7 +325,8 @@ directory of PNGs — and on most builds only the second one exists.
 - **`--animate` moves the PNG too.** The overlay gets a matching alpha fade, so
   the emoji arrives and leaves with the line instead of popping in.
 - `overlay.py --text` has no PNG route: `--emoji png|color` there names
-  `caption.py`/`graphics.py` instead.
+  `caption.py`/`graphics.py` instead. It took `--emoji-assets`, `--emoji-scale` and `--emoji-max`
+  without reading them; 4.22.3 removed them, and it refuses them as unknown options.
 
 ### Reframing, fps and duration
 `--fit crop` to reach 9:16 from 16:9 throws away 70 % of the width: a wide shot
@@ -340,9 +342,10 @@ trim it drops two thirds of the words. Ask which, or propose a highlight cut wit
 `scenes.py`.
 
 ### Platform safe zones
-Every vertical app draws its own UI over the delivery: TikTok covers roughly the
-bottom 22 % (description and caption block), the right 14 % (like/comment/share
-column) and the top 10 % (status bar and tabs); Reels 20/12/8 %; Shorts 18/12/6 %.
+Every vertical app draws its own UI over the delivery: on a 1080x1920 frame the
+bottom 22 % (description, caption and sound), the right 15-17 % (like/comment/share
+column) and the top 12.5-15 % (status bar, notch and tabs). Per app, top/bottom/right:
+TikTok 12.5/22/17 %, Reels 13/22/17 %, Shorts 15/22/15 %; the left edge keeps 5-6 %.
 The feed destinations (YouTube, X, LinkedIn, Facebook) have no persistent overlay
 and use the conventional 5 % title-safe border instead. A file can pass every
 `check.py` row and still be unreadable because the caption sits under the
@@ -384,7 +387,9 @@ intermediates and keep the default for the final export. `render.py` encodes its
 `superfast` by itself since 2.16 (veryfast in 2.15) when its project ends in an encoding export
 (`--intermediate-preset medium` turns it off). On Apple Silicon,
 `--hw` (or `FFMPEG_SKILL_HW=1` for the machine) moves h264/hevc/prores encodes to
-VideoToolbox: 2–7× faster, 1.1–2.9× the bytes at the same quality (1.9–3.5× on HDR). The variable
+VideoToolbox: 2–7× faster, 1.1–2.9× the bytes at the same quality (1.9–3.5× on HDR). Off macOS
+the same flag moves SDR h264/hevc to NVENC where the build lists it (one clip measured, #694:
+2.7× faster, 1.28× the bytes); an HDR source stays on the CPU. The variable
 leaves `export.py`'s delivery presets on the CPU, which is the usual split (GPU
 intermediates, CPU delivery); `render.py --hw` puts the export on the GPU too. A build with no
 libx264/libx265 (an LGPL ffmpeg) has no CPU delivery to keep: its tools and presets use
@@ -433,7 +438,7 @@ commands work with `talk.wav` in place of `talk.mp4`. What changes:
 | "clean up the noise in this M4A" | `audio.py talk.m4a --voice -o talk_clean.m4a` (speech) or `--denoise` |
 | "convert this WAV to MP3" | `audio.py talk.wav -o talk.mp3` |
 | "trim this audio from 00:30 to 02:00" | `cut.py talk.wav --start 0:30 --end 2:00 -o talk_cut.wav` (`--accurate` for sample-exact) |
-| "join these recordings", "intro + episode + outro" | `join.py intro.wav episode.m4a outro.wav -o full.flac` (`--transition none` for a butt join) |
+| "join these recordings", "intro + episode + outro" | `join.py intro.wav episode.m4a outro.wav -o full.flac` (end to end; `--transition fade` crossfades) |
 | "extract the audio from the video" | `audio.py talk.mp4 -o talk.wav` (`--voice -o talk.m4a` to clean it on the way) |
 | "compress / limit / gate the voice" | `audio.py talk.wav --compress --comp-threshold -20 --comp-ratio 4 --limit --limit-ceiling -1 -o talk_dyn.wav` |
 | "is this loud enough for Apple Podcasts?" | `check.py talk.m4a --platform podcast` |

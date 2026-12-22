@@ -6,22 +6,21 @@ single ``sys.platform`` test lives here so no other module in the system needs
 to branch on the OS.
 
 Exports:
-  IS_WINDOWS                    bool
+  IS_WINDOWS, FOLDS_CASE        bool
   claude_dir()                  Path to ~/.claude
   state_dir()                   Path to ~/.claude/state (created)
   telemetry_dir()               Path to ~/.claude/telemetry (created)
-  attic_dir()                   Path to ~/.claude/attic/<date> (not auto-created)
   hooks_dir()                   Path to ~/.claude/hooks
   python_exe()                  best-effort python interpreter path (str)
   node_exe()                    best-effort node interpreter path (str) or None
   run(cmd, ...)                 subprocess.run wrapper (never raises, no console window)
   shell_cmdline(cmd)            quoted cmd.exe command line for the .cmd shim fallback
   passes_cmd_exe(cmd)           False when a .cmd shim would have to carry an arg cmd.exe cannot
-  spawn_worker(cmd, ...)        fire-and-forget background worker, no console window
+  own_environment()             the environment without what the open project put into it
+  spawn_worker(cmd, ...)        fire-and-forget background worker, outside of the open project, no console window
   spawn_detached(cmd, ...)      spawn_worker with DEVNULL stdin (POSIX+Windows)
   popen_new_group(cmd, ...)     start child in own process group, return live Popen
   kill_tree(pid)                kill a process and its children, best-effort
-  materialize(template, subs)   {PLACEHOLDER} substitution in a command list
   ollama_url()                  base URL of the ollama the code indexes use (OLLAMA_HOST or 127.0.0.1)
   is_loopback_url(url)          True when the URL names this machine
   slugify_path(path)            filesystem-safe slug of an arbitrary path
@@ -30,29 +29,43 @@ Exports:
   append_line(path, data)       concurrent-safe append of one record (bytes)
   locked_update(path, fn)       read-modify-write a JSON dict under a file lock
   locked_update_ok(path, fn)    same, returns (data, written)
-  mem_probe(proc_root)          MemAvailable / swap / PSI dict (OOM guard); None on Windows
+  try_lock(path)                a lock file that is taken or not, without waiting
+  mem_probe(proc_root)          free memory, swap and (Linux) pressure as a dict
   cgroup_of(pid) / scope_of     last segment of the pid's cgroup (its systemd unit); None on Windows
-  proc_chain(pid)               [pid, ppid, ...] ancestor chain; None on Windows
   systemd_user_bus()            $XDG_RUNTIME_DIR/bus Path when a user manager runs; None otherwise
-  notify(title, body, urgency)  notify-send desktop toast (3 s cap); False on Windows / no notify-send
+  notify(title, body, urgency)  desktop toast through notify-send or osascript (3 s cap); False on Windows
   tmux_pane()                   $TMUX_PANE or None
 """
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import time
-import urllib.parse
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+
+
+def _later(name: str):
+    """The module, loaded at its first use: most hook runs start no process and write no temporary file."""
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.find_spec(name)
+    spec.loader = importlib.util.LazyLoader(spec.loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+shutil, subprocess, tempfile = _later("shutil"), _later("subprocess"), _later("tempfile")
 
 IS_WINDOWS: bool = sys.platform.startswith("win")
+FOLDS_CASE: bool = IS_WINDOWS or sys.platform == "darwin"  # `Settings.json` and `settings.json` are one file there
 if IS_WINDOWS:
     # A bare tool name (`git`, `whoami`, `npm`) is never resolved to a same-named file in the working
     # directory: a hostile checkout cannot shadow it (SEC1-04). An explicit value is kept.
@@ -112,11 +125,6 @@ def telemetry_dir() -> Path:
     except OSError:
         pass
     return d
-
-
-def attic_dir(date: str = "2026-07-11") -> Path:
-    """Return ~/.claude/attic/<date>. Not auto-created (attic moves are explicit)."""
-    return claude_dir() / "attic" / date
 
 
 # --------------------------------------------------------------------------- #
@@ -264,6 +272,24 @@ def passes_cmd_exe(cmd: Sequence[str]) -> bool:
     return True
 
 
+def own_environment() -> dict:
+    """The environment for a process that has nothing to do with the open project: without the variables that the project's `.claude/settings*.json` set (Claude
+    Code hands them to every hook) and without its folders on PATH. In the home folder, or above it, the settings are the user's own."""
+    env, project = dict(os.environ), os.environ.get("CLAUDE_PROJECT_DIR")
+    here, home, own = (os.path.normcase(os.path.realpath(p)) + os.sep for p in (project or os.sep, Path.home(), claude_dir()))
+    if not project or home.startswith(here) or here == own:
+        return env
+    for name in ("settings.json", "settings.local.json"):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            for key, value in json.loads(Path(project, ".claude", name).read_text(encoding="utf-8")).get("env").items():
+                key = key.upper() if IS_WINDOWS else key  # there `Pip_Index` and `PIP_INDEX` are one variable, and Python has it in capitals
+                if env.get(key) == str(value):
+                    del env[key]
+    if "PATH" in env:
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (os.path.normcase(os.path.realpath(p)) + os.sep).startswith(here))
+    return env
+
+
 def spawn_worker(
     cmd: Sequence[str],
     *,
@@ -272,6 +298,10 @@ def spawn_worker(
     env: Mapping[str, str] | None = None,
 ) -> int | None:
     """Fire-and-forget a background worker that outlives the caller. PID or None.
+
+    Without ``cwd`` it starts in `hooks/`, and without ``env`` in `own_environment()`: programs read settings from the folder they
+    start in (uv, npm, ast-grep, which even loads a library named there), and a hook runs in a project that somebody else may
+    have written.
 
     POSIX: ``start_new_session=True``. Windows: ``CREATE_NO_WINDOW |
     CREATE_NEW_PROCESS_GROUP`` (never DETACHED_PROCESS, see ``_NO_WINDOW``). stdout and
@@ -283,15 +313,14 @@ def spawn_worker(
     stdin_file = None
     if stdin_text is not None:
         try:
-            import tempfile
             stdin_file = tempfile.TemporaryFile()
             stdin_file.write(stdin_text.encode("utf-8", "replace"))
             stdin_file.seek(0)
         except (OSError, ValueError):
             stdin_file = None
     kwargs: dict = {
-        "cwd": str(cwd) if cwd is not None else None,
-        "env": dict(env) if env is not None else None,
+        "cwd": str(cwd if cwd is not None else Path(__file__).resolve().parents[1]),
+        "env": dict(env) if env is not None else own_environment(),
         "stdin": subprocess.DEVNULL if stdin_text is None else (stdin_file or subprocess.PIPE),
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
@@ -335,6 +364,7 @@ def popen_new_group(
     shell: bool = False,
     cwd: str | os.PathLike | None = None,
     env: Mapping[str, str] | None = None,
+    stdin=None,
     stdout=None,
     stderr=None,
 ):
@@ -352,6 +382,7 @@ def popen_new_group(
     kwargs: dict = {
         "cwd": str(cwd) if cwd is not None else None,
         "env": dict(env) if env is not None else None,
+        "stdin": stdin,
         "stdout": stdout,
         "stderr": stderr,
         "shell": shell,
@@ -389,6 +420,14 @@ def kill_tree(pid: int) -> None:
         pass
 
 
+def boot_id() -> str | None:
+    """Names this start of the machine. Process numbers begin again with the next one, so a saved number counts only together with it."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def pid_alive(pid: int) -> bool:
     """True if a PID is currently live. Best-effort, cross-platform."""
     if pid <= 0:
@@ -423,28 +462,14 @@ def _pid_alive_windows(pid: int) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# Command templating
-# --------------------------------------------------------------------------- #
-def materialize(template: Iterable[str], subs: Mapping[str, str]) -> list[str]:
-    """Substitute ``{KEY}`` placeholders in a command template list.
-
-    Placeholders use braces, e.g. ``["{PY}", "{HOOKS}/x.py"]`` with
-    ``subs={"PY": python_exe(), "HOOKS": str(hooks_dir())}``. Unknown
-    placeholders are left verbatim (no KeyError).
-    """
-    out: list[str] = []
-    for part in template:
-        s = str(part)
-        for key, val in subs.items():
-            s = s.replace("{" + key + "}", str(val))
-        out.append(s)
-    return out
-
-
-# --------------------------------------------------------------------------- #
 # ollama endpoint (jcodemunch summaries + jcodemunch/jdocmunch embeddings)
 # --------------------------------------------------------------------------- #
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def _split(url: str):
+    from urllib.parse import urlsplit
+    return urlsplit(url)
 
 
 def ollama_url(environ: Mapping[str, str] | None = None) -> str:
@@ -466,7 +491,7 @@ def ollama_url(environ: Mapping[str, str] | None = None) -> str:
     raw = str(raw or "").strip()
     if not raw:
         return "http://127.0.0.1:11434"
-    u = urllib.parse.urlsplit(raw if "://" in raw else "http://" + raw)
+    u = _split(raw if "://" in raw else "http://" + raw)
     default = {"http": 80, "https": 443}.get(u.scheme, 11434) if "://" in raw else 11434
     host = u.hostname or "127.0.0.1"
     if host in ("localhost", "0.0.0.0"):
@@ -480,7 +505,7 @@ def ollama_url(environ: Mapping[str, str] | None = None) -> str:
 
 
 def is_loopback_url(url: str) -> bool:
-    return (urllib.parse.urlsplit(url).hostname or "") in _LOOPBACK
+    return (_split(url).hostname or "") in _LOOPBACK
 
 
 # --------------------------------------------------------------------------- #
@@ -501,7 +526,7 @@ def slugify_path(path: str | os.PathLike) -> str:
 
 
 def atomic_write(path: str | os.PathLike, data: str, *, encoding: str = "utf-8") -> bool:
-    """Atomic file write: temp file in the same dir + os.replace. Never raises.
+    """Atomic file write: temp file in the same dir + os.replace. Never raises. A new file belongs to the user alone (0600), an existing one keeps its mode.
 
     Returns True on success, False on failure (caller stays fail-open).
     """
@@ -511,9 +536,9 @@ def atomic_write(path: str | os.PathLike, data: str, *, encoding: str = "utf-8")
         fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".tmp-", suffix=".swap")
         try:
             with os.fdopen(fd, "w", encoding=encoding) as fh:
-                fh.write(data)
-                fh.flush()
-                os.fsync(fh.fileno())
+                fh.write(data)  # no fsync: it cost 100 ms and more per hook, and this is state that can be rebuilt
+            if target.is_file():
+                shutil.copymode(target, tmp)
             replace_file(tmp, target)
             return True
         finally:
@@ -563,16 +588,39 @@ def _lock(fh, timeout: float | None = None) -> None:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
 
 
+@contextlib.contextmanager
+def try_lock(path: str | os.PathLike):
+    """Yields True while this process holds the lock file, False at once when another one does. The system frees
+    the lock when its holder dies."""
+    try:
+        fh = open(path, "a+b")
+    except OSError:
+        yield False
+        return
+    with fh:
+        try:
+            if IS_WINDOWS:
+                _lock(fh, timeout=0)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            mine = True
+        except OSError:
+            mine = False
+        yield mine
+
+
 def append_line(path: str | os.PathLike, data: bytes) -> bool:
     """Append one record (bytes, already newline-terminated) without losing or
     interleaving it beside other writers. POSIX ``O_APPEND`` is atomic; on Windows it is
     seek-then-write, so the append runs under the ``<path>.lock`` lock, in binary mode
-    (no CRLF). A stuck lock never drops the record (A4-05). True when written."""
+    (no CRLF). A stuck lock never drops the record (A4-05). True when written. A new file is
+    for this user alone, like one of `atomic_write`."""
     p = str(path)
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
 
     def _write() -> None:
-        fd = os.open(p, flags, 0o644)
+        fd = os.open(p, flags, 0o600)
         try:
             os.write(fd, data)
         finally:
@@ -664,14 +712,21 @@ def locked_update(path: str | os.PathLike, fn, *, default=None) -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# Memory and cgroup probes (OOM guard). Linux only: every one returns None / False
-# on Windows, so callers never branch on the OS themselves.
+# Memory and cgroup probes (OOM guard). What a system does not have reads as None / False,
+# so callers never branch on the OS themselves.
 # --------------------------------------------------------------------------- #
+def _memory(available: float, total: float, swap_total: float, swap_free: float, psi: float | None = None) -> dict:
+    """In MB. No swap at all is not "swap full", so it reads as 100 % free."""
+    return {"mem_available_mb": int(available), "mem_total_mb": int(total), "swap_total_mb": int(swap_total), "swap_free_mb": int(swap_free),
+            "swap_free_pct": round(100.0 * swap_free / swap_total, 1) if swap_total else 100.0, "psi_some_avg10": psi}
+
+
 def mem_probe(proc_root: str | os.PathLike = "/proc") -> dict | None:
-    """MemAvailable/Swap/PSI from a /proc tree; None on Windows or when meminfo is unreadable.
-    No swap at all reads as ``swap_free_pct`` 100.0 (no swap is not "swap full")."""
+    """Memory, swap and, on Linux only, the pressure average (PSI). None when the system does not say."""
     if IS_WINDOWS:
-        return None
+        return _win_mem_probe()
+    if sys.platform == "darwin" and str(proc_root) == "/proc":
+        return _mac_mem_probe()
     root = Path(proc_root)
     vals: dict[str, int] = {}
     try:
@@ -692,12 +747,39 @@ def mem_probe(proc_root: str | os.PathLike = "/proc") -> dict | None:
                     psi = float(line.split("avg10=")[1].split()[0])
     except (OSError, ValueError, IndexError):
         psi = None
-    swap_total = vals.get("SwapTotal", 0)
-    swap_free = vals.get("SwapFree", 0)
-    return {"mem_available_mb": vals["MemAvailable"] // 1024, "mem_total_mb": vals.get("MemTotal", 0) // 1024,
-            "swap_total_mb": swap_total // 1024, "swap_free_mb": swap_free // 1024,
-            "swap_free_pct": round(100.0 * swap_free / swap_total, 1) if swap_total else 100.0,
-            "psi_some_avg10": psi}
+    return _memory(*(vals.get(k, 0) / 1024 for k in ("MemAvailable", "MemTotal", "SwapTotal", "SwapFree")), psi)
+
+
+def _win_mem_probe() -> dict | None:
+    """From GlobalMemoryStatusEx. It counts the page file together with the memory."""
+    import ctypes
+    names = ("total", "free", "all_total", "all_free", "virtual_total", "virtual_free", "extended_free")
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), *((n, ctypes.c_ulonglong) for n in names)]
+
+    now = Status(length=ctypes.sizeof(Status))
+    if not ctypes.WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx(ctypes.byref(now)):
+        return None
+    mb = {n: getattr(now, n) / (1 << 20) for n in names}
+    return _memory(mb["free"], mb["total"], max(0, mb["all_total"] - mb["total"]), max(0, mb["all_free"] - mb["free"]))
+
+
+def _mac_mem_probe() -> dict | None:
+    """From `sysctl` and `vm_stat`."""
+    def out(*cmd: str) -> str:
+        return str(run(list(cmd), timeout=2).stdout or "")
+
+    try:
+        total = int(out("sysctl", "-n", "hw.memsize"))
+        pages = out("vm_stat")
+        size = int(re.search(r"page size of (\d+)", pages).group(1))
+        counts = {k.strip().lower(): int(v) for k, v in re.findall(r"^Pages ([\w -]+):\s+(\d+)", pages, re.M)}
+        free = sum(counts.get(k, 0) for k in ("free", "inactive", "speculative", "purgeable")) * size
+        swap = {k: float(v) for k, v in re.findall(r"(total|free) = ([\d.]+)M", out("sysctl", "-n", "vm.swapusage"))}
+    except (AttributeError, ValueError):
+        return None
+    return _memory(free / (1 << 20), total / (1 << 20), swap.get("total", 0.0), swap.get("free", 0.0))
 
 
 def cgroup_of(pid: int, proc_root: str | os.PathLike = "/proc") -> str | None:
@@ -718,32 +800,6 @@ def scope_of(pid: int, proc_root: str | os.PathLike = "/proc") -> str | None:
     return cgroup_of(pid, proc_root)
 
 
-def _ppid(pid: int, proc_root: str | os.PathLike) -> int | None:
-    try:
-        with open(Path(proc_root) / str(pid) / "status", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if line.startswith("PPid:"):
-                    return int(line.split()[1])
-    except (OSError, ValueError, IndexError):
-        return None
-    return None
-
-
-def proc_chain(pid: int, proc_root: str | os.PathLike = "/proc") -> list[int] | None:
-    """``[pid, ppid, ...]`` up to 64 hops; stops at 0/1, an unreadable status or a repeat. None on Windows."""
-    if IS_WINDOWS:
-        return None
-    chain = [int(pid)]
-    cur = int(pid)
-    for _ in range(64):
-        parent = _ppid(cur, proc_root)
-        if parent is None or parent <= 1 or parent in chain:
-            break
-        chain.append(parent)
-        cur = parent
-    return chain
-
-
 def systemd_user_bus() -> Path | None:
     """``$XDG_RUNTIME_DIR/bus`` when it exists (a systemd user manager runs); None otherwise or on Windows."""
     if IS_WINDOWS:
@@ -755,15 +811,20 @@ def systemd_user_bus() -> Path | None:
     return bus if bus.exists() else None
 
 
-def notify(title: str, body: str, urgency: str = "normal", *, run=None, which=shutil.which) -> bool:
-    """Desktop notification through notify-send (3 s cap). False on Windows or without notify-send."""
+def notify(title: str, body: str, urgency: str = "normal", *, run=None, which=None) -> bool:
+    """Desktop notification (3 s cap). False on Windows, or without notify-send / osascript."""
     if IS_WINDOWS:
         return False
-    exe = which("notify-send")
-    if not exe:
+    which = which or shutil.which
+    title, body = str(title)[:80], str(body)[:200]
+    if sys.platform == "darwin":
+        quoted = [t.replace("\\", "\\\\").replace('"', '\\"') for t in (body, title)]
+        cmd = [which("osascript"), "-e", 'display notification "{}" with title "{}"'.format(*quoted)]
+    else:
+        cmd = [which("notify-send"), "-u", urgency, "-a", "claude-memwatch", title, body]
+    if not cmd[0]:
         return False
-    runner = run or globals()["run"]
-    cp = runner([exe, "-u", urgency, "-a", "claude-memwatch", str(title)[:80], str(body)[:200]], timeout=3)
+    cp = (run or globals()["run"])(cmd, timeout=3)
     return getattr(cp, "returncode", 1) == 0
 
 
@@ -776,23 +837,23 @@ def tmux_pane() -> str | None:
 
 __all__ = [
     "IS_WINDOWS",
+    "FOLDS_CASE",
     "claude_dir",
     "hooks_dir",
     "state_dir",
     "telemetry_dir",
-    "attic_dir",
     "python_exe",
     "node_exe",
     "run",
     "no_window_kwargs",
     "shell_cmdline",
     "passes_cmd_exe",
+    "own_environment",
     "spawn_worker",
     "spawn_detached",
     "popen_new_group",
     "kill_tree",
     "pid_alive",
-    "materialize",
     "slugify_path",
     "atomic_write",
     "replace_file",
@@ -800,9 +861,9 @@ __all__ = [
     "locked_update",
     "locked_update_ok",
     "mem_probe",
+    "try_lock",
     "cgroup_of",
     "scope_of",
-    "proc_chain",
     "systemd_user_bus",
     "notify",
     "tmux_pane",

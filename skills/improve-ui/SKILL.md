@@ -1,29 +1,7 @@
 ---
 name: improve-ui
-description: Audit an existing product surface against its own design evidence, identify verified UI problems,
-  and write self-contained implementation plans for another agent. Strictly read-only on product source.
-  Use when asked to review, refine, improve, or clean up an interface without replacing its identity;
-  investigate design-system drift; or prepare a design handoff.
-when_to_use: Read-only UI audit of an existing surface (design drift, polish plan, design handoff); writes
-  plans to design-plans/ only.
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - ui audit
-    - design review
-    - design drift
-    - polish plan
-    - improve ui
-    - improve the ui
-    intents:
-    - REVIEW
-    - AUDIT
+description: Review an existing screen against the design the product already has, and write plans another agent can carry out. It changes no source. Use when a screen should get better without a new look, or when parts of an app have drifted apart. For measured checks on a finished screen use `ui-floor-check`.
 ---
-
-> **ECC graft (ecc:skills/make-interfaces-feel-better@25278e7d):** polish checklist, one pass per screen with a before/after record: spacing rhythm; optical alignment; hover, pressed and disabled states; loading and empty states; motion 150–250 ms; copy casing.
 
 # Improve UI
 

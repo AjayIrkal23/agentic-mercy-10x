@@ -69,6 +69,15 @@ def test_changes_set_scalars_and_union_lists_keeping_extras(jc):
                        "max_index_files": 10000}, req) == {}
 
 
+def test_a_map_keeps_the_users_entries_and_the_tool_list_is_exactly_ours(jc):
+    """A shorter list has to reach machines that got the longer one, or its cost never goes down."""
+    req = {"extra_extensions": {".pyi": "python", ".zsh": "bash"}, "tool_tier_bundles": {"core": ["a", "b"]}}
+    have = {"extra_extensions": {".zsh": "text", ".mine": "go"}, "tool_tier_bundles": {"core": ["a", "b", "c"]}}
+    todo = jc.changes(have, req)
+    assert todo == {"extra_extensions": {".zsh": "text", ".mine": "go", ".pyi": "python"}, "tool_tier_bundles": {"core": ["a", "b"]}}
+    assert jc.changes({**have, **todo}, req) == {}
+
+
 def test_gaps_none_when_absent_and_lists_keys_off(jc):
     assert jc.gaps() is None
     p = jc.config_path()

@@ -25,9 +25,10 @@ Examples:
   python3 redact.py branded.mp4 --x 40 --y 20 --width 180 --height 60 --mode delogo
 """
 import argparse
+import re
 import sys
 
-from _common import add_common, overlay_format, apply_common, aac_args, cfr_args, cfr_at_input, with_cfr, default_output, die, emit, ffmpeg_base, info, probe, run_keeping_subtitles, video_args, X264_PRESETS, fmt_secs
+from _common import add_common, refuse_unread, overlay_format, apply_common, aac_args, cfr_args, cfr_at_input, with_cfr, default_output, die, emit, ffmpeg_base, info, probe, run_keeping_subtitles, video_args, X264_PRESETS, fmt_secs, fps_value
 from _common.emit import note
 from _common.probe import display_size, square_pixels, square_pixels_note
 from _common.decision import boxblur_chroma_radius
@@ -37,10 +38,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input")
     ap.add_argument("-o", "--output", help="output file (default: <name>_redact.<ext>)")
-    ap.add_argument("--x", type=int, required=True, help="left edge of the rectangle, in source pixels")
-    ap.add_argument("--y", type=int, required=True, help="top edge of the rectangle, in source pixels")
-    ap.add_argument("--width", type=int, required=True, help="rectangle width in px (must be even)")
-    ap.add_argument("--height", type=int, required=True, help="rectangle height in px (must be even)")
+    ap.add_argument("--rect", metavar="X:Y:W:H", help="the rectangle in one value (left:top:width:height, in source pixels), instead of the four options below")
+    ap.add_argument("--x", type=int, help="left edge of the rectangle, in source pixels")
+    ap.add_argument("--y", type=int, help="top edge of the rectangle, in source pixels")
+    ap.add_argument("--width", type=int, help="rectangle width in px (must be even)")
+    ap.add_argument("--height", type=int, help="rectangle height in px (must be even)")
     ap.add_argument("--mode", choices=["blur", "pixelate", "delogo"], default="blur",
                      help="blur (default), pixelate, or delogo (interpolate a fixed rectangle away; not inpainting, and not a moving region)")
     ap.add_argument("--blur-strength", type=int, default=20, help="box-blur radius in px, --mode blur only (default 20)")
@@ -49,13 +51,21 @@ def main() -> int:
                      help="which audio stream of the input to keep, 0-based in file order (default 0)")
     ap.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
     ap.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
-    ap.add_argument("--fps", type=float, help="force a constant output frame rate (recommended for VFR sources)")
+    ap.add_argument("--fps", type=fps_value, help="force a constant output frame rate (recommended for VFR sources)")
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
-    if args.fps is not None and args.fps <= 0:
-        die(f"--fps must be positive, got {args.fps:g}")
+    refuse_unread(ap, args, [("blur_strength", args.mode == "blur", "with --mode blur"), ("block_size", args.mode == "pixelate", "with --mode pixelate")])
 
+    if args.rect is not None:
+        given = [f"--{k}" for k in ("x", "y", "width", "height") if getattr(args, k) is not None]
+        if given:  # the two forms of one rectangle: one of them would be dropped
+            die(f"--rect and {given[0]} both give the rectangle; pass one form")
+        if not re.fullmatch(r"\d+([:,x]\d+){3}", args.rect):
+            die(f"give the rectangle as --rect X:Y:W:H (four whole numbers), got {args.rect!r}")
+        args.x, args.y, args.width, args.height = (int(n) for n in re.split("[:,x]", args.rect))
+    if None in (args.x, args.y, args.width, args.height):
+        die("give the rectangle as --rect X:Y:W:H (four whole numbers) or as --x --y --width --height")
     if args.x < 0 or args.y < 0:
         die(f"--x/--y must be >= 0, got x={args.x} y={args.y}")
     if args.width <= 0 or args.height <= 0:

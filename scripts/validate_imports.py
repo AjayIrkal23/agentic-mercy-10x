@@ -5,7 +5,7 @@ Classes: U unicode tags/bidi/zero-width, P personal absolute paths, V unpinned n
 W GitHub Actions unsafe patterns (YAML only), S secret patterns, M machine data (RFC1918,
 terms from scripts/grep_gates.machine_terms.json, ptyxis-spawn), E unreadable file.
 At most one finding per (file, line, class). Files carrying a vendored-upstream header
-(``<!-- ecc:<path>@<sha> -->``, written by vendor_library.py) skip the four prose-level rules
+(``<!-- ecc:<path>@<sha> -->``) skip the four prose-level rules
 (``_VENDORED_SKIP``): upstream example subnets (homelab/VLAN skills), ``@latest`` discussed as an
 anti-pattern, and ``password = "..."`` bad-practice examples are upstream's public text, not this
 machine's data. Unicode, personal paths, workflow, token-shaped secrets and machine terms still apply.
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ALL = frozenset("UPVWSM")
 _DEFAULT_TERMS = Path(__file__).with_name("grep_gates.machine_terms.json")
-# G7 suppressions for the go-live run over library skills agents hooks docs (paths relative to the repo root).
+# G7 suppressions for the go-live run over skills agents hooks docs (paths relative to the repo root).
 # A new entry needs a reason a reviewer can check; `*` as a rule only for docs/archive.
 _ALLOW = (
     {"path": "skills/*", "rules": ["at-latest", "npx-unpinned"],
@@ -69,7 +69,7 @@ _ALLOW = (
      "why": "UX rule rows quote hard-coded user paths as the anti-pattern to avoid"},
 )
 
-_U_RE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\U000e0000-\U000e007f]")
+_U_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\U000e0000-\U000e007f]")
 _PLACE = r"(?!(?:\.\.\.|user|username)/)(?!<)"
 _HOME_RE = re.compile("/home/" + _PLACE + r"[A-Za-z0-9._-]+/")
 _USERS_RE = re.compile("/Users/" + _PLACE + r"[A-Za-z0-9._-]+/")
@@ -98,7 +98,7 @@ _WF_INJECT_RE = re.compile(r"\$\{\{\s*github\.event\.(?:issue|comment|pull_reque
 _WF_RUN_RE = re.compile(r"^(\s*(?:-\s+)?)run:(.*)$")
 _VENDORED_RE = re.compile(r"^<!-- ecc:[^\s@]+@[0-9a-f]{40} -->$", re.M)
 _VENDORED_SKIP = frozenset({"rfc1918", "npx-unpinned", "at-latest", "assignment"})
-_EXCLUDE_PARTS = {".git", "node_modules", "__pycache__", ".cache", ".pytest_cache", "attic", ".claude", ".state",
+_EXCLUDE_PARTS = {"archive", ".git", "node_modules", "__pycache__", ".cache", ".pytest_cache", "attic", ".claude", ".state",
                   "synced", ".telemetry", ".trash"}  # .trash: Claude Code's removed skills / plugins (runtime)
 RESPECT_GITIGNORE = True  # --no-gitignore turns it off (scan every file under a dir argument)
 _BINARY_SUFFIX = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".zip", ".gz", ".tgz", ".woff", ".woff2",

@@ -1,52 +1,26 @@
 ---
 name: design-system-compliance
-description: Check that the UI you actually rendered uses the design system, by reading computed styles
-  in the running app against the project's design tokens. Catches hardcoded hex colors, off-palette backgrounds,
-  invisible or unusable controls, and animations that never ran. Use after building or restyling a component,
-  when a design review is wanted, when a UI looks slightly off but nobody can say why, or when a design
-  system exists and nothing checks whether the code follows it.
+description: 'Compare what the running app really renders with the project''s design tokens: hard-coded colours, backgrounds outside the palette, invisible controls, animations that never ran. Use when a restyled screen looks slightly wrong and nobody can say why. Needs the Reticle server and an app that is already running.'
 license: Apache-2.0
 metadata:
-  version: 3.3.0
+  version: 4.3.0
   homepage: https://www.reticle.sh
   repository: https://github.com/reticlehq/reticle
-  category: frontend
-  surfaces:
-  - frontend
-  requires_mcp: reticle
-  triggers:
-    keywords:
-    - design tokens compliance
-    - design system compliance
-    - computed styles
-    - hardcoded hex
-    - off-palette
-    paths:
-    - '**/*.{tsx,jsx,vue,svelte,astro,css,scss}'
-    intents:
-    - REVIEW
-    - VERIFY
-  guard: Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running
-    app.
-when_to_use: 'After building or restyling a component: check computed styles in the running app against
-  the design tokens (hardcoded hex, off-palette colors). Needs the reticle MCP connected.'
 ---
 
-> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted.
-
-> **ECC graft (ecc:skills/design-system@25278e7d):** extract tokens in this order: color, type, space, radius, shadow. Report a 0–100 adherence score = the share of computed styles that resolve to a token.
+> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead.
 
 # Does the rendered UI actually use the design system?
 
 Reading the source tells you what the component _asks_ for. It cannot tell you what the browser resolved: a token overridden three layers up, a hardcoded `#3b82f6` that happens to look close, a dark-theme scope that never applied. That answer only exists in the running page.
 
-**Reticle** reads computed styles in the live app and compares them against the project's tokens. Not installed? Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide: the [`install-and-verify`](https://github.com/reticlehq/reticle/blob/main/skills/install-and-verify/SKILL.md) skill.
+**Reticle** reads computed styles in the live app and compares them against the project's tokens.
 
 ## The check
 
 ```
-reticle_snapshot({ sessionId, mode: "interactive" })
-reticle_inspect({ sessionId, ref })
+reticle_look({ action: "page", sessionId, mode: "interactive" })
+reticle_look({ action: "element", sessionId, ref })
 ```
 
 `inspect` returns a `theme` report per element:
@@ -90,4 +64,4 @@ This checks **compliance with the tokens the project declares**. It is not an op
 
 ---
 
-Everything else, one page at a time: `curl https://docs.reticle.sh/llms.txt`. Design token check missing something you needed? `reticle_feedback` with `kind: "gap"`.
+Everything else, one page at a time: `curl https://docs.reticle.sh/llms.txt`. Design token check missing something you needed? `reticle_session { action: "feedback" }` with `kind: "gap"`.

@@ -1,8 +1,7 @@
 // The memory guard's face: polls state/mem-pressure.json (hooks/tools/memwatch.py writes it
 // every 5 s) every 15 s, keeps it in the deck for the band, the pane's memory tab and the
 // status line, and toasts once per tier change in this pane. Desktop notifications are
-// memwatch.py's (one per machine); the flag state/mercy-mod.active.d/<sid>.json only tells
-// Python a mod is live for this session. UI only: tiers, kills and restores live in systemd + Python.
+// memwatch.py's (one per machine). UI only: tiers, kills and restores live in systemd + Python.
 // Inert on Windows (no memwatch there) and headless.
 
 import type { EngineInterface, On } from 'claude-code'
@@ -29,8 +28,8 @@ async function refresh($: EngineInterface, announce: boolean): Promise<void> {
   await $.state.set(DECK, rt.deck)
   const tier: MemLevel = mem?.level ?? 'ok'
   if (announce && lastTier !== undefined && tier !== lastTier) {
-    const free = mem?.memAvailableMb !== undefined ? ` — ${gb(mem.memAvailableMb)} free, swap ${Math.round(mem.swapFreePct ?? 100)}% free` : ''
-    const line = `mercy: memory ${tier}${free}${tier === 'crit' ? '; stop fan-out, let the guard shed' : ''}`
+    const free = mem?.memAvailableMb !== undefined ? `: ${gb(mem.memAvailableMb)} free, swap ${Math.round(mem.swapFreePct ?? 100)}% free` : ''
+    const line = `mercy: memory ${tier}${free}${tier === 'crit' ? '; the guard may stop the largest build or test run' : ''}`
     const t = ui().toasts
     if (t === 'all' || (t === 'failures' && tier === 'crit')) $.ui.toast(line, { timeoutMs: tier === 'crit' ? 12_000 : 6_000 })
   }

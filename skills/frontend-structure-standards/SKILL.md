@@ -1,19 +1,6 @@
 ---
 name: frontend-structure-standards
-description: "Frontend folder layout, module boundaries, file decomposition, and where app-owned frontend types live: domain-first src/{pages,components,hooks,store,types} organization, route-page vs feature-component split, shared RTK Query base-api pattern."
-when_to_use: Use when deciding where a frontend file, component, hook, store slice, or type belongs, when splitting an oversized module, or when creating files under src/{components,pages,hooks,types,store,features}.
-paths:
-  - "**/src/{components,pages,hooks,types,store,features}/**"
-metadata:
-  schema: 1
-  category: frontend
-  surfaces: [frontend]
-  platforms: [linux, darwin, windows]
-  token-cost: 2585
-  triggers:
-    keywords: [folder layout, module boundaries, file decomposition, frontend types, src/types, src/pages, src/components, feature hooks, store slice, domain-first, folder structure]
-    paths: [/router/, /routes/, /store/, reducer., redux, route.ts, route.tsx, routes.ts, selector., slice., src/schemas/, src/types/]
-    intents: [implement, refactor]
+description: "The owner's frontend file layout: domain-first pages, components, hooks, store and src/types, how to split a big component, the shared RTK Query base API. Use before creating or moving frontend files, planning a screen, or splitting a file that grew too long."
 ---
 FRONTEND STRUCTURE STANDARDS
 

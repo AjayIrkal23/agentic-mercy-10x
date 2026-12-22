@@ -1,37 +1,11 @@
 ---
 name: fixing-metadata
-description: 'Audit and fix HTML metadata including page titles, meta descriptions, canonical URLs, Open
-  Graph tags, Twitter cards, favicons, JSON-LD structured data, and robots directives. Use when adding
-  SEO metadata, fixing social share previews, reviewing Open Graph tags, setting up canonical URLs, or
-  shipping new pages that need correct meta tags.
-
-  '
-version: 1.0.1
+description: Set and repair a page's title, description, canonical link, Open Graph and share image, icons, structured data and robots rules. Use when a new page ships, when a shared link shows the wrong picture or text, or when a page should or should not appear in search.
 license: MIT
-when_to_use: 'SEO and share metadata: page titles, meta description, Open Graph / og image, Twitter card,
-  canonical, favicon, JSON-LD, robots.'
 paths:
-- '**/{app,pages,src/app,src/pages}/**/{layout,page,head,_document,_app}.{tsx,jsx,ts,js}'
+- '**/{app,pages}/**/{layout,page,head,_document,_app}.{tsx,jsx,ts,js}'
 - '**/index.html'
 - '**/*.astro'
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - seo
-    - meta tags
-    - open graph
-    - og image
-    - twitter card
-    - canonical
-    - favicon
-    - json-ld
-    - robots
-    intents:
-    - IMPLEMENT
-    - REVIEW
 ---
 
 ## Workflow

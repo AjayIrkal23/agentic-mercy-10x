@@ -155,12 +155,12 @@ export function crossed(prev: number, now: number, marks: readonly number[]): nu
   return [...marks].reverse().find(m => prev < m && now >= m)
 }
 
-/** `13:30 (in 1h30m)` from an ISO time or epoch seconds; '' when unknown. */
+/** `13:30 (in 1h30m)` or `Sat 13:30 (in 72h30m)` from an ISO time or epoch seconds; '' when unknown. */
 export function resetLabel(resetsAt: string | undefined, now: number, offsetMinutes: number): string {
   if (!resetsAt) return ''
   const at = /^\d+(\.\d+)?$/.test(resetsAt) ? Number(resetsAt) * 1000 : Date.parse(resetsAt)
   if (!Number.isFinite(at)) return ''
-  return `${clockLabel(at, offsetMinutes)} (in ${duration(Math.max(0, at - now))})`
+  return `${clockLabel(at, now, offsetMinutes)} (in ${duration(Math.max(0, at - now))})`
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'

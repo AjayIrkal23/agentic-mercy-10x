@@ -1,44 +1,14 @@
 ---
 name: verify-ui-change
-description: Check that a change to a web app actually works in the running app before calling it done.
-  Drives the real page and returns a pass/fail verdict with the request that fired, the state that moved,
-  and the file:line to fix. Use after editing a component, a form, a route, or an API call; when you have
-  said "fixed" but have not opened the app; when the user asks "does it actually work?"; or when a change
-  looks right on screen and you cannot prove it.
+description: 'Prove in the running app that a change works: drive the page and read the request, the state and the screen together, with pass or fail. Use after a component, form, route or API call changed, or when the user asks if it really works. Needs the Reticle server and an app that is already running.'
 license: Apache-2.0
 metadata:
-  version: 3.3.0
+  version: 4.3.0
   homepage: https://www.reticle.sh
   repository: https://github.com/reticlehq/reticle
-  category: frontend
-  surfaces:
-  - frontend
-  requires_mcp: reticle
-  triggers:
-    keywords:
-    - reticle
-    - verify it works
-    - does it actually work
-    - prove the fix
-    - verify the change
-    - verify ui change
-    paths:
-    - '**/*.{tsx,jsx,vue,svelte,astro}'
-    intents:
-    - VERIFY
-    - QA
-    - TEST
-  guard: Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running
-    app.
-when_to_use: After editing a component, form, route or API call in a web app the user is already running;
-  when you said 'fixed' but have not seen it work; 'does it actually work?'. Needs the reticle MCP connected.
-paths:
-- '**/*.{tsx,jsx,vue,svelte,astro}'
 ---
 
-> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted. If Reticle is missing or no session is connected, say so in one line and fall back to playwright / `verification-loop`.
-
-> **ECC graft (ecc:skills/browser-qa@25278e7d):** end with a verdict `SHIP` or `DO-NOT-SHIP`, the one blocking finding first; Reticle stays the engine.
+> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead.
 
 # Verify the change in the running app
 
@@ -53,8 +23,8 @@ reticle_session({ action: "list" })
 ```
 
 - **A session comes back** → go to step 2.
-- **Tools do not exist** → Reticle is not installed. Do not install it yourself: tell the user in one line that setup is theirs (`npx @reticlehq/server@3.3.0 init --dry-run`, then a client restart), and verify with playwright / `verification-loop` meanwhile. Full setup is in the [`install-and-verify`](https://github.com/reticlehq/reticle/blob/main/skills/install-and-verify/SKILL.md) skill.
-- **Tools exist, list is empty** → read the `why` field on the response. It distinguishes "no app running" from "an app is running that never dialled this daemon" from "a tab was here and closed", and each has a different fix. If no app is running, ask the user to start it (name the `package.json` dev script) and wait; never start a dev server yourself. If one IS running, the app is not the missing piece and the SDK is; do not send the user to start what they already started.
+- **Tools do not exist** → Reticle is not installed. Setting it up is the user's decision, because it changes `package.json`, the lockfile and the build config. Say so in one line and check the change with Playwright on the running app.
+- **Tools exist, list is empty** → read `next_step` first if it is there: it asks the consent question for `init`, and names the zero-install lease when an app is running. Otherwise read the `why` field on the response. It distinguishes "no app running" from "an app is running that never dialled this daemon" from "a tab was here and closed", and each has a different fix. If no app is running, name the dev script from `package.json` and ask the user to start it: a second copy takes the port and breaks other sessions. If one IS running, the app is not the missing piece and the SDK is; do not send the user to start what they already started.
 
 ## 2. Name the consequence BEFORE you act
 
@@ -72,7 +42,7 @@ reticle_act_and_wait({ sessionId, ref, action: "click", until: { kind: "allOf", 
 
 Multi-step journey? Drive it in one call with `reticle_act { steps: [...] }`, then assert the outcome once. Do not act → snapshot → act → snapshot: it proves the same thing at several times the cost.
 
-**Only `reticle_act_and_wait` and `reticle_assert` produce a verdict.** `reticle_act`, `snapshot`, `query`, `navigate`, `network` and `console` move or read the app and prove nothing. A drive that ends without one of the first two has no result, however many calls it made.
+**Verdicts come from `reticle_act_and_wait`, `reticle_assert`, and `reticle_act { steps }` when a step declares `expect`.** A bare `reticle_act`, `look`, `navigate` and `observe` move or read the app and prove nothing. A drive that ends without a verdict has no result, however many calls it made.
 
 ## 3. Read the verdict honestly
 
@@ -102,4 +72,4 @@ Then `reticle_session({ action: "yield", mode: "waiting" })` so the human's pane
 
 ---
 
-More detail, fetchable one page at a time: `curl https://docs.reticle.sh/llms.txt` for the index, then the single page you need (`tools/act-and-wait.md`, `predicates.md`, `troubleshooting.md`). If Reticle itself misbehaves, file it with `reticle_session { action: "feedback" }`: one call, then carry on.
+More detail, fetchable one page at a time: `curl https://docs.reticle.sh/llms.txt` for the index, then the single page you need (`https://docs.reticle.sh/tools/act-and-wait.md`, `https://docs.reticle.sh/predicates.md`, `https://docs.reticle.sh/troubleshooting.md`). If Reticle itself misbehaves, file it with `reticle_session { action: "feedback" }`: one call, then carry on.

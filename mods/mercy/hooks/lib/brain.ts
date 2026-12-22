@@ -5,6 +5,7 @@
 import type { CommandRun, FixNote, KnownCommand, Ledger, RepoFacts, VerifyKind } from '../../types'
 import { duration } from './format'
 import { relativeTo } from './paths'
+import { holdsSecret } from './secrets'
 
 const MAX_COMMANDS = 14
 const MAX_FIXES = 8
@@ -20,9 +21,14 @@ export function storeKey(root: string): string {
   return `repo:${root.replace(/\\/g, '/').toLowerCase()}`
 }
 
-/** A command worth remembering: a real verification, not a one-off with temp paths. */
+/** What is stored when he has it forget a repository. The time keeps other open sessions from writing their copy back. */
+export function forgotten(root: string, now: number): RepoFacts {
+  return { ...emptyFacts(root, now), forgottenAt: now }
+}
+
+/** A command worth remembering: a real verification, not a one-off with temp paths, and without a password in it. */
 function memorable(run: CommandRun): VerifyKind | undefined {
-  if (run.command.length > 200 || /\/tmp\/|\\Temp\\|mktemp/.test(run.command)) return undefined
+  if (run.command.length > 200 || /\/tmp\/|\\Temp\\|mktemp/.test(run.command) || holdsSecret(run.command)) return undefined
   return run.verify.find(k => k === 'test') ?? run.verify.find(k => k === 'typecheck') ?? run.verify.find(k => k === 'build') ?? run.verify[0]
 }
 
@@ -61,32 +67,45 @@ function unionBy<T extends { at: number }>(a: readonly T[], b: readonly T[], key
 }
 
 /**
- * H-08: what to write back when another session may have written `stored` since this one
+ * What to write back when another session may have written `stored` since this one
  * loaded `base`: this session's command counts are added as deltas, notes and fixes unioned.
+ * What is older than `stored.forgottenAt` stays out.
  */
 export function mergeFacts(stored: RepoFacts | undefined, base: RepoFacts | null, mine: RepoFacts): RepoFacts {
-  if (!stored || typeof stored !== 'object' || typeof stored.root !== 'string') return mine
+  if (!stored || typeof stored !== 'object' || typeof stored.root !== 'string') return withoutPasswords(mine)
+  const since = stored.forgottenAt ?? 0
+  const readBefore = since > (base?.forgottenAt ?? 0) // this session's counts start before that
   const commands = { ...stored.commands }
   for (const [key, m] of Object.entries(mine.commands)) {
+    if (m.lastAt <= since) continue
     const b = base?.commands[key]
     const s = commands[key]
     const dp = m.passes - (b?.passes ?? 0)
     const df = m.fails - (b?.fails ?? 0)
-    if (!s) commands[key] = m
+    if (!s) commands[key] = readBefore ? { ...m, passes: Math.max(0, dp), fails: Math.max(0, df) } : m
     else if (dp > 0 || df > 0) {
       const later = m.lastAt >= s.lastAt ? m : s
       commands[key] = { ...later, passes: s.passes + Math.max(0, dp), fails: s.fails + Math.max(0, df) }
     }
   }
-  return {
+  return withoutPasswords({
     ...stored,
     packageManager: mine.packageManager ?? stored.packageManager,
     stack: mine.stack.length ? mine.stack : stored.stack,
     commands: capCommands(commands),
-    fixes: unionBy(stored.fixes, mine.fixes, f => `${f.command}\u0000${f.error}`, MAX_FIXES),
-    notes: unionBy(stored.notes, mine.notes, n => n.text, MAX_NOTES),
+    fixes: unionBy(stored.fixes, mine.fixes.filter(f => f.at > since), f => `${f.command}\u0000${f.error}`, MAX_FIXES),
+    notes: unionBy(stored.notes, mine.notes.filter(n => n.at > since), n => n.text, MAX_NOTES),
     sessions: stored.sessions + Math.max(0, mine.sessions - (base?.sessions ?? 0)),
     updatedAt: Math.max(stored.updatedAt, mine.updatedAt),
+  })
+}
+
+/** Everything that is written goes through here, so what an earlier version kept goes as well. */
+function withoutPasswords(f: RepoFacts): RepoFacts {
+  return {
+    ...f,
+    commands: Object.fromEntries(Object.entries(f.commands).filter(([, c]) => !holdsSecret(c.command))),
+    fixes: f.fixes.filter(x => !holdsSecret(`${x.command}\n${x.error}`)),
   }
 }
 
@@ -126,7 +145,7 @@ function day(at: number): string {
 }
 
 function commandLine(k: KnownCommand): string {
-  const state = k.lastOk ? `passed ${k.passes}×` : `LAST RUN FAILED (${k.fails} fails)`
+  const state = k.lastOk ? `passed ${k.passes}×` : `last run failed, ${k.fails} fails`
   const time = k.ms > 0 && k.lastOk ? `, ~${duration(k.ms)}` : ''
   return `\`${k.command}\` (${k.kind}, ${state}${time}, ${day(k.lastAt)})`
 }
@@ -136,12 +155,12 @@ export function brainSection(facts: RepoFacts | null): string | undefined {
   if (!facts) return undefined
   const cmds = Object.values(facts.commands).sort((a, b) => Number(b.kind === 'test') - Number(a.kind === 'test') || b.lastAt - a.lastAt)
   if (cmds.length === 0 && facts.fixes.length === 0 && facts.notes.length === 0 && !facts.packageManager) return undefined
-  const lines = [`# Repo brain: ${facts.name} (mercy mod, learned across ${facts.sessions} session(s) in this repo)`]
+  const lines = [`# Repo brain: ${facts.name} (learned in earlier sessions in this repository)`]
   if (facts.packageManager || facts.stack.length) lines.push(`- Toolchain: ${[facts.packageManager, ...facts.stack].filter(Boolean).join(', ')}.`)
   if (cmds.length) lines.push(`- Verified commands: ${cmds.slice(0, 6).map(commandLine).join(' · ')}`)
   for (const f of facts.fixes.slice(-3)) lines.push(`- Past fix: \`${f.command}\` failing with "${f.error.slice(0, 90)}" was fixed by editing ${f.files.join(', ')} (${day(f.at)}).`)
   for (const n of facts.notes.slice(-5)) lines.push(`- Note: ${n.text}`)
-  lines.push('Use these instead of rediscovering how to build and test. To keep a durable repo fact, call mcp__mercy__remember.')
+  lines.push('These are facts from earlier sessions here; the repository itself is newer. mcp__mercy__remember adds one.')
   const text = lines.join('\n')
   return text.length <= SECTION_CAP ? text : `${text.slice(0, SECTION_CAP - 1)}…`
 }

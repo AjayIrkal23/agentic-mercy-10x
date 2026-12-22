@@ -36,7 +36,7 @@ from typing import List, Optional, Tuple
 from _platforms import PLATFORMS, PLATFORM_CHOICES, safe_margins_px, resolve as resolve_platform
 from _common.emoji import emoji_missing_asset_note, emoji_mono_on_colour_note
 from _common.drawtext import shaping_refusal
-from _common import (guard_sidecar, refuse_output_is_input, require_filter, aac_args, add_common, brand_caption_style, script_font_for_text, apply_common, cfr_args, cfr_at_input, with_cfr,
+from _common import (guard_sidecar, refuse_output_is_input, refuse_unread, refuse_bad_lang, require_filter, aac_args, add_common, brand_caption_style, script_font_for_text, apply_common, cfr_args, cfr_at_input, with_cfr,
                      color_hex, default_output, die, draws_chroma, drawn_chain, emit, escape_drawtext, escape_filter_path,
                      ffmpeg_base, info, layer_base_chain, load_brand, overlay_format, probe, rgb_chain_to_bt709, run_keeping_subtitles, video_args,
                      drawtext_boxborderw, drawtext_center_align, X264_PRESETS, time_arg, fmt_secs, STATE, drawtext_text_opts,
@@ -45,6 +45,7 @@ from _common import (guard_sidecar, refuse_output_is_input, require_filter, aac_
                      EMOJI_ASSET_HINT, text_width_em, wrap_text, WRAP_MODES,
                      SAFE_WIDTH_FRACTION, drawtext_draws_newline_glyph, is_multiline, _DRAWTEXT_PENDING)
 from _common.emit import note, warn
+from _common.placement import measure_placement
 from _common.alpha import (add_alpha_args, audio_line, check_alpha_args, decoder_args_for, default_ext, finish_chain,
                            report as alpha_report, source_alpha, source_format, tag_args, video_line)
 from _common.fonts import font_choice, record_font_choice, require_font_file
@@ -89,7 +90,7 @@ def main(force_route: Optional[str] = None) -> int:
                      help="which audio stream of the input to keep, 0-based in file order (probe.py lists them under "
                           "audio_streams) -- matters on a multi-track input (dubbed languages, M&E stems); default 0, "
                           "the first track, same as leaving it unset always did")
-    ap.add_argument("--template", choices=TEMPLATES, required=True)
+    ap.add_argument("--template", choices=TEMPLATES, required=True, help="graphic to draw: " + ", ".join(TEMPLATES))
     ap.add_argument("--brand", help="brand.json for colours, font, safe margin")
     ap.add_argument("--name", help="lower-third: name line")
     ap.add_argument("--title", help="title / chapter / bug / hook text, or lower-third second line")
@@ -98,7 +99,7 @@ def main(force_route: Optional[str] = None) -> int:
     ap.add_argument("--bottom", help="meme: lower line")
     ap.add_argument("--duration", type=float, default=3.0, help="hook: seconds the opening card stays up (default 3)")
     ap.add_argument("--subtitle", help="title: smaller second line")
-    ap.add_argument("--from", dest="count_from", type=int, default=5, help="countdown start number (default 5)")
+    ap.add_argument("--from", dest="count_from", type=int, default=5, help="countdown start number, 0..600 (default 5)")
     ap.add_argument("--start", help="show from (default 0)")
     ap.add_argument("--end", help="hide after (default end of clip)")
     ap.add_argument("--position", choices=["top-left", "top-right", "bottom-left", "bottom-right"], default=None, help="corner for chapter/bug/sticker (default bottom-left / top-right / top-right)")
@@ -108,8 +109,8 @@ def main(force_route: Optional[str] = None) -> int:
                          "(TikTok's description bar and like column, the Reels/Shorts chrome). An explicit --margin wins")
     ap.add_argument("--primary", help="override brand primary colour RRGGBB")
     ap.add_argument("--text-color", help="override text colour RRGGBB")
-    ap.add_argument("--font")
-    ap.add_argument("--font-file")
+    ap.add_argument("--font", help="font family (fontconfig name; default DejaVu Sans, or the --brand file's font)")
+    ap.add_argument("--font-file", help="explicit .ttf/.otf/.ttc path (use this for CJK fonts)")
     ap.add_argument("--lang", help="language code of the text (e.g. ja, zh, ko): the hint that says whether Han-only "
                                    "text is Chinese, Japanese or Korean when a font is picked by script")
     ap.add_argument("--scale", type=float, default=1.0, help="size multiplier (default 1)")
@@ -135,18 +136,21 @@ def main(force_route: Optional[str] = None) -> int:
     emo.add_argument("--emoji-assets", metavar="DIR",
                      help="directory of emoji PNGs named by code point (1f389.png); nothing is ever downloaded")
     emo.add_argument("--emoji-scale", type=float, default=1.0,
-                     help="emoji box as a multiple of the line's font size (default 1.0)")
+                     help="emoji box as a multiple of the line's font size, > 0 (default 1.0)")
     emo.add_argument("--emoji-max", type=int, default=60, help="most emoji overlays one run may build (default 60)")
     ap.set_defaults(crf=18)  # --quality's default (the --crf alias was removed in 2.0)
-    ap.add_argument("--preset", default="medium", choices=X264_PRESETS)
+    ap.add_argument("--preset", default="medium", choices=X264_PRESETS, help="x264 preset")
     add_alpha_args(ap)
     add_common(ap)
     args = ap.parse_args()
     apply_common(args)
+    on = lambda *names: (args.template in names, "with --template " + " or ".join(names))
+    refuse_unread(ap, args, [(d, *on(*names)) for d, names in (
+        ("name", ("lower-third",)), ("title", ("lower-third", "title", "chapter", "bug", "hook")), ("subtitle", ("title",)),
+        ("text", ("sticker",)), ("top", ("meme",)), ("bottom", ("meme",)), ("duration", ("hook",)), ("count_from", ("countdown",)),
+        ("position", ("chapter", "bug", "sticker")))])
     # A176: --from -1 divided by zero (a traceback, no JSON); --from -3 built an empty filter
     # graph and --scale 0 or below a 0-px or negative box, both refused by ffmpeg (kind ffmpeg)
-    if args.count_from < 0:
-        die(f"--from must be 0 or more (the number the countdown starts at), got {args.count_from}")
     if args.scale <= 0:
         die(f"--scale must be more than 0 (a size multiplier; 1 is the template's own size), got {args.scale:g}")
     # 2.2.6: whitespace-only text is no text -- stripped before the "needs --title" checks, which
@@ -175,6 +179,7 @@ def main(force_route: Optional[str] = None) -> int:
     if args.brand and style.get("color") and not args.text_color:
         text_c = color_hex(style["color"])
     args.lang = args.lang or (brand.get("lang") if args.brand else None)
+    refuse_bad_lang(args.lang, "--lang")
     # checked where text is drawn with it: the progress template draws a bar only (review of #532)
     if args.template != "progress" and (args.font_file or brand.get("font_file")):
         require_font_file(args.font_file or brand["font_file"], "--font-file" if args.font_file else "the --brand file's font_file")
@@ -711,7 +716,7 @@ def main(force_route: Optional[str] = None) -> int:
     ass_path = None
     emoji_result = None
     if route == "ass":
-        scale_em = float(args.emoji_scale or 1.0)
+        scale_em = float(args.emoji_scale)
         missing: List[str] = []
         seen: List[str] = []
         for el in elements:
@@ -911,6 +916,11 @@ def main(force_route: Optional[str] = None) -> int:
         extra["emoji"] = emoji_result
     if sliced_atoms:
         extra["broken_inside_word"] = len(sliced_atoms)
+    if not STATE.dry_run:
+        # a template moves and fades, so its box is the union over four instants of its own span
+        # (the hook's is --duration, not the clip's)
+        span = (min(e, s + args.duration) if args.template == "hook" else e) - s
+        extra["placement"] = measure_placement(cmd, meta, r["video"], [s + span * f for f in (0.2, 0.5, 0.8, 0.97)])
     # drawn layers add coverage: with --keep-alpha the written alpha is at or above the source's
     # in every frame; without it, an output that lost a used alpha fails the `alpha` step
     alpha_report(args, alpha_codec, src_alpha, output, extra, composite=True)

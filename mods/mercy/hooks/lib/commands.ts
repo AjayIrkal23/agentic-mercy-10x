@@ -1,11 +1,12 @@
-// Pure classification of Bash commands: what each segment does (test, build, server,
-// commit, ...). Feeds the ledger (verification evidence), the guard (servers, watchers,
-// subagent commits) and the repo brain (verified commands).
+// Pure classification of shell commands: what each segment does (test, build, server,
+// commit, ...) and which check the command's exit status proves. Feeds the ledger and the
+// repo brain (commands known to work here).
 
-import type { CommandKind, VerifyKind } from '../../types'
+import type { CommandKind, Failure, VerifyKind } from '../../types'
 import { exitOwners } from './evidence'
+import { clip } from './format'
 import type { RawSegment } from './shell'
-import { innerScript, realCommand, splitAlternatives, timeoutSeconds, words } from './shell'
+import { innerScript, realCommand, splitAlternatives, words } from './shell'
 import type { Shell } from './tools'
 import { frameworkCli, toolchain } from './toolkinds'
 import { isLauncher } from './winshell'
@@ -14,23 +15,13 @@ export type Segment = {
   head: string
   kind: CommandKind
   background: boolean
-  /** Under `timeout N` with N ≤ 60 s: a server or watcher here ends on its own (H-10). */
-  bounded: boolean
-  /** `Start-Process` / `start`: runs detached, so what it runs is never verify evidence (A1v2-01). */
+  /** `Start-Process` / `start`: runs detached, so what it runs is never evidence. */
   detached: boolean
   /** What a wrapper (`bash -c`, `eval`, `( … )`) runs, analysed in turn. */
   inner?: CommandInfo
 }
 
-export type CommandInfo = {
-  segments: Segment[]
-  kinds: CommandKind[]
-  verify: VerifyKind[]
-  isServer: boolean
-  isWatch: boolean
-  isCommit: boolean
-  isPush: boolean
-}
+export type CommandInfo = { segments: Segment[]; kinds: CommandKind[]; verify: VerifyKind[] }
 
 const VERIFY: ReadonlySet<string> = new Set(['test', 'typecheck', 'lint', 'build'])
 const PMS = new Set(['npm', 'pnpm', 'yarn', 'bun'])
@@ -45,7 +36,6 @@ const LINT_TOOLS = new Set(['eslint', 'oxlint', 'stylelint', 'flake8', 'pylint',
 const FORMAT_TOOLS = new Set(['prettier', 'black', 'isort', 'gofmt', 'goimports', 'rustfmt', 'clang-format'])
 const BUILD_TOOLS = new Set(['rollup', 'esbuild', 'tsup', 'parcel', 'turbo'])
 const WATCH_TOOLS = new Set(['watchexec', 'entr', 'chokidar'])
-const BOUNDED_S = 60
 const MAX_DEPTH = 3
 
 /** What a package.json script name does, by convention. */
@@ -130,8 +120,6 @@ export function classifyArgv(argv: readonly string[], ci = false): CommandKind {
   const t1 = a[1] ?? ''
   const rest = a.slice(1)
   if (!t0) return 'other'
-  // golive.py runs git commit/merge/push as child processes: an automatic run counts as a commit (subagents never commit)
-  if (a.includes('--yes-automatic') && a.some(x => /(^|[\\/])golive\.py$/.test(x))) return 'git-commit'
   if (t0 === 'git') return gitKind(a)
   if (PMS.has(t0)) return packageManager(a)
   if (t0 === 'nodemon') return 'server'
@@ -160,25 +148,15 @@ export function classifyArgv(argv: readonly string[], ci = false): CommandKind {
 
 /**
  * Full analysis of a shell tool command; wrappers are unwrapped up to MAX_DEPTH levels. When the PowerShell and the
- * bash quote rules split the text differently, a server, watcher or commit either split sees counts (santa P2);
- * verify evidence needs both splits to agree. `shell`: whose exit-status rules decide the evidence (the PowerShell
- * tool reports the last native command's status, A1v2-05); what a wrapper runs is read with bash's, the safer ones.
+ * bash quote rules split the text differently, evidence needs both splits to agree. `shell`: whose exit-status rules
+ * decide (the PowerShell tool reports the last native command's status); what a wrapper runs is read with bash's.
  */
 export function analyze(command: string, runInBackground = false, depth = 0, shell: Shell = 'bash'): CommandInfo {
   const [first = [], strict] = splitAlternatives(command)
   const a = analyzeSegments(first, runInBackground, depth, shell)
   if (!strict) return a
   const b = analyzeSegments(strict, runInBackground, depth, shell)
-  const kinds = [...a.kinds, ...b.kinds.filter(k => !a.kinds.includes(k))]
-  return {
-    ...a,
-    kinds,
-    verify: a.verify.filter(k => b.verify.includes(k)),
-    isServer: a.isServer || b.isServer,
-    isWatch: a.isWatch || b.isWatch,
-    isCommit: kinds.includes('git-commit'),
-    isPush: kinds.includes('git-push'),
-  }
+  return { ...a, kinds: [...new Set([...a.kinds, ...b.kinds])], verify: a.verify.filter(k => b.verify.includes(k)) }
 }
 
 function analyzeSegments(raw: readonly RawSegment[], runInBackground: boolean, depth: number, shell: Shell): CommandInfo {
@@ -186,7 +164,6 @@ function analyzeSegments(raw: readonly RawSegment[], runInBackground: boolean, d
   const segments: Segment[] = raw.map(seg => {
     const argv = words(seg.text)
     const script = depth < MAX_DEPTH ? innerScript(seg.text, argv) : undefined
-    const limit = timeoutSeconds(argv)
     const kind = classifyArgv(argv, ci)
     if (/^\$env:CI\s*=\s*\S/i.test(seg.text)) ci = true
     const real = realCommand(argv)
@@ -194,7 +171,6 @@ function analyzeSegments(raw: readonly RawSegment[], runInBackground: boolean, d
       head: real.slice(0, 3).join(' '),
       kind,
       background: seg.background || runInBackground,
-      bounded: limit !== undefined && limit > 0 && limit <= BOUNDED_S, // GNU `timeout 0` = no limit
       detached: isLauncher(real),
       inner: script === undefined ? undefined : analyze(script, false, depth + 1),
     }
@@ -208,7 +184,7 @@ function analyzeSegments(raw: readonly RawSegment[], runInBackground: boolean, d
     else add(s.kind)
   }
   // a segment's exit status must be the command's: `npm test | tail`, `build; echo done`,
-  // `test || true` report someone else's status (audit H-02, santa P1); a detached `Start-Process` reports none,
+  // `test || true` report someone else's status; a detached `Start-Process` reports none,
   // and a `{ }` body may be conditional or a job: neither is evidence
   const owns = exitOwners(raw, shell === 'powershell')
   const evidence: VerifyKind[] = []
@@ -216,17 +192,8 @@ function analyzeSegments(raw: readonly RawSegment[], runInBackground: boolean, d
     if (!owns[i] || s.detached || raw[i]?.block) return
     for (const k of s.inner ? s.inner.verify : VERIFY.has(s.kind) ? [s.kind as VerifyKind] : []) if (!evidence.includes(k)) evidence.push(k)
   })
-  const live = segments.filter(s => !s.bounded)
-  return {
-    segments,
-    kinds,
-    // a backgrounded run returns before it passes or fails (`a && b &` backgrounds both): no evidence
-    verify: segments.some(s => s.background) ? [] : evidence,
-    isServer: live.some(s => (s.inner ? s.inner.isServer : s.kind === 'server')),
-    isWatch: live.some(s => (s.inner ? s.inner.isWatch : s.kind === 'watch')),
-    isCommit: kinds.includes('git-commit'),
-    isPush: kinds.includes('git-push'),
-  }
+  // a backgrounded run returns before it passes or fails (`a && b &` backgrounds both): no evidence
+  return { segments, kinds, verify: segments.some(s => s.background) ? [] : evidence }
 }
 
 /** A stable key for "the same command again": whitespace folded, output plumbing dropped. */
@@ -237,6 +204,12 @@ export function commandKey(command: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 300)
+}
+
+/** What the agent is told on the third and the sixth identical failure in a row. */
+export function loopNote(f: Failure): string | undefined {
+  if (f.n !== 3 && f.n !== 6) return undefined
+  return `mercy: \`${clip(f.command, 80)}\` has now failed ${f.n} times in a row with the same error: ${clip(f.sig, 110)}`
 }
 
 /** The first line that reads like an error, numbers folded, for grouping repeated failures. */

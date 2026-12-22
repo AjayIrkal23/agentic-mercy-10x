@@ -1,0 +1,12 @@
+# Only the CI actions. The programs, Python and npm packages of the package are raised with scripts/bump_tools.py, after reading.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

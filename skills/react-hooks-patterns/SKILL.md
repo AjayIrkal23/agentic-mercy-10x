@@ -1,70 +1,51 @@
 ---
 name: react-hooks-patterns
-description: "React component state, effects, refs, reducers, memoization, and custom-hook extraction — including React 19 hooks (use, useActionState, useOptimistic, useFormStatus) and React Compiler-aware memoization guidance."
-when_to_use: Use when implementing or reviewing useState/useReducer/useEffect/useRef logic, extracting a custom hook, checking effect safety or stale closures, or adopting React 19 Actions hooks.
-paths:
-  - "**/hooks/**/*.{ts,tsx}"
-  - "**/use[A-Z]*.{ts,tsx}"
-metadata:
-  schema: 1
-  category: frontend
-  surfaces: [frontend]
-  platforms: [linux, darwin, windows]
-  token-cost: 700
-  triggers:
-    keywords: [react hook, react hooks, useState, useReducer, useEffect, useRef, useMemo, useCallback, custom hook, stale closure, derived state, useActionState, useOptimistic, useFormStatus, react use hook, React Compiler, memoization]
-    paths: [.hook., /hooks/use, /src/hooks/, use-, useHook, reducer., slice., selector.]
-    intents: [frontend, implement, review]
+description: "React state, effects, refs, reducers, memoization and custom hooks, with what differs between React 18 and 19 and the React Compiler. Use when writing or reviewing a hook or component state, or when a screen re-renders, loops, shows stale data or leaks a listener."
 ---
 # React Hooks Patterns
 
-## Use When
-- A React component needs local state or side effects.
-- You are choosing between `useState`, `useReducer`, refs, memoization, or a custom hook.
-- You are reviewing effect safety, stale closures, or derived state.
-- A frontend architecture or planning task needs explicit decisions about state ownership, effect boundaries, or custom hook extraction.
+Read the React major in `package.json` first. About half of the owner's apps run React 18, the newer ones 19.
 
-## Do Not Use
-- Styling-only changes.
-- General frontend architecture without hook complexity.
-- Framework-managed server data that should live outside local effects.
-
-## Owns
-- Safe hook selection and effect hygiene.
-- Derived-state discipline and custom hook extraction.
-- Memoization decisions that are justified by behavior, not habit.
-
-## Does Not Own
-- Module boundaries and file layout.
-- Backend or API contract design.
-- Visual styling or Tailwind implementation details.
-
-## Combine With
-- `architect-system-design` when frontend planning must account for state ownership, effect boundaries, or custom hook extraction.
-- `frontend-standards-always-follow` for the always-on frontend baseline.
-- `frontend-structure-standards` for where logic belongs.
-- `frontend-server-data-patterns` when the component mirrors backend query state.
-- `debug-investigation` for stale closure or effect regressions.
-
-## Workflow
+## Choosing
 1. Prefer the simplest state model that matches the behavior.
 2. Avoid effects when render or event logic is enough.
 3. Do not store derived state that can be computed from current inputs.
 4. Treat `useMemo` and `useCallback` as conditional tools, not defaults.
-5. Extract a custom hook when logic becomes reusable or hard to read inline.
+5. Extract a custom hook when logic becomes reusable or hard to read inline. Where it goes: `frontend-structure-standards`.
 
-## React 19
+Server data belongs in the query layer (`frontend-server-data-patterns`), not in a local effect.
 
-- **`use(promise | context)`** reads a promise or context during render and may be called conditionally (unlike other hooks); pair promises with `<Suspense>`. Prefer `use(Ctx)` over `useContext` in new code.
-- **Actions.** Pass an async function to `<form action>` or `startTransition`. `useActionState(action, initial)` → `[state, formAction, isPending]` owns submit state and errors; `useFormStatus()` reads the parent form's pending state from a child; `useOptimistic(value, reducer)` shows the expected result until the action settles and rolls back on error. No hand-rolled `isSubmitting` state.
-- **Refs.** `ref` is a plain prop — no `forwardRef`; ref callbacks may return a cleanup function.
-- **Memoization is conditional.** With the React Compiler on (`babel-plugin-react-compiler` via the Vite `react()` plugin's `babel` option), do not hand-write `useMemo`/`useCallback`/`memo` — keep them only when the compiler is off or a profiler shows a hot path. Never memoize "to be safe".
-- **Context.** Render `<Ctx value={…}>` directly (no `.Provider`).
-- **Document metadata / resources.** `<title>`, `<meta>`, `<link>` render anywhere and hoist to `<head>`; `preload`/`preinit` from `react-dom` for fonts and scripts.
+## Traps
+- **When an effect is wrong:** derived values are computed during render, event-driven work belongs in the event handler. An
+  effect syncs with something outside React.
+- **Cleanup:** every subscription, timer, listener or abortable request in an effect returns a cleanup that undoes it.
+- **Stale closures:** list every value the effect or callback reads in its deps; use the functional updater
+  (`setX(x => x + 1)`) when the next state depends on the previous one.
+- **External stores:** subscribe with `useSyncExternalStore`, not an effect plus `setState`.
+- Two pieces of state that must agree are one piece of state.
+- No `setState` during render, apart from the documented "adjust state on prop change" pattern.
+- No `dangerouslySetInnerHTML` with unsanitised input; no secrets in client bundles.
 
-## Output Contract
-- The chosen hook pattern and why it fits.
-- Any effect dependencies, cleanup needs, or stale-closure risks.
-- A recommendation for custom hook extraction when appropriate.
+## React 19 only
+On React 18 keep `useContext`, `forwardRef` and `<Ctx.Provider>`; nothing in this list exists there.
 
-ECC graft: `references/ecc-react-rules.md` — when not to useEffect, cleanup, stale closures, derived state.
+- **`use(promise | context)`** reads a promise or context during render and may be called conditionally; pair promises with
+  `<Suspense>`.
+- **Actions.** Pass an async function to `<form action>` or `startTransition`. `useActionState(action, initial)` returns
+  `[state, formAction, isPending]` and owns submit state and errors; `useFormStatus()` reads the parent form's pending state from a
+  child; `useOptimistic(value, reducer)` shows the expected result until the action settles and rolls back on error. No
+  hand-rolled `isSubmitting` state.
+- **Refs.** `ref` is a plain prop, no `forwardRef`; ref callbacks may return a cleanup function.
+- **Context.** Render `<Ctx value={…}>` directly.
+- **Document metadata.** `<title>`, `<meta>`, `<link>` render anywhere and hoist to `<head>`; `preload` / `preinit` from
+  `react-dom` for fonts and scripts.
+- **19.2:** `useEffectEvent` for the non-reactive part of an effect, `<Activity>` to hide without unmounting. **19.3:**
+  `<ViewTransition>`.
+
+## Memoization and the React Compiler
+With the compiler on, do not hand-write `useMemo` / `useCallback` / `memo`, except where a value must stay identical as an effect
+dependency. With it off (every app of his today), memoize what a profiler shows or what a memoized child needs.
+
+How it is switched on depends on the Vite plugin: `@vitejs/plugin-react` 6 and newer (Vite 8) use
+`babel({ presets: [reactCompilerPreset()] })` from `@rolldown/plugin-babel`; 5 and older take `babel-plugin-react-compiler` in the
+`react()` plugin's `babel` option.

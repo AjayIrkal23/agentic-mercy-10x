@@ -1,12 +1,25 @@
 #!/usr/bin/env python3
-"""dangerous-bash-gate.py — PreToolUse hook on Bash and PowerShell.
+"""dangerous-bash-gate.py — PreToolUse hook on Bash, PowerShell and Monitor.
 
 Detects and blocks destructive shell commands before they execute.
-Hard-blocks on first detection. Second attempt within same conversation is allowed
+A local command is denied on first detection; the same command again in the conversation is allowed
 (logged as an intentional override — the model has been forced to acknowledge danger).
+Data destroyed on ANOTHER machine or in its database (`ssh h '…'`, a script file sent into ssh, `kubectl exec`, `psql -h db.x`,
+"$DATABASE_URL") is denied on EVERY attempt until the owner asks for a deletion in the running task
+(`_lost_elsewhere`, `lib/owner_word`; audit HK-06, 2026-12-22). A local step on the same line stays local.
+When he asked for a deploy, what every deploy replaces may go there: build output, old releases, a folder that the same line fills
+again, `git reset --hard` to the pushed code (`_goes_with_a_deploy`). Other single deletions on a server are production-gate.py's part.
 
 Patterns blocked:
-  - rm -rf  (anywhere; suppressed only when every rm -rf segment targets temp paths)
+  - rm -rf  (anywhere; suppressed only when every rm -rf segment targets temp paths or, on this
+    machine, build output such as `dist` / `node_modules`); Bash `rm -r` of a project, a home, a bare
+    name, a glob or an unknown variable (a folder inside a folder passes on this machine)
+  - quoted command lines, heredocs, `SSH="ssh h"; $SSH …` and `r() { ssh h "$@"; }` behind ssh, kubectl /
+    docker / podman exec and docker run are read like commands of their own (`_carried`)
+  - SQL DELETE without WHERE, Postgres TRUNCATE, UPDATE without WHERE (one retry lifts it anywhere),
+    Mongo deleteMany({}), Redis FLUSH*, docker volume rm / prune, compose down -v, system prune --volumes
+  - git checkout . / git restore . / checkout -f, git stash clear, git branch -D, find -exec rm,
+    `python -c "shutil.rmtree('/x')"` and node's rmSync with a literal path
   - payloads of `bash|sh -c '…'`, `eval '…'` and quoted SQL/JS given to a DB client
     (psql, mysql, sqlite3, mongosh, …) are scanned too
   - MongoDB dropDatabase() / db.<coll>.drop(); dd of=/dev/…; mkfs; curl|wget … | sh
@@ -23,13 +36,13 @@ Patterns blocked:
     wildcard (all suppressed when every target is under a temp dir; targets are split on
     whitespace AND commas), Format-Volume, Clear-Disk, `format X:`; git clean -f (not when THAT
     command has -n / --dry-run); also inside `cmd /c`, `powershell -c`, `iex`
-  - PowerShell tool only: `rm|rd|rmdir -r` (Remove-Item aliases; Bash `rm -r` stays ungated)
+  - PowerShell tool only: `rm|rd|rmdir -r` (Remove-Item aliases; Bash `rm -r` has its own row)
   - Natural Windows spellings (`gate_win.py`): backtick line continuation, `git.exe` / a quoted path to
     git, `<producer> | Remove-Item` pipelines (any flags, unless the producer lists only temp paths),
     `[IO.Directory]::Delete(...)`, Git Bash's `cmd //c rd //s //q`
   - Every matcher is linear in the command length: a gate that times out decides nothing
   - Heredoc / here-string bodies fed to a shell, `ssh`, `eval`/`source` or a DB client are scanned
-    (P9 issue 1); a heredoc into `cat` / `tee` / an interpreter stays a file write (bash-write-gate)
+    (P9 issue 1); a heredoc into `cat` / `tee` / an interpreter stays a file write
   - git hook bypass (`--no-verify`, commit `-n` clusters, `-c core.hooksPath|include.path`,
     `GIT_CONFIG_*` env, `HUSKY=0` / `SKIP=` before a commit/push (also exported or assigned earlier in
     the same command line, and a quoted `HUSKY="0"`), a persistent
@@ -38,12 +51,11 @@ Patterns blocked:
     option value between a wrapper and git (`sudo -u user git commit -n`); deleting `.git/hooks/*`
     (a visible tree change, and the workbench secret scan still runs)
   - force push spellings: bundled `-fu`, `+refspec`; the backup/wip suppressor judges each segment
-  - dev-server / long-running service start (`npm run dev`, `vite`, `uvicorn`, `pm2 start`, ...):
-    ASK, not deny (CLAUDE.md §5), downgraded through lib/gate_mode to a once-per-command advisory
-    when nobody can answer; skipped while the mercy mod's guard is live for this session
-  - every deny / override-allow / ask / downgrade writes a telemetry row (dispatch logs no gate verdict)
+  - dev-server / long-running service start (`npm run dev`, `vite`, `uvicorn`, `pm2 start`, ...): denied until the
+    owner asks for the start
+  - every deny / override-allow writes a telemetry row
 
-Python 3.8+ stdlib only. Exit 0 always. Exception → stderr, exit 0 (never crash session).
+An exception is not caught here: dispatch.py denies the call when this link crashes.
 """
 from __future__ import annotations
 
@@ -52,7 +64,6 @@ import os
 import re
 import shlex
 import sys
-import time
 from bisect import bisect_left
 from pathlib import Path
 
@@ -85,7 +96,7 @@ _NL = re.compile(r"\n")
 class _SegMatch:
     """`.search(text)`: some (head, tail) pair matches inside ONE segment, in O(len(text))."""
 
-    def __init__(self, *pairs: tuple[str, str], split=_SEG_END):
+    def __init__(self, *pairs: tuple, split=_SEG_END):
         self.pairs = pairs
         self._rx = [(h if hasattr(h, "search") else re.compile(h, re.IGNORECASE), re.compile(t, re.IGNORECASE))
                     for h, t in pairs]  # a head may be a ready matcher (`_GitSub`)
@@ -169,7 +180,15 @@ class _RmVar:
 
 _RMRF_RE = _RmRf()
 _RM_VAR = _RmVar()
-_SAFE_RM_PREFIXES = ("/tmp/", "/var/tmp/", "$TMPDIR", "${TMPDIR}", "$(mktemp")
+_SAFE_RM_PREFIXES = ("/tmp/", "/var/tmp/", "/private/tmp/", "/private/var/folders/", "/var/folders/",  # macOS temp
+                     "$TMPDIR", "${TMPDIR}", "$(mktemp")
+# Always regenerated by a build or an install. `build`, `out`, `target` stay out: they can hold sources.
+_BUILD_DIRS = frozenset({"node_modules", "dist", ".next", ".nuxt", ".turbo", ".parcel-cache", ".vite", ".svelte-kit",
+                         "coverage", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "storybook-static",
+                         "playwright-report", "test-results"})
+_LOCKFILES = frozenset({"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"})
+# Reaches another machine: `dist` there is what production serves, so only temp paths are spared, unless he asked for a deploy.
+_REMOTE_RE = re.compile(r"(?<![\w./=-])(?:ssh|sshpass|kubectl\s+exec|plink(?:\.exe)?)(?![\w./-])", re.IGNORECASE)
 _SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\n|\|")
 _REDIRECT_RE = re.compile(r"(?<!\d)\d*&?>>?\s*&?\S+|<\s*\S+")  # (?<!\d): one try per digit run, not per digit
 
@@ -183,53 +202,223 @@ _SEPS = re.compile(r"(&&|\|\||\||;|\n)")
 _FIRST_RM = re.compile(r"(?:^|[;&|\n(])\s*(?:sudo\s+)?(rm)\b")  # rm at a command position only
 
 
+def _and_chained(cmd: str, start: int, name: str) -> bool:
+    """The assignment at ``start`` sits in a plain `a && b && c` list that also holds every use of the variable:
+    then a use runs only when the assignment ran. One `;`, newline, `||`, `|`, `&` or bracket ends the proof."""
+    begin = max(cmd.rfind(";", 0, start), cmd.rfind("\n", 0, start)) + 1
+    last = max(cmd.rfind("$" + name), cmd.rfind("${" + name))
+    if last < start:
+        return False
+    body = re.sub(r"\$\(mktemp[^)\n]*\)|&&", " ", cmd[begin:last])
+    return not re.search(r"[;|&()\n]", _REDIRECT_RE.sub(" ", body))
+
+
+def _statement_ends(cmd: str) -> set:
+    """`shell_steps.statement_ends`, without the lines of a heredoc: what follows its head is text."""
+    from lib import shell_steps
+    out, heads, at = [], set(), 0
+    for _start, nl, _body_end, end in _heredoc_blocks(cmd):
+        out += [cmd[at:nl + 1], " " * (end - nl - 1)]
+        heads.add(nl)
+        at = end
+    return shell_steps.statement_ends("".join(out) + cmd[at:]) - heads
+
+
 def _literal_vars(cmd: str) -> dict:
     """This command's own `NAME=value` statements that surely run before the first `rm`: assigned
-    once, before that `rm`, with no `&&` / `||` / `|` ahead of the assignment, and the bare name
-    nowhere else (`unset R`, `for R in`, `read R`, `R+=`, `R[0]=`, `local R` ...). The value must be a
-    plain path (no `$`, backtick, glob or `..`; `$(mktemp …)` allowed). Anything else stays unknown
-    and is never expanded (santa review 2026-10-31: order, control flow and reassignment)."""
+    once, before that `rm`, with no `&&` / `||` / `|` ahead of the assignment (or as a statement of its own
+    behind the one that holds them, `_statement_ends`, or with every use in the
+    same `&&` chain, `_and_chained`), and the bare name nowhere else (`unset R`, `for R in`, `read R`,
+    `R+=`, `R[0]=`, `local R` ...). The value must be a plain path (no `$`, backtick, glob or `..`;
+    `$(mktemp …)` allowed). Anything else stays unknown and is never expanded (santa review
+    2026-10-31: order, control flow and reassignment)."""
     rm = _FIRST_RM.search(cmd)
     parts = _SEPS.split(cmd[: rm.start(1)] if rm else cmd)
     seen: dict = {}
-    conditional = False
+    ends: set | None = None
+    listed, pos, before = False, 0, -1
     for i, part in enumerate(parts):
+        start, pos = pos, pos + len(part)
         if i % 2:  # a separator
-            conditional = conditional or part in ("&&", "||", "|")
+            listed, before = listed or part in ("&&", "||", "|"), start
             continue
         m = _ASSIGN_SEG.fullmatch(part.strip())
         if not m:
             continue
         name, val = m.group(1), m.group(2).strip("'\"")
+        if name in seen:  # assigned twice: unknown, and no second scan of the whole command
+            seen[name] = None
+            continue
         bare = len(re.findall(rf"(?<![\w${{]){re.escape(name)}(?!\w)", cmd))
         plain = val.startswith("$(mktemp") or not any(c in val for c in "$`*?[")
-        ok = plain and ".." not in val and not conditional and bare == 1 and name not in seen
+        ok = plain and ".." not in val and bare == 1
+        if ok and listed and not _and_chained(cmd, start, name):
+            ends = _statement_ends(cmd) if ends is None else ends
+            ok = before in ends and parts[i + 1:i + 2] != ["|"]  # a pipe runs it in a shell of its own
         seen[name] = val if ok else None
     return {k: v for k, v in seen.items() if v}
 
 
-def _rm_is_safe(cmd: str, matcher=None) -> bool:
+def _is_build_output(arg: str) -> bool:
+    """A relative path inside a folder every build or install recreates (`dist`, `./web/.next`, `a/node_modules`), or a lockfile: git has that one."""
+    if not arg or arg[0] in "/~$\\" or ".." in arg or ":" in arg:
+        return False
+    parts = arg.split("/")
+    return any(p in _BUILD_DIRS for p in parts) or parts[-1] in _LOCKFILES
+
+
+def _spared(arg: str, remote: bool) -> bool:
+    return ".." not in arg and (arg.startswith(_SAFE_RM_PREFIXES) or (not remote and _is_build_output(arg)))
+
+
+_CD_STEP = re.compile(r"cd\s+(\"[^\"\n]*\"|'[^'\n]*'|[^\s'\"()&]+)")
+_MAY_MOVE = re.compile(r"[()&]|(?<![\w-])(?:cd|pushd|popd|chdir|eval|source|exec)(?![\w-])|^\s*\.\s")
+
+
+def _stands_in(seg: str, here: str, env: dict) -> str:
+    """The temporary folder the next step of an `&&` list surely runs in, "" when that is not sure. ``here``: the one this step ran in."""
+    step = _CD_STEP.fullmatch(_REDIRECT_RE.sub(" ", seg).strip()) if seg.lstrip().startswith("cd") else None
+    if step:
+        to = _VAR_REF.sub(lambda v: env.get(v.group(1) or v.group(2), v.group(0)), step.group(1).strip("'\"")).rstrip("/")
+        to = to if to[:1] in ("", "/", "~", "$", "-", "\\") else f"{here}/{to}" if here else ""
+        return to if ".." not in to and f"{to}/".startswith(_SAFE_RM_PREFIXES) else ""
+    if not here or seg.count("'") % 2 or seg.count('"') % 2 or _MAY_MOVE.search(_REDIRECT_RE.sub(" ", seg)):
+        return ""
+    return here
+
+
+def _rm_is_safe(cmd: str, remote: bool = False, matcher=None, spared=_spared) -> bool:
     """Suppress the rm -rf block only when EVERY rm -rf segment deletes nothing but
-    temp paths (test scaffolding). Judged per segment and per argument, so
+    temp paths (test scaffolding) or local build output. Judged per segment and per argument, so
     `rm -rf /tmp/x && rm -rf ~/src` or `rm -rf /tmp/../etc` is not safe. `$R` / `${R}` resolve
-    through the command's own literal `R=/tmp/...` statements (`_literal_vars`)."""
+    through the command's own literal `R=/tmp/...` statements (`_literal_vars`), and a bare name through
+    the `cd /tmp/x &&` in front of it (`_stands_in`)."""
     matcher = matcher or _RMRF_RE
-    env = _literal_vars(cmd)
-    for seg in _SEGMENT_SPLIT.split(cmd):
+    env, here = _literal_vars(cmd), ""
+    parts = _SEPS.split(cmd)
+    for seg, joint in zip(parts[::2], ["", *parts[1::2]]):
+        stood, here = here if joint == "&&" else "", _stands_in(seg, here if joint == "&&" else "", env)
         if not matcher.search(seg):
             continue
         seg = _REDIRECT_RE.sub(" ", seg)  # `2>/dev/null`, `>/dev/null 2>&1` are not targets
         m = re.search(r"\brm\b(.*)", seg)
         args = [a.strip("'\"") for a in (m.group(1).split() if m else []) if not a.startswith("-")]
         args = [_VAR_REF.sub(lambda v: env.get(v.group(1) or v.group(2), v.group(0)), a) for a in args]
-        if not args or not all(a.startswith(_SAFE_RM_PREFIXES) and ".." not in a for a in args):
+        args = [f"{stood}/{a}" if stood and a[:1] not in ("", "/", "~", "$", "\\", "`") else a for a in args]
+        if not args or not all(spared(a, remote) for a in args):
             return False
     return True
 
 
-def _rm_var_is_safe(cmd: str) -> bool:
+# `rm -r` without -f, at a command position only (`git rm -r --cached x` is git's)
+_RM_R = re.compile(r"(?:^|[;&|\n({]|\bsudo\s)\s*rm\s+(?:-[a-zA-Z]+\s+){0,3}(?:-(?=[a-zA-Z]*r)[a-zA-Z]+|--recursive)(?![\w-])",
+                   re.IGNORECASE)
+
+
+def _narrow_or_spared(arg: str, remote: bool) -> bool:
+    """Every real local `rm -r` in two weeks was a clean-up of one named folder. So a folder inside a folder passes; a
+    project, one of its main folders (`~/shop/server`), a home, a bare name, a glob or an unknown variable does not."""
+    if _spared(arg, remote):
+        return True
+    path = os.path.expanduser(arg).rstrip("/")
+    if remote or ".." in path or ":" in path or any(c in path for c in "$`*?[\\"):
+        return False
+    parts = [p for p in path.split("/") if p not in ("", ".")]
+    if ".git" in parts or len(parts) < (4 if path.startswith("/") else 2):
+        return False
+    return not any(os.path.exists(os.path.join(p, ".git")) for p in (path, os.path.dirname(path)))
+
+
+def _rm_r_is_safe(cmd: str, remote: bool = False) -> bool:
+    return _rm_is_safe(cmd, remote, _RM_R, _narrow_or_spared)
+
+
+class _SeqMatch:
+    """`.search(text)`: the parts occur in this order inside ONE segment, in O(len(text)) (leftmost hit of each)."""
+
+    def __init__(self, *parts: str, split=_SEG_END):
+        self._parts = [re.compile(p, re.IGNORECASE) for p in parts]
+        self._split = split
+
+    def search(self, text: str):
+        for seg in self._split.split(text):
+            pos, m = 0, None
+            for rx in self._parts:
+                m = rx.search(seg, pos)
+                if not m:
+                    break
+                pos = m.end()
+            if m:
+                return m
+        return None
+
+
+_FIND_EXEC_RM = _SeqMatch(r"\bfind\s", r"\s-exec(?:dir)?\s+(?:sudo\s+)?rm\b", split=re.compile(r"[\n|&]"))
+
+
+def _find_is_safe(cmd: str, remote: bool = False) -> bool:
+    """`find <paths> … -delete | -exec rm`: every start path is spared (temp, or local build output)."""
+    for seg in re.split(r"&&|\|\||\n|\||(?<!\\);", cmd):
+        m = re.search(r"\bfind\s+(.*)", seg)
+        if not m or not re.search(r"\s-delete\b|\s-exec(?:dir)?\s+(?:sudo\s+)?rm\b", seg):
+            continue
+        roots = []
+        for word in m.group(1).split():
+            if word[0] in "-(!\\":
+                break
+            roots.append(word.strip("'\""))
+        if not roots or not all(_spared(r.rstrip("/") + "/", remote) for r in roots):
+            return False
+    return True
+
+
+class _SqlAll:
+    """`.search(text)`: a statement starting with ``head`` and no WHERE after it, or, with ``truncate``, Postgres'
+    TRUNCATE without the word TABLE when a database client is on the line (coreutils has a `truncate` too).
+    Judged per `;`, linear."""
+
+    _WHERE = re.compile(r"\bwhere\b", re.IGNORECASE)
+    _TRUNC = re.compile(r"\btruncate\s+(?!-|table\b)\w", re.IGNORECASE)
+
+    def __init__(self, head: str, truncate: bool = False):
+        self._head = re.compile(head, re.IGNORECASE)
+        self._truncate = truncate
+
+    def search(self, text: str):
+        hit = self._TRUNC.search(text) if self._truncate and _DB_RE.search(text) else None
+        if hit:
+            return hit
+        for stmt in text.split(";"):
+            m = self._head.search(stmt)
+            if m and not self._WHERE.search(stmt, m.end()):
+                return m
+        return None
+
+
+_DB_RE = re.compile(r"(?<![\w./-])(?:psql|mysql|mariadb|sqlcmd|clickhouse-client|mongosh|mongo|redis-cli)(?![\w./-])",
+                    re.IGNORECASE)
+_DB_URL_HOST = re.compile(r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?)://(?:[^\s/@'\"]*@)?([^\s/:?'\",]+)",
+                          re.IGNORECASE)
+_DB_HOST = re.compile(r"\s(?:-h\s*|--host[= ]\s*)['\"]?([^\s'\"]+)")
+_DB_ENV_URL = re.compile(r"\$\{?\w*(?:URL|URI|DSN|CONN)")
+
+
+def _db_elsewhere(text: str) -> bool:
+    """A database client on the line connects to another machine, or to a URL variable nobody can read here. A
+    bare client, localhost and a one-word host (a compose service) are this machine's own test databases."""
+    hosts = _DB_URL_HOST.findall(text)
+    for seg in _SEG_END.split(text):
+        m = _DB_RE.search(seg)
+        if m:
+            if _DB_ENV_URL.search(seg, m.end()):
+                return True
+            hosts += _DB_HOST.findall(seg, m.end())
+    return any("$" in h or ("." in h and not h.startswith(("127.", "0.0.0.0", "/", "host.docker."))) for h in hosts)
+
+
+def _rm_var_is_safe(cmd: str, remote: bool = False) -> bool:
     """`rm $R` passes only when it sits in a segment and every target resolves to a temp path."""
-    return any(_RM_VAR.search(s) for s in _SEGMENT_SPLIT.split(cmd)) and _rm_is_safe(cmd, _RM_VAR)
+    return any(_RM_VAR.search(s) for s in _SEGMENT_SPLIT.split(cmd)) and _rm_is_safe(cmd, remote, _RM_VAR)
 
 
 _SAFE_PUSH_REFS = ("backup/", "archive/", "bak/", "wip/")
@@ -508,15 +697,16 @@ class _GitBypass:
 
 def _git_bypass_reason(hit) -> str:
     sub = getattr(hit, "sub", "") or "commit/push"
-    return (f"BLOCKED: `git {sub}` bypasses the repo's git hooks (`--no-verify` / `-n` / `core.hooksPath` / "
-            "`GIT_CONFIG_*`). Hooks are the user's policy; run the command without the bypass and fix what the "
-            "hook reports, or ask the user to run it. This block does not lift on retry.")
+    return (f"Not run: `git {sub}` would skip the repository's git hooks (`--no-verify` / `-n` / `core.hooksPath` / "
+            "`GIT_CONFIG_*`). They are the owner's policy. Without the bypass the command runs, and the hook says what to fix. "
+            "Sending it again does not help.")
 
 
 _WIN_DELETE_NAME = "Remove-Item -Recurse / rd /s / del /s (recursive delete)"
 _PIPE_DELETE_NAME = "pipeline into Remove-Item / del (deletes whatever the producer lists)"
+_AT_THE_START = r"(?:^|&&|\|\||[;|(])[ \t]*(?:sudo[ \t]+(?:-\w+[ \t]+){0,4})?"  # of a step: a word in a text is no command
 
-DANGEROUS_PATTERNS: list[tuple[re.Pattern, str, object]] = [
+DANGEROUS_PATTERNS: list[tuple] = [
     (
         _RMRF_RE,
         "rm -rf (recursive force delete)",
@@ -586,14 +776,45 @@ DANGEROUS_PATTERNS: list[tuple[re.Pattern, str, object]] = [
         "chmod -R 777 (world-writable recursive permission change)",
         None,
     ),
+    (_SeqMatch(r"\bfind\s", r"\s-delete\b", split=re.compile(r"[\n|&]")), "find -delete (recursive file deletion via find)", _find_is_safe),
+    (_FIND_EXEC_RM, "find -exec rm (recursive file deletion via find)", _find_is_safe),
+    (_RM_R, "rm -r (recursive delete)", _rm_r_is_safe),
     (
-        re.compile(
-            r"\bfind\b.{0,80}\s-delete\b",
-            re.IGNORECASE,
-        ),
-        "find -delete (recursive file deletion via find)",
+        _SqlAll(r"\bdelete\s+from\s+[\w.\"`\[\]]+", truncate=True),
+        "SQL DELETE without WHERE, or TRUNCATE (removes every row)",
         None,
     ),
+    # not in _DATA_LOSS: a one-row settings table is changed this way every week, so a retry lifts it anywhere
+    (_SqlAll(r"\bupdate\s+[\w.\"`\[\]]+\s+set\s"), "UPDATE without WHERE (changes every row)", None),
+    (
+        re.compile(r"\b(?:deleteMany|remove)\(\s*\{\s*\}\s*[,)]"),
+        "MongoDB delete of every document",
+        None,
+    ),
+    (_SeqMatch(r"\bredis-cli\b", r"\bflush(?:all|db)\b"), "Redis FLUSHALL / FLUSHDB (deletes every key)", None),
+    (
+        re.compile(r"\b(?:docker|podman)\s+volume\s+(?:rm|remove|prune)\b", re.IGNORECASE),
+        "docker volume rm / prune (deletes stored data)",
+        None,
+    ),
+    (
+        _SeqMatch(r"\b(?:docker|podman)(?:-compose|\s+compose)?\b", r"\bdown\b", r"\s(?:-v|--volumes)(?![\w-])"),
+        "docker compose down -v (deletes the volumes with the data)",
+        None,
+    ),
+    (
+        _SeqMatch(r"\b(?:docker|podman)\s+system\s+prune\b", r"\s--volumes(?![\w-])"),
+        "docker system prune --volumes (deletes stored data)",
+        None,
+    ),
+    (
+        _GitSub(r"(?:checkout\s+(?:(?:-q|--quiet|HEAD|--)\s+){0,4}(?:-f|--force|\.|:/)(?=\s|$)"
+                r"|restore\s+(?:(?!--staged|-S\b)\S+\s+){0,6}(?:\.|:/)(?=\s|$)(?![^\n;|&]*--staged))"),
+        "git checkout . / git restore . (discards every uncommitted change)",
+        None,
+    ),
+    (_GitSub(r"stash\s+clear\b"), "git stash clear (deletes every stash)", None),
+    (_GitSub(r"branch\s+(?:-\S+\s+){0,3}(?-i:-D)(?=\s|$)"), "git branch -D (drops unmerged commits)", None),
     (
         _SegMatch((r"\brm\s+", r"--no-preserve-root\b"), split=_NL),
         "rm --no-preserve-root (root filesystem destruction)",
@@ -621,6 +842,27 @@ DANGEROUS_PATTERNS: list[tuple[re.Pattern, str, object]] = [
         None,
     ),
     (
+        re.compile(_AT_THE_START + r"(?:wipefs\s+(?:-\w*a|--all)|blkdiscard\s|sgdisk\s+(?:-Z|--zap)|parted\s+(?:-s\s+)?/dev/\S+\s+(?:mklabel|rm)\b|(?:tee|cp\s+\S+)\s+/dev/(?:sd|nvme|vd|hd|mmcblk))"
+                   r"|(?<![0-9&])>\s*/dev/(?:sd|nvme|vd|hd|mmcblk)", re.IGNORECASE | re.MULTILINE),
+        "writing to a disk itself (its partitions and files are gone)",
+        None,
+    ),
+    (
+        re.compile(_AT_THE_START + r"(?:(?:shutdown|poweroff|halt|reboot)(?=\s|$)|systemctl\s+(?:-\S+\s+)*(?:reboot|poweroff|halt|suspend|hibernate)\b|loginctl\s+(?:terminate|kill)-)", re.MULTILINE),
+        "turning this machine off (every session and app on it ends)",
+        None,
+    ),
+    (
+        re.compile(_AT_THE_START + r"systemctl\s+(?:-\S+\s+)*(?:stop|restart|disable|mask|kill)\s+claude-memwatch\b", re.MULTILINE),
+        "stopping the memory guard (without it a runaway process can freeze this machine)",
+        None,
+    ),
+    (
+        re.compile(_AT_THE_START + r"(?:crontab\s+-r\b|(?:userdel|deluser)\s|ch(?:mod|own)\s+(?:-\w*R\w*|--recursive)\s+\S+\s+(?:~|/|\$HOME)/?(?=\s|$))", re.MULTILINE),
+        "a change to the whole system (all cron jobs, a user, or the rights of every file)",
+        None,
+    ),
+    (
         _SegMatch((r"\b(?:curl|wget)\b", r"\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b"), split=re.compile(r"[\n;&]")),
         "download piped to a shell (runs unreviewed remote code)",
         None,
@@ -644,10 +886,26 @@ _PAYLOAD_HEAD_RE = re.compile(  # standalone words only: not `eval-harness`, `db
     r"|cmd(?:\.exe)?\s+(?:/\S+\s+){0,16}//?[ck]|iex|invoke-expression|eval|psql|mysql|mariadb|sqlite3|sqlcmd"
     # here-strings into a shell (`bash <<< '…'`, `bash -s <<< …`); tmux / screen run their quoted pane command
     r"|(?:ba|z|da|k)?sh\s*<<<|(?:ba|z|da|k)?sh\s+(?:-[a-zA-Z]+\s+){0,16}-s\b|tmux|screen"
-    r"|clickhouse-client|mongosh|mongo)(?![\w./-])", re.IGNORECASE)
+    r"|clickhouse-client|mongosh|mongo|redis-cli)(?![\w./-])", re.IGNORECASE)
+# `ssh host '…'`, `docker exec c '…'`: the quoted words run elsewhere, but they are a command line of their own
+# (`ssh h "grep 'rm -rf' x"` reads a file), so `_carried` strips and scans each one like a fresh command.
+_CONTAINER_RE = re.compile(r"(?<![\w./-])(?:docker|podman)(?:-compose|\s+compose)?\s+(?:exec|run)(?![\w./-])", re.IGNORECASE)
+_REACH_RE = re.compile(f"{_REMOTE_RE.pattern}|{_CONTAINER_RE.pattern}", re.IGNORECASE)
+# `python -c "shutil.rmtree('/x')"`, `node -e "fs.rmSync('/x')"`: a literal path deleted by an interpreter
+_INTERP_RE = re.compile(r"(?<![\w./-])(?:python[\d.]*|py|node|bun|deno|ruby|perl)(?:\.exe)?\s", re.IGNORECASE)
+_INTERP_DELETE = re.compile(r"\b(?:rmtree|rmSync|rmdirSync|rm_rf|rm_r|remove_tree)\(\s*['\"]([^'\"\n]{1,300})['\"]")
+
+# These destroy data. On another machine, or in its database, there is no undo and no second try (audit HK-06).
+_DATA_LOSS = ("rm -rf", "rm -r ", "rm with", "rm --no-preserve", "find -", "Remove-Item", "del /q", "pipeline into",
+              ".NET recursive", "SQL ", "TRUNCATE", "MongoDB", "Redis", "docker ", "mkfs", "dd onto", "Format-Volume",
+              "aws s3 rm", "kubectl delete")
+_IN_DB = ("SQL ", "TRUNCATE", "MongoDB", "Redis")
+_TAKES_REMOTE = (_rm_is_safe, _rm_r_is_safe, _rm_var_is_safe, _find_is_safe)  # spare less on another machine
+_RM_FORMS = {_rm_is_safe: _RMRF_RE, _rm_r_is_safe: _RM_R}  # what a deploy may use on a server (`_goes_with_a_deploy`)
+_RM_NAMES = frozenset(name for _, name, safe in DANGEROUS_PATTERNS if safe in _RM_FORMS)
 
 # Heredoc heads whose body is EXECUTED (P9 issue 1): a shell, ssh (runs on the remote), eval/source, a DB
-# client. `cat`/`tee` heredocs are file writes (bash-write-gate's job); other interpreters are out of scope.
+# client. `cat`/`tee` heredocs are file writes; other interpreters are out of scope.
 _HEREDOC_EXEC_RE = re.compile(
     r"(?<![\w./-])(?:(?:sudo\s+(?:-\S+\s+){0,4})?(?:(?:ba|z|da|k)?sh|ssh|eval|source)"
     r"|psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|mongosh|mongo)(?![\w./-])", re.IGNORECASE)
@@ -797,6 +1055,149 @@ def _strip_quoted(cmd: str) -> str:
         return cmd
 
 
+def _quoted_bodies(text: str) -> list:
+    return [text[a + 1:b - 1] for a, b in _dquoted(text)] + [q[1:-1] for q in _SQUOTE_RE.findall(text)]
+
+
+_QUOTE = re.compile(r"\\.|['\"]", re.DOTALL)
+_DQ_ESCAPE = re.compile(r"\\([\"\\$`])")
+_HOLE = re.compile("\0(\\d+)\0")
+_VAR_WORD = re.compile("\\b(\\w+)=\0(\\d+)\0")                   # `SSH="ssh -i key host"`
+_FN_DEF = re.compile(r"\b(\w+)\s*\(\)\s*\{([^}]{0,400})")       # `r() { ssh host "$@"; }`
+
+
+def _quote_spans(text: str):
+    """(start, end, body) of the outermost quoted strings, left to right (`"a 'b' c"` is one), backslashes of a
+    "…" resolved. Linear: a quote that never closes is stepped over once."""
+    i, singles = 0, True
+    while True:
+        m = _QUOTE.search(text, i)
+        if not m:
+            return
+        if m.group() == '"':
+            d = _DQUOTE_RE.match(text, m.start())
+            if d:
+                yield d.start(), d.end(), _DQ_ESCAPE.sub(r"\1", text[d.start() + 1:d.end() - 1])
+                i = d.end()
+            else:
+                i = _DQUOTE_OPEN.match(text, m.start()).end() + 1
+        elif m.group() == "'" and singles:
+            j = text.find("'", m.end())
+            singles = j >= 0
+            if singles:
+                yield m.start(), j + 1, text[m.end():j]
+            i = j + 1 if singles else m.end()
+        else:
+            i = m.end()
+
+
+def _cut(text: str) -> tuple:
+    """``text`` with every quoted word replaced by a numbered hole, and the words. Touching strings are one word,
+    as in the shell: `'a'"'"'b'` is `a'b`."""
+    out, words, i = [], [], 0
+    for a, b, body in _quote_spans(text):
+        if words and a == i:
+            words[-1].append(body)
+        else:
+            out += [text[i:a], f"\0{len(words)}\0"]
+            words.append([body])
+        i = b
+    return "".join(out) + text[i:], ["".join(w) for w in words]
+
+
+def _command_lines(words: list, depth: int = 2) -> tuple:
+    """(stripped, raw) of quoted words that are command lines: each is stripped of its own quotes, and the payloads
+    it hands on (`psql -c "…"`, `sh -c '…'`, a heredoc into a shell) are added raw. At most ``depth`` hops."""
+    scans, raws = [], []
+    for line in words:
+        scan = _strip_quoted(line)
+        scans.append(scan)
+        raws.append(line)
+        scans += [body for head, body in _heredoc_bodies(line) if _HEREDOC_EXEC_RE.search(_strip_quoted(head))]
+        if _PAYLOAD_HEAD_RE.search(scan):
+            scans += _quoted_bodies(line)
+        if depth > 1 and _REACH_RE.search(scan):
+            more = _command_lines(_cut(line)[1], depth - 1)
+            scans += more[0]
+            raws += more[1]
+    return scans, raws
+
+
+def _carried(norm: str, rx) -> tuple:
+    """(stripped, raw) text of what this line runs THROUGH the programs ``rx`` names (ssh, docker exec): their own
+    segments with the quoted command lines and heredoc bodies, also when the program sits in a variable
+    (`SSH="ssh h"; $SSH "…"`) or a function (`r() { ssh h "$@"; }; r "…"`). A local step on the same line is not
+    in it."""
+    if not rx.search(norm):
+        return "", ""
+    flat, words = _cut(_strip_heredocs(norm.replace("\0", " ")))
+    held = {m.group(1): words[int(m.group(2))] for m in _VAR_WORD.finditer(flat)}
+    names = [k for k, v in held.items() if rx.search(v)]
+    funcs = [m.group(1) for m in _FN_DEF.finditer(flat) if rx.search(m.group(2))]
+    calls = [rf"\$\{{?(?:{'|'.join(names)})\b"] * bool(names) + [rf"^\s*(?:{'|'.join(funcs)})(?=\s)"] * bool(funcs)
+    called = re.compile("|".join([rx.pattern] + calls), re.IGNORECASE)
+    # `r docker stop web`, `$SSH docker stop web`: spelled as the ssh they are, so that what runs there stands where a reader looks for it
+    short = rf"^\s*(?:{'|'.join([*funcs, *(rf'[$]{{?{n}}}?' for n in names)])})\s" if rx is _REMOTE_RE and (funcs or names) else ""
+    scans, raws, used = [], [], []
+    for seg in _GIT_SEG.split(flat):
+        if called.search(seg):
+            scans.append(re.sub(short, "ssh h ", _HOLE.sub('""', seg)) if short else _HOLE.sub('""', seg))
+            # a one-word string is an argument of this segment; a longer one is judged below, on its own
+            raws.append(_HOLE.sub(lambda m: '""' if " " in words[int(m.group(1))] else words[int(m.group(1))], seg))
+            used += [words[int(n)] for n in _HOLE.findall(seg)]
+    used += [body for head, body in _heredoc_bodies(norm) if called.search(_strip_quoted(head))]
+    seen = set(re.findall(r"\$\{?(\w+)", "\n".join(raws + used)))
+    used += [v for k, v in held.items() if k in seen and k not in names]  # `Q="drop …"; ssh h "psql -c \"$Q\""`
+    more = _command_lines(used)
+    return "\n".join(scans + more[0]), "\n".join(raws + more[1])
+
+
+def _interp_deletes(scan: str, raw: str) -> str:
+    """`shutil.rmtree('/x')` and friends in the code of an interpreter that ``scan`` starts, spelled as the
+    `rm -rf` they are."""
+    return "".join(f"\nrm -rf {p}" for p in _INTERP_DELETE.findall(raw)) if _INTERP_RE.search(scan) else ""
+
+
+_KEPT_DIRS = frozenset({"uploads", "upload", "media", "storage", "data", "db", "pgdata", "volumes", "backup", "backups", ".git", "ssl", "certs"})
+
+
+def _goes_with_a_deploy(text: str):
+    """``spared`` for a line that deploys what he asked to deploy: build output goes, old releases go, and so does a folder that the same line fills
+    again (`rm -rf app.old && mv app app.old`, `rm -rf html/* && tar xzf d.tgz -C html`). Uploads, volumes and backups never do."""
+    def spared(arg: str, remote: bool) -> bool:
+        if _spared(arg, remote):
+            return True
+        path = re.sub(r"/\*?$", "", arg)
+        parts = [p for p in path.split("/") if p]
+        if not parts or ".." in path or any(c in path for c in "$`*?[\\") or _KEPT_DIRS.intersection(p.lower() for p in parts):
+            return False
+        if _BUILD_DIRS.intersection(parts) or "releases" in parts[:-1]:
+            return True
+        return (len(parts) > 1 or arg[0] not in "/~") and bool(re.search(
+            rf"(?:\b(?:mv|cp|rsync|clone)\s[^\n;|&]*\s|\s-[Cd]\s*)[\"']?{re.escape(path)}/?(?=[\s\"';&|)]|$)", text[text.find(arg) + len(arg):]))
+    return spared
+
+
+def _lost_elsewhere(norm: str, scan: str, far: str, raw: str, ps: bool, deploys: bool = False):
+    """The name of the first pattern that destroys data on another machine (``far`` / ``raw``, see `_carried`) or
+    in its database, or None. ``deploys``: he asked for a deploy, so what every deploy replaces may go."""
+    db_away = _db_elsewhere(norm)
+    if not far and not db_away:
+        return None
+    known = "".join(f'{k}="{v}"\n' for k, v in _literal_vars(norm).items())  # `S=/tmp/x; ssh h "rm -rf $S"`
+    more = _interp_deletes(far, raw)
+    far, raw = (gate_win.join_lines(t + more, ps) for t in (far, known + raw))
+    for pattern, name, safe in DANGEROUS_PATTERNS:
+        if not name.startswith(_DATA_LOSS):
+            continue
+        if far and pattern.search(far) and not (safe and (safe(raw, True) if safe in _TAKES_REMOTE else safe(raw))) and not (
+                deploys and safe in _RM_FORMS and _rm_is_safe(raw, True, _RM_FORMS[safe], _goes_with_a_deploy(raw))):
+            return name
+        if db_away and name.startswith(_IN_DB) and pattern.search(scan):
+            return name
+    return None
+
+
 # --- dev-server / long-running service start: ASK (Python twin of the mercy mod's guard.ts) ---
 _PMS = frozenset({"npm", "pnpm", "yarn", "bun", "npx"})
 _PM_VALUE_FLAGS = frozenset({"--prefix", "-C", "--dir", "--cwd", "--filter", "-F"})
@@ -856,33 +1257,32 @@ def _dev_server_hit(cmd: str):
     return None
 
 
-def _mod_guard_live(sid: str, environ=None) -> bool:
-    """The mercy mod's guard.ts answers dev-server starts in its own session while its beat is fresh
-    (MERCY_MOD_OWNED naming any link proves the bridge is active)."""
-    env = os.environ if environ is None else environ
-    if not sid or env.get("MERCY_MOD_SESSION") != sid or not env.get("MERCY_MOD_OWNED", "").strip():
-        return False
-    try:
-        age = time.time() - float(env.get("MERCY_MOD_BEAT", "0")) / 1000.0
-    except ValueError:
-        return False
-    return 0 <= age <= 120
+_ENV_GOES = re.compile(r"(?:(?<![0-9&>])>(?!>)|\btee\s(?!\s*-a\b))\s*([^\s;|&<>]+)|\b(?:cp|mv|install)\s[^\n;|&]*\s([^\s;|&]+)[ \t]*(?=$|[;|&\n])"
+                       r"|\b(?:rm|unlink|shred|truncate)\s([^\n;|&]*)")
 
 
-def _decide(payload) -> tuple:
-    try:
-        from lib import gate_mode
-        return gate_mode.decide(payload, "ask")
-    except Exception:  # noqa: BLE001 - oom-sentinel absent or broken: plain ask
-        return "ask", "interactive"
+def _secrets_file_lost(scan: str, cwd: str) -> str:
+    """The secrets file of this machine that the command empties, replaces or removes: its values are in no git history. "" when there is none, or when the
+    line makes a copy of it first."""
+    from lib import run_files, secret_text
+    if not re.search(r"(?i)\.env|credential|pgpass|netrc|id_|\.(?:pem|key|p12|jks|keystore)", scan):
+        return ""
+    for m in _ENV_GOES.finditer(scan):
+        for word in (m[1] or m[2] or m[3]).split():
+            word = word.strip("\"'()")
+            name = re.split(r"[/\\]", word)[-1]
+            if word.startswith("-") or not secret_text.SECRETS_FILE.match(name):
+                continue
+            path = run_files.path(word, scan[:m.start()], cwd, _literal_vars(scan))
+            copied = re.search(rf"\b(?:cp|mv)\s+(?:-\S+\s+)*(?:\S*/)?{re.escape(name)}\s+\S", scan[:m.start()])
+            if path and not copied and not path.startswith(_SAFE_RM_PREFIXES) and os.path.isfile(path) and os.path.getsize(path):
+                return word
+    return ""
 
 
-def _once(sid: str, gate: str, key: str) -> bool:
-    try:
-        from lib import gate_mode
-        return gate_mode.once_per_file(sid, gate, key)
-    except Exception:  # noqa: BLE001
-        return True
+def _asked(payload: dict, kind: str) -> bool:
+    from lib import owner_word
+    return owner_word.asked(payload, kind)
 
 
 def _telemetry(**fields) -> None:
@@ -894,32 +1294,24 @@ def _telemetry(**fields) -> None:
         pass
 
 
-def _emit_deny(pattern_name: str, cmd: str, hit=None) -> None:
-    if pattern_name in _NO_OVERRIDE:
-        reason = _git_bypass_reason(hit)
+def _deny(reason: str) -> None:
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": reason}}))
+
+
+def _emit_deny(pattern_name: str, cmd: str, hit=None, hard: bool = False) -> None:
+    if hard:
+        _deny(f"Not run: `{pattern_name}` on another machine or in its database.\nCommand: {cmd[:200]}\n\n"
+              "This data has no undo, so sending the command again does not help. A read, a backup and a temp path pass, and a new, empty "
+              "folder or volume needs no deletion first. Everything else comes first. Then one question in the last line of your reply, with "
+              "what would be deleted and where, like \"Delete the old database on web1? Say yes.\" The owner's \"yes\" to it opens this, also "
+              "hours later, and so do his own words, like \"delete the old database on the server\". A text that he pasted is no order.")
+    elif pattern_name in _NO_OVERRIDE:
+        _deny(_git_bypass_reason(hit))
     else:
-        reason = (
-            f"DANGEROUS COMMAND BLOCKED: `{pattern_name}` detected.\n"
-            f"Command: {cmd[:200]}\n\n"
-            "This command is irreversible or high-risk. To proceed intentionally:\n"
-            "  - Re-run the exact same command in this conversation (override accepted once).\n"
-            "  - The second attempt will be allowed through and logged.\n\n"
-            "If this was unintentional, choose a safer alternative."
-        )
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }
-    }))
-
-
-def _emit_allow_with_log(pattern_name: str, cmd: str) -> None:
-    """Second attempt — allow but emit advisory context."""
-    # Cannot emit additionalContext + permissionDecision in same response.
-    # Just emit empty (allow) — the prior deny message already warned the model.
-    print("{}")
+        _deny(f"Not run: `{pattern_name}`.\nCommand: {cmd[:200]}\n\n"
+              "This cannot be undone. If it is what the task needs, the same command passes when it is sent again; "
+              "a narrower path or a temp folder passes at once.")
 
 
 # ---------------------------------------------------------------------------
@@ -927,118 +1319,122 @@ def _emit_allow_with_log(pattern_name: str, cmd: str) -> None:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    try:
-        payload = json.load(sys.stdin)
-    except (json.JSONDecodeError, EOFError):
+    payload = json.load(sys.stdin)
+    tool = str(payload.get("tool_name") or payload.get("tool") or "")
+    if not is_shell_tool(tool):
         print("{}")
         return 0
 
-    try:
-        tool = str(payload.get("tool_name") or payload.get("tool") or "")
-        if not is_shell_tool(tool):
-            print("{}")
-            return 0
-
-        ti = payload.get("tool_input") or {}
-        cmd = str(ti.get("command") or "")
-        if not cmd.strip():
-            print("{}")
-            return 0
-
-        cid = str(payload.get("conversation_id") or payload.get("session_id") or "")
-        state = _load_state(cid)
-        overridden = set(state.get("overridden_commands") or [])
-
-        norm = gate_win.normalise(cmd)  # a quoted path to git / powershell / cmd becomes the bare program
-        scan = _strip_quoted(norm)
-        # P9 issue 1: a heredoc body fed to a shell / ssh / DB client runs; re-add it (raw) to the scan
-        exec_bodies = [body for head, body in _heredoc_bodies(norm) if _HEREDOC_EXEC_RE.search(_strip_quoted(head))]
-        if exec_bodies:
-            scan = scan + "\n" + "\n".join(exec_bodies)
-        if _PAYLOAD_HEAD_RE.search(scan):
-            bodies = [norm[a + 1:b - 1] for a, b in _dquoted(norm)] + [q[1:-1] for q in _SQUOTE_RE.findall(norm)]
-            scan = scan + "\n" + "\n".join(bodies)
-        # bash runs `git push \<nl> --force` (PowerShell: backtick-nl) as one line: the patterns and the
-        # suppressors judge it that way
-        ps = tool == "PowerShell"
-        scan, joined = gate_win.join_lines(scan, ps), gate_win.join_lines(norm, ps)
-        patterns = DANGEROUS_PATTERNS + (_PS_ONLY_PATTERNS if ps else [])
-        head = re.sub(r"\s+", " ", norm).strip()[:80]
-
-        def _never_lifts():
-            """A no-override pattern anywhere on the line: the retry override of an earlier hit must not lift it."""
-            for p, n, sup in patterns:
-                if n in _NO_OVERRIDE:
-                    h = p.search(scan)
-                    if h and not (sup is not None and sup(joined)):
-                        return n, h
-            return None
-
-        for pattern, name, suppress_fn in patterns:
-            hit = pattern.search(scan)
-            if not hit:
-                continue
-
-            # Check safe-suppression predicate
-            if suppress_fn is not None and suppress_fn(joined):
-                continue
-
-            # Generate fingerprint for override tracking
-            fp = _fingerprint(cmd, name)
-            row = {"pattern": name, "fingerprint": fp, "head": head, "session": cid, "tool": tool}
-
-            if fp in overridden and name not in _NO_OVERRIDE:
-                nl = _never_lifts()
-                if nl is not None:  # the line also bypasses git hooks: no override
-                    _telemetry(decision="deny", **{**row, "pattern": nl[0]})
-                    _emit_deny(nl[0], cmd, nl[1])
-                    return 0
-                # Second attempt — allow through, logged
-                print(
-                    f"[dangerous-bash-gate] Override accepted for '{name}': {cmd[:100]}",
-                    file=sys.stderr,
-                )
-                _telemetry(decision="override_allow", **row)
-                _emit_allow_with_log(name, cmd)
-                return 0
-
-            # First occurrence — block and record in state (git-bypass: block every time, record nothing)
-            if name not in _NO_OVERRIDE:
-                overridden.add(fp)
-                state["overridden_commands"] = list(overridden)
-                _save_state(cid, state)
-
-            _telemetry(decision="deny", **row)
-            _emit_deny(name, cmd, hit)
-            return 0
-
-        # No deny: a dev-server / long-running service start asks (skipped while the mod guard answers)
-        hit = None if _mod_guard_live(cid) else _dev_server_hit(scan)
-        if hit:
-            decision, why = _decide(payload)
-            reason = (f"`{hit[:90]}` starts a dev server or long-running service. The user runs apps themselves "
-                      "(CLAUDE.md §5): verify with a build, the tests or a linter instead. Start it anyway?")
-            fp = _fingerprint(cmd, "dev-server")
-            row = {"pattern": "dev-server", "fingerprint": fp, "head": head, "session": cid, "tool": tool}
-            if decision == "ask":
-                _telemetry(decision="ask", **row)
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                         "permissionDecisionReason": reason}}))
-                return 0
-            if _once(cid, "dev-server", fp):
-                _telemetry(decision="ask_downgraded", reason=why, **row)
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
-                                  reason + f" (ask downgraded: {why}; unattended session, continuing)"}}))
-                return 0
-
-        # No dangerous pattern found
+    ti = payload.get("tool_input") or {}
+    cmd = str(ti.get("command") or "")
+    if not cmd.strip():
         print("{}")
         return 0
 
-    except Exception as exc:  # noqa: BLE001
-        print(f"[dangerous-bash-gate] Error: {exc}", file=sys.stderr)
-        print("{}")
+    cid = str(payload.get("conversation_id") or payload.get("session_id") or "")
+    state = _load_state(cid)
+    overridden = set(state.get("overridden_commands") or [])
+
+    norm = gate_win.normalise(cmd)  # a quoted path to git / powershell / cmd becomes the bare program
+    scan = _strip_quoted(norm)
+    # P9 issue 1: a heredoc body fed to a shell / ssh / DB client runs; re-add it (raw) to the scan
+    exec_bodies = [body for head, body in _heredoc_bodies(norm) if _HEREDOC_EXEC_RE.search(_strip_quoted(head))]
+    if exec_bodies:
+        scan = scan + "\n" + "\n".join(exec_bodies)
+    if _PAYLOAD_HEAD_RE.search(scan):
+        bodies = [norm[a + 1:b - 1] for a, b in _dquoted(norm)] + [q[1:-1] for q in _SQUOTE_RE.findall(norm)]
+        scan = scan + "\n" + "\n".join(bodies)
+    own = scan  # what runs here; the dev-server question is not asked for a service on another machine
+    from lib import run_files
+    files = run_files.text(norm, str(payload.get("cwd") or ""), _literal_vars(norm))  # only their remote part is judged
+    far, far_raw = (a + b for a, b in zip(_carried(norm, _REMOTE_RE), _carried(files, _REMOTE_RE))) if files else _carried(norm, _REMOTE_RE)
+    here = own + "\n" + _carried(norm, _CONTAINER_RE)[0]
+    deletes = _interp_deletes(here, norm)
+    here += deletes
+    # bash runs `git push \<nl> --force` (PowerShell: backtick-nl) as one line: the patterns and the
+    # suppressors judge it that way
+    ps = tool == "PowerShell"
+    scan, joined, own, here = (gate_win.join_lines(t, ps) for t in (
+        here + "\n" + far, norm + deletes, own, here))
+    # in the PowerShell tool `rm -r` is Remove-Item, which its own rows judge
+    patterns = ([row for row in DANGEROUS_PATTERNS if row[0] is not _RM_R] + _PS_ONLY_PATTERNS
+                if ps else DANGEROUS_PATTERNS)
+    head = re.sub(r"\s+", " ", norm).strip()[:80]
+
+    # Data destroyed on another machine: every attempt, nothing recorded; only the owner's words open it
+    lost = _lost_elsewhere(norm, scan, far, far_raw, ps)
+    if lost in _RM_NAMES and _asked(payload, "release"):
+        lost = _lost_elsewhere(norm, scan, far, far_raw, ps, deploys=True)
+    if lost and not _asked(payload, "delete"):
+        _telemetry(decision="deny", hard=True, pattern=lost, fingerprint=_fingerprint(cmd, lost), head=head,
+                   session=cid, tool=tool)
+        _emit_deny(lost, cmd, hard=True)
         return 0
+
+    def _never_lifts():
+        """A no-override pattern anywhere on the line: the retry override of an earlier hit must not lift it."""
+        for p, n, sup in patterns:
+            h = p.search(scan) if n in _NO_OVERRIDE else None
+            if h and not (sup is not None and sup(joined)):
+                return n, h
+        return None
+
+    for pattern, name, suppress_fn in patterns:
+        # the remote part lost nothing: only the local one is left to judge
+        hit = pattern.search(here if name.startswith(_DATA_LOSS) and not lost else scan)
+        if not hit:
+            continue
+
+        # Check safe-suppression predicate
+        if suppress_fn is not None and suppress_fn(joined):
+            continue
+        if name.startswith("git reset") and not pattern.search(here) and _asked(payload, "release"):
+            continue  # `git fetch && git reset --hard origin/main` on the server is how a deploy gets its code
+
+        # Generate fingerprint for override tracking
+        fp = _fingerprint(cmd, name)
+        row = {"pattern": name, "fingerprint": fp, "head": head, "session": cid, "tool": tool}
+
+        if fp in overridden and name not in _NO_OVERRIDE:
+            nl = _never_lifts()
+            if nl is not None:  # the line also bypasses git hooks: no override
+                _telemetry(decision="deny", **{**row, "pattern": nl[0]})
+                _emit_deny(nl[0], cmd, nl[1])
+                return 0
+            _telemetry(decision="override_allow", **row)
+            return 0
+
+        # First occurrence — block and record in state (git-bypass: block every time, record nothing)
+        if name not in _NO_OVERRIDE:
+            overridden.add(fp)
+            state["overridden_commands"] = list(overridden)
+            _save_state(cid, state)
+
+        _telemetry(decision="deny", **row)
+        _emit_deny(name, cmd, hit)
+        return 0
+
+    env, fp = _secrets_file_lost(own, str(payload.get("cwd") or "")), _fingerprint(cmd, "secrets file")
+    if env and fp not in overridden:
+        state["overridden_commands"] = [*overridden, fp]
+        _save_state(cid, state)
+        _telemetry(decision="deny", pattern="secrets file", fingerprint=fp, head=head, session=cid, tool=tool)
+        _deny(f"Not run: this empties, replaces or removes `{env[-120:]}`, and the values in it are in no git history.\nAn Edit of single lines passes, and so "
+              "does a line that makes a copy first (`cp .env .env.bak && ...`). If it is what the task needs, the same command passes when it is sent again.")
+        return 0
+
+    hit = _dev_server_hit(own)
+    if hit and not _asked(payload, "serve"):
+        _telemetry(decision="deny", pattern="dev-server", fingerprint=_fingerprint(cmd, "dev-server"), head=head,
+                   session=cid, tool=tool)
+        _deny(f"`{hit[:90]}` starts a dev server or a long-running service. The owner runs the apps himself: a second copy "
+              "takes the port and has broken his sessions. Builds, tests, linters and a look at the app he already runs "
+              "are fine. It opens when he asks for the start.")
+        return 0
+
+    # No dangerous pattern found
+    print("{}")
+    return 0
 
 
 if __name__ == "__main__":

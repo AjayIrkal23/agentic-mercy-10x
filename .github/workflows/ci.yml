@@ -1,180 +1,165 @@
 name: ci
 
-# Two-OS validation of the ~/.claude workbench (P6-T7). Every future change is
-# checked on ubuntu AND windows, against the trigger floor, the portability
-# grep-gates, and the full test suite — so a trigger loss, an edited upstream-
-# locked skill, or a non-portable literal becomes a build failure forever.
-# Ubuntu runs the lowest supported, the current and the newest Python (audit
-# 2026-10-05 I-14); Windows runs the current and the newest (audit 2026-10-06 A6-05).
-# Actions are pinned to commit SHAs (tag in the comment).
+# `tests` runs on every push and pull request, on every system the package supports. `mods` runs the mod's own tests with the
+# oldest Claude Code we allow. `install` is the real thing, with downloads: before a release (scripts/release.py wants it green on
+# the commit) and by hand. No job knows a secret; actions are pinned to commits.
 
 on:
   push:
-    branches: [main, "100x-overhaul"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      install:
+        description: "also run the real installs (needed before a release)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  workbench:
-    name: workbench (${{ matrix.os }}, py ${{ matrix.python }})
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: "3.10"}
-          - {os: ubuntu-latest, python: "3.12"}
-          - {os: ubuntu-latest, python: "3.14"}
-          - {os: windows-latest, python: "3.12"}
-          - {os: windows-latest, python: "3.14"}
+          - {os: ubuntu-24.04, python: "3.10"}
+          - {os: ubuntu-24.04, python: "3.12"}
+          - {os: ubuntu-24.04, python: "3.14"}
+          - {os: windows-2025, python: "3.12"}
+          - {os: windows-2025, python: "3.14"}
+          - {os: macos-26, python: "3.14"}
+          - {os: macos-26-intel, python: "3.14"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      - name: Setup Python ${{ matrix.python }}
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-
-      - name: Setup Node 24
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "24"
 
-      # Tooling deps: PyYAML powers the skill-validator front-matter parser
-      # (R2/R5/R6/R10 fidelity — runtime hooks are pure stdlib and never need it;
-      # skills_lib degrades to a stdlib fallback without it, but the R10 baselines
-      # want yaml's exact scalar folding). pytest runs the test suite step below.
-      - name: Install Python tooling (pyyaml validator dep + pytest runner)
-        run: python -m pip install --quiet pyyaml pytest
+      # the package itself runs on the standard library; these two are for checking it
+      - name: Test tools
+        run: python -m pip install --quiet pyyaml==6.0.3 pytest==9.1.1
 
-      # Read-only installer planning (every mutating step reported as WOULD-*).
-      # Never run bare install.py here: without --ci it starts the web UI.
-      - name: Installer plan (dry-run)
-        run: python installer/deps.py
+      - name: Versions and hashes are complete
+        run: python scripts/bump_tools.py --check
 
-      - name: Doctor (hook-fire matrix + trigger-surface + model routing)
-        run: python installer/doctor.py --ci
-        env:
-          CLAUDE_HOOK_DOCTOR: "1"
-
-      # No settings.json exists on a runner: render one into a temp file and prove the
-      # semantic check against exactly that file + overlay (audit A-11 / I-15).
-      - name: Render settings.json to a temp file and --check it
-        shell: bash
+      # a name that is used and not imported passes every test that does not reach the line
+      - name: Undefined names
         run: |
-          python installer/render.py --out "$RUNNER_TEMP/settings.json" --user "$RUNNER_TEMP/no-overlay.json"
-          python installer/render.py --check --out "$RUNNER_TEMP/settings.json" --user "$RUNNER_TEMP/no-overlay.json"
+          python -m pip install --quiet --require-hashes -r installer/python/ruff.txt
+          ruff check --isolated --select F,E9 --ignore F401,F811 installer scripts tests hooks workflows check.py install.py
 
-      - name: Validate skills (R9 floor guard + R10 upstream-intactness)
+      - name: Validate skills
         run: python scripts/validate_skills.py
 
-      - name: Trigger floor is a verbatim superset
-        run: python hooks/build-trigger-floor.py --check
-
-      - name: Generated skills + agent blocks in sync
-        run: |
-          python hooks/gen-invoke-skills.py --check
-          python hooks/gen-agent-skill-blocks.py --check
-          python scripts/build_library_index.py --check
-          python scripts/build_workflows.py --tier max20 --usage off --quiet
-          python scripts/build_workflows.py --check
-
-      - name: Portability grep-gates (no sys.platform outside platform.py; no home/drive literals; no new .sh)
+      - name: Portability, and nothing private or unpinned
         run: python scripts/grep_gates.py
 
-      - name: Import hygiene (G7 standalone, JSON on failure)
-        run: python scripts/validate_imports.py library agents
+      - name: Tests
+        run: python -m pytest tests hooks/tests -q
 
-      - name: Tests (platform, prompt-router, dispatch parity, index-lifecycle, model-guard, installer, doctor)
-        run: python -m pytest tests/ hooks/tests/ -q
-        env:
-          CLAUDE_HOOK_DOCTOR: "1"
+      - name: Shell files run with the bash of macOS
+        if: runner.os == 'macOS'
+        run: for f in install.sh bin/claude bin/claude-tmux; do /bin/bash -n "$f"; done
 
-      # Full headless install in a throwaway HOME (audit I-06): bootstrap relocates a
-      # copy of the checkout into $CLAUDE_CONFIG_DIR and self-heals there; network
-      # steps are planned. The checkout itself must come out untouched.
-      - name: Sandboxed install.py --ci rehearsal
-        if: runner.os == 'Linux'
-        shell: bash
+      # the whole installer in a throwaway home, planning what would reach the network; the checkout must come out untouched
+      - name: Installer, plan only
+        if: runner.os != 'Windows'
         run: |
-          export HOME="$RUNNER_TEMP/home" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/home/.claude"
+          export HOME="$RUNNER_TEMP/a home" AGENTIC_MERCY_SANDBOX=1
           mkdir -p "$HOME"
           python install.py --ci
           git diff --exit-code
 
-      # Same rehearsal through the one-click entry (install.ps1 -Ci runs install.py --ci).
-      # Path.home() reads USERPROFILE on Windows, so HOME alone would not sandbox it;
-      # AGENTIC_MERCY_SANDBOX keeps every tool dir inside the throwaway profile. pwsh reports
-      # only the LAST native exit code, hence a check after each command (audit A6-06).
-      - name: Sandboxed install.ps1 -Ci rehearsal (Windows)
+      - name: Installer, plan only (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # install.ps1 picks `py -3` (the runner's NEWEST Python, not this leg's); -Ci plans the PyYAML
-          # install, so give that interpreter the validator dependency the earlier pip step gave this one
-          py -3 -m pip install --quiet pyyaml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $h = Join-Path $env:RUNNER_TEMP 'home'
-          New-Item -ItemType Directory -Force (Join-Path $h '.claude'), (Join-Path $h 'AppData\Local'), (Join-Path $h 'AppData\Roaming') | Out-Null
-          $env:HOME = $h
-          $env:USERPROFILE = $h
-          $env:LOCALAPPDATA = Join-Path $h 'AppData\Local'
-          $env:APPDATA = Join-Path $h 'AppData\Roaming'
-          $env:CLAUDE_CONFIG_DIR = Join-Path $h '.claude'
+          $h = Join-Path $env:RUNNER_TEMP 'a home'
+          New-Item -ItemType Directory -Force (Join-Path $h 'AppData\Local'), (Join-Path $h 'AppData\Roaming') | Out-Null
+          $env:HOME = $h; $env:USERPROFILE = $h
+          $env:LOCALAPPDATA = Join-Path $h 'AppData\Local'; $env:APPDATA = Join-Path $h 'AppData\Roaming'
           $env:AGENTIC_MERCY_SANDBOX = '1'
           pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          exit $LASTEXITCODE
 
-  # The mods (in-process TypeScript plugins) run nowhere else automatically (audit I-04):
-  # the claude CLI pinned to manifest mods.claude_version validates the plugin and runs its
-  # *.test.ts through `claude plugin test`. The tsc step below only runs once the engine has
-  # laid .claude-plugin/types, which neither `plugin validate` nor `plugin test` does (audit
-  # A6-04), so a skip is announced as a warning instead of passing silently. The Windows leg
-  # is informational for its first 5 green runs (audit A6-07).
   mods:
-    name: mods (${{ matrix.os }}, claude plugin test + tsc)
+    name: mods (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-
-      - name: Setup Node 24
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "24"
 
-      # validate_mods.py returns no problems when `claude` is not on PATH, so prove the CLI first.
-      - name: Install the pinned Claude Code CLI + TypeScript
+      # validate_mods.py passes without a claude program, so prove first that it is there
+      - name: The oldest Claude Code we allow
         shell: bash
         run: |
-          ver=$(python -c "import json; print(json.load(open('installer/manifest.json'))['mods']['claude_version'])")
-          npm install -g "@anthropic-ai/claude-code@$ver" typescript
-          claude --version | grep -F "$ver" || { echo "::error::claude-code@$ver is not the claude on PATH after npm install"; exit 1; }
+          floor=$(python -c "import json; print(json.load(open('installer/tools.lock.json'))['tools']['claude']['version'])")
+          npm install -g "@anthropic-ai/claude-code@$floor"
+          claude --version | grep -F "$floor"
 
-      - name: Mod contract + plugin validate + mod tests
+      - name: Contract, validation and tests of the mods
         run: python scripts/validate_mods.py
 
-      - name: Mod type-check
-        shell: bash
+  install:
+    name: real install (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && inputs.install
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, macos-26, macos-26-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      OLLAMA_HOST: http://192.0.2.1:11434  # an address nobody has: the models are large and optional
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install, again, check, remove
+        if: runner.os != 'Windows'
         run: |
-          for id in $(python -c "import json; print(' '.join(json.load(open('installer/manifest.json'))['mods']['enabled']))"); do
-            if [ -d "mods/$id/.claude-plugin/types" ]; then tsc -p "mods/$id" --noEmit; else echo "::warning title=tsc skipped::mods/$id has no engine-laid .claude-plugin/types"; fi
-          done
+          ./install.sh --headless
+          ./install.sh --headless
+          python3="$(ls "$HOME"/.local/share/agentic-mercy/python/cpython-3.14-*/bin/python3.14 2>/dev/null | head -1)"
+          "${python3:-python3}" ~/.claude/check.py
+          "${python3:-python3}" ~/.claude/installer/uninstall.py --apply
+          test ! -e "$HOME/.local/share/agentic-mercy" && test ! -e "$HOME/.claude/hooks/dispatch.py"
+      - name: Install, again, check, remove (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($step in { .\install.cmd -Headless }, { .\install.cmd -Headless }, { py -3 "$HOME\.claude\check.py" },
+                            { py -3 "$HOME\.claude\installer\uninstall.py" --apply }) {
+            & $step
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (Test-Path "$HOME\.claude\hooks\dispatch.py") { exit 1 }

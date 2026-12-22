@@ -90,6 +90,28 @@ def gate(gate_full):
     "R=/tmp/x; typeset R=~; rm -rf \"$R\"",
     "cat list | R=/tmp/x; rm -rf \"$R\"",
     "R=/tmp/rm/../../home; rm -rf \"$R\"",
+    # a bare name counts as temporary only when the line surely stands in a temporary folder
+    "cd /tmp/x; rm -rf y",                                   # without that folder it deletes here
+    "cd /tmp/x || true; rm -rf y",
+    "cd /tmp/x | true && rm -rf y",
+    "cd src && rm -rf y",
+    "cd /tmp/../home/me && rm -rf y",
+    "cd /tmp/x && rm -rf ../y",
+    "cd /tmp/x && rm -rf y ~/z",
+    "cd /tmp/x && rm -rf $Y",
+    "cd /tmp/x && cd ~/src && rm -rf y",
+    "cd /tmp/x && cd .. && rm -rf y",
+    "cd /tmp/x && cd - && rm -rf y",
+    "cd /tmp/x && cd && rm -rf y",
+    "cd /tmp/x && pushd ~/src && rm -rf y",
+    "cd /tmp/x && git -C ~/src status && . ./env.sh && rm -rf y",
+    "(cd /tmp/x && ls) && rm -rf y",
+    "true && (cd /tmp/x && ls) && rm -rf y",
+    "cd /tmp/x && bash -c 'cd ~/src && rm -rf y'",
+    "echo \"a && cd /tmp/x && \" && rm -rf y",
+    "bash -c 'cd /tmp/x' && rm -rf y",
+    "cd /tmp/x && ls && ssh h 'rm -rf y'",
+    "cd /tmp/x && ssh h \"cd app && rm -rf y\"",
 ])
 def test_destructive_commands_are_denied(gate, cmd):
     assert gate(cmd) == "deny", cmd
@@ -119,6 +141,14 @@ def test_destructive_commands_are_denied(gate, cmd):
     "S=/tmp/claude-1000/x/scratchpad; rm $S/old.json",
     "R=/tmp/x && rm -rf \"$R\"",
     "R=/tmp/rm-test; rm -rf \"$R\"",
+    # behind `cd <temp> &&` a bare name is temporary too: every second stop of his agents in December
+    "cd /tmp/claude-1000/x/scratchpad && rm -rf x17 && mkdir x17 && cd x17 && unzip -q -o ~/a/b.xlsx",
+    "cd /tmp/x 2>/dev/null || mkdir -p /tmp/x; cd /tmp/x && rm -rf out ./more && mkdir out",
+    "cd ~/project/runs && mkdir -p /tmp/x/a && cd /tmp/x/a && rm -rf * && unzip -q -o ~/a/b.xlsx",
+    "S=/tmp/claude-1000/x/scratchpad; cd \"$S\" && cd site && rm -rf shots && node shoot.mjs",
+    "cd /var/tmp && rm -r probe",
+    "cd /tmp/x && node a.mjs > a.log 2>&1 && rm -rf shots",
+    "ssh h 'cd /tmp/up && rm -rf old && tar xzf new.tgz'",
 ])
 def test_safe_commands_pass(gate, cmd):
     assert gate(cmd) == "allow", cmd
@@ -229,9 +259,9 @@ def test_legacy_group_override_still_allows_second_attempt_and_logs(gate_full, t
     "npm --prefix web run dev", "pnpm -C web dev", "python -m http.server 8000", "cd web && npm run dev",
     "nohup npm run dev &", "tmux new-session -d 'npm run dev'",
 ])
-def test_dev_server_start_asks(gate_full, cmd):
-    hso = gate_full(cmd)["hookSpecificOutput"]
-    assert hso["permissionDecision"] == "ask" and "dev server" in hso["permissionDecisionReason"], cmd
+def test_dev_server_start_is_denied_on_every_try(gate_full, cmd):
+    for _ in range(2):
+        assert gate_full(cmd, sid=f"dev-{cmd}")["hookSpecificOutput"]["permissionDecision"] == "deny", cmd
 
 
 @pytest.mark.parametrize("cmd", [
@@ -240,24 +270,3 @@ def test_dev_server_start_asks(gate_full, cmd):
 ])
 def test_non_server_commands_do_not_ask(gate, cmd):
     assert gate(cmd) == "allow", cmd
-
-
-def test_dev_server_ask_downgrades_when_unattended(gate_full, monkeypatch):
-    monkeypatch.setenv("CLAUDE_WORKBENCH_UNATTENDED", "1")
-    sid = f"u1-{id(monkeypatch)}"
-    out = gate_full("npm run dev", sid=sid)["hookSpecificOutput"]
-    assert "permissionDecision" not in out and "ask downgraded: unattended" in out["additionalContext"]
-    assert gate_full("npm run dev", sid=sid) == {}          # once per command per session
-    out = gate_full("npm run dev", extra={"agent_id": "a1"}, sid=f"u2-{id(monkeypatch)}")["hookSpecificOutput"]
-    assert "ask downgraded: subagent" in out["additionalContext"]
-
-
-def test_dev_server_group_is_skipped_when_the_mod_guard_is_live(gate, monkeypatch):
-    import time
-    monkeypatch.setenv("MERCY_MOD_SESSION", "m1")
-    monkeypatch.setenv("MERCY_MOD_BEAT", str(int(time.time() * 1000)))
-    monkeypatch.setenv("MERCY_MOD_OWNED", "bash-write-gate,graphify-enforce")
-    assert gate("npm run dev", sid="m1") == "allow"       # the mod's guard.ts answers in that session
-    assert gate("npm run dev", sid="other") == "ask"      # another session: Python asks
-    monkeypatch.setenv("MERCY_MOD_BEAT", str(int(time.time() * 1000) - 300_000))
-    assert gate("npm run dev", sid="m1") == "ask"         # stale beat: mod gone

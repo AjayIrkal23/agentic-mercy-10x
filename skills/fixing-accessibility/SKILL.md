@@ -1,40 +1,9 @@
 ---
 name: fixing-accessibility
-description: Audit and fix HTML accessibility issues including ARIA labels, keyboard navigation, focus
-  management, color contrast, and form errors. Use when adding interactive controls, forms, dialogs, or
-  reviewing WCAG compliance.
-when_to_use: 'a11y / accessibility audits and fixes: ARIA, keyboard navigation, focus trap, contrast,
-  screen reader, form errors, WCAG.'
+description: 'Find and repair accessibility faults in a page: names and roles, keyboard use, focus, contrast, form errors, dialogs. Use when controls, forms or dialogs are added, when a screen must meet WCAG, or when something cannot be reached with the keyboard or a screen reader.'
 paths:
 - '**/*.{tsx,jsx,vue,svelte,astro,html}'
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - a11y
-    - accessibility
-    - aria
-    - wcag
-    - keyboard navigation
-    - focus trap
-    - contrast
-    - screen reader
-    - form errors
-    intents:
-    - REVIEW
-    - IMPLEMENT
 ---
-
-> **ECC graft (ecc:skills/accessibility, skills/frontend-a11y, agents/a11y-architect.md@25278e7d):** WCAG 2.2 AA checklist, in this order:
-> - name, role and value on every interactive element;
-> - focus order follows reading order, and focus is always visible;
-> - contrast 4.5:1 for text (3:1 for large text and UI parts);
-> - target size at least 24×24 px;
-> - `prefers-reduced-motion` respected;
-> - live regions announce async results (loading, success, error).
-> The a11y lane stays inside this skill; there is no separate a11y agent.
 
 # fixing-accessibility
 
@@ -167,3 +136,10 @@ Reference these guidelines when:
 - prefer native HTML before adding aria
 - quote the exact snippet, state the failure, propose a small fix
 - for complex widgets (menu, dialog, combobox), prefer established accessible primitives over custom behavior
+
+## Numbers of WCAG 2.2 AA
+
+- Contrast 4.5:1 for text, 3:1 for large text (24 px, or 19 px bold) and for the edges of controls.
+- Targets at least 24 by 24 px; 44 by 44 for the main actions on a phone.
+- Results that arrive later (saved, failed, 12 found) sit in a live region that exists before the text changes.
+- Focus is never hidden behind a sticky header (`scroll-padding-top`).

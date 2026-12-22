@@ -1,39 +1,6 @@
 ---
 name: scaffold-standards
-description: 'Minimum skeleton for a new backend or full-stack domain: route/controller/service/schema files and a standard list/CRUD feature structure per stack.'
-when_to_use: Use when scaffolding a new domain, route, controller, service, or schema, or a standard CRUD feature.
-paths:
-- '**/routes/**'
-- '**/router/**'
-metadata:
-  schema: 1
-  category: backend
-  surfaces:
-  - backend
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 1908
-  triggers:
-    keywords:
-    - scaffold
-    - scaffolding
-    - skeleton
-    - new module
-    - new domain
-    - feature skeleton
-    - crud module
-    - boilerplate
-    - full-stack feature
-    paths:
-    - /router/
-    - /routes/
-    - route.ts
-    - route.tsx
-    - routes.ts
-    intents:
-    - backend
+description: "The owner's file skeleton for a new domain or module in Node, Python and Go: route, controller, service, schema, model and types, with names and build order. Use when a feature needs new server files, a CRUD module, or a new full-stack section."
 ---
 # Scaffold Standards
 
@@ -57,20 +24,20 @@ Pick the block matching the repo's actual stack (Fastify/TS, FastAPI/Python, or 
 ### Node/TypeScript (Fastify/Express style)
 
 ```text
-/routes/{domain}.routes.ts
-/controller/{domain}/{verb}-{domain}.controller.ts
-/schemas/{domain}/{verb}-{domain}.schema.ts
+/routes/{domain}/{action}.route.ts
+/controllers/{domain}/{action}.controller.ts
+/schemas/{domain}/{action}.schema.ts
 /schemas/{domain}/{domain}-response.schema.ts
-/models/{domain}.model.ts
+/models/<collectionName>.model.ts
 /models/schema/{shared-subschema}.schema.ts
-/services/{domain}/{verb}{Domain}.ts
+/services/{domain}/{action}.service.ts
 /utils/{domain}/{helper}.ts
 /types/{domain}/{name}.ts
 ```
 
 - Controller folder is singular `controller/` in some repos, plural `controllers/` in others — check the existing repo before scaffolding, don't assume.
-- Controller and schema files are kebab-case, verb-first: `create-camera-type.controller.ts`, `list-expenses.schema.ts`.
-- Service files are either bare verb+noun (`createCameraType.ts`) or explicitly suffixed (`createProjectMapFeature.service.ts`) — match the existing repo's convention within that domain, don't mix both inside one domain folder.
+- Controller and schema files are kebab-case and named after the action: `create.controller.ts`, `list.schema.ts`. An existing repo that puts the domain into the name (`create-camera-type.controller.ts`, `list-expenses.schema.ts`) keeps its form.
+- In existing repos, service files are either bare verb+noun (`createCameraType.ts`) or explicitly suffixed (`createProjectMapFeature.service.ts`) — match the existing repo's convention within that domain, don't mix both inside one domain folder.
 - Model files are kebab-case, one per collection (`{resource}.model.ts`); shared embedded sub-schemas live in `models/schema/`.
 - Centralize errors in one `utils/errors.ts` (`AppError` class + `isAppError()` guard) consumed by a single app-level `setErrorHandler` — not per-route try/catch.
 - If no real queue library is wired (check for actual consumers, not just an installed dependency), background jobs are polling loops under `/jobs/{job-name}.job.ts` guarded by a DB-backed distributed lock (`acquireLock`/`releaseLock`), not BullMQ workers.

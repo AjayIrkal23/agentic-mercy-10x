@@ -1,4 +1,4 @@
-"""OpenMontage checkout (2026-11-16): scripts/openmontage_engine.py and the doctor's video-skills row."""
+"""scripts/openmontage_engine.py: the checkout the `video` skill makes on first use."""
 from __future__ import annotations
 
 import importlib.util
@@ -7,15 +7,12 @@ import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for p in (ROOT / "hooks", ROOT / "installer"):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
+if str(ROOT / "hooks") not in sys.path:
+    sys.path.insert(0, str(ROOT / "hooks"))
 
 _spec = importlib.util.spec_from_file_location("openmontage_engine_script", ROOT / "scripts" / "openmontage_engine.py")
 om = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(om)  # type: ignore[union-attr]
-
-import doctor_checks  # noqa: E402
 
 
 def _cp(rc: int, out: str = "", err: str = ""):
@@ -130,15 +127,3 @@ def test_not_a_checkout_is_never_touched(tmp_path, monkeypatch):
     rc, line = om.ensure()
     assert rc == 3 and "not a git checkout" in line
     assert (h / "mine.txt").exists()
-
-
-def test_doctor_row_fails_without_the_vendored_skills(tmp_path):
-    status, detail = doctor_checks.video_skills_status(tmp_path, ci=True)
-    assert status == "FAIL" and "ffmpeg-skill" in detail
-
-
-def test_doctor_row_passes_ci_with_the_skills(tmp_path):
-    for s in doctor_checks.VIDEO_SKILLS:
-        (tmp_path / "skills" / s).mkdir(parents=True)
-        (tmp_path / "skills" / s / "SKILL.md").write_text("x", encoding="utf-8")
-    assert doctor_checks.video_skills_status(tmp_path, ci=True)[0] == "PASS"

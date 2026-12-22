@@ -5,6 +5,8 @@ paths:
   - "**/*.sql"
   - "**/migrations/**"
   - "**/server/**/*.{ts,js,mjs,cjs,py}"
+  - "**/apps/api/**/*.{ts,js}"
+  - "**/supabase/functions/**"
   - "**/{routes,handlers,controllers,middleware}/**/*.{ts,js,py}"
   - "**/{api,app,services}/**/*.py"
 ---
@@ -24,16 +26,15 @@ table-driven, `t.Run`, `httptest`, always `-race`.
 
 **TDD loop (generic):** failing test first → `go test ./... -race` · `make tdd` when the
 Makefile has it · `vitest` · `pytest` → green → refactor → `make lint` / the project
-linter. Never refactor while RED. `tdd-guard` is advisory (`⚠️ TDD GUARD`): treat it as
-a directive — stop, write the failing test, then implement. Ops: skill `tdd-auto-init`.
+linter. Never refactor while RED. More: skill `test-driven-development`.
 
 **Node stack:** Fastify routes, schemas, hooks, error handler → `fastify-patterns`;
 Mongoose models, queries, indexes, aggregations → `mongoose-patterns`.
 
 **Data:** `postgres-patterns` for SQL schemas, indexes, migrations, RLS (not for Mongo).
 
-**Security:** `mcp__semgrep__semgrep_scan` on any change to auth, input handling, or the
-API surface; `owasp-security` for review. Never log secrets; redact at the handler
+**Security:** semgrep on any change to auth, input handling, or the API surface;
+`owasp-security` for review. Never log secrets; redact at the handler
 boundary.
 
 **Python services:** typed, stdlib first, `python3 -m pytest` where a suite exists.

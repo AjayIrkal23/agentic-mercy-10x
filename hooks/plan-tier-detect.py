@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""plan-tier-detect.py — SessionStart exec link (crit_exempt) and installer post_step `plan-tier`.
+"""plan-tier-detect.py — SessionStart exec link and installer post_step `plan-tier`.
 
 Detects the Claude plan tier (lib/plan_tier.detect: the only credentials reader in the workbench),
-writes state/plan-tier.json, sets a one-line notice when the tier changed (session_notices renders it),
+writes state/plan-tier.json (the status line shows the tier),
 logs {tier, source, changed} to hook telemetry (never a token), and on a tier change re-renders settings
-through installer/render.py (detached; falls back to scripts/build_workflows.py when render.py is absent),
+through installer/render.py (detached),
 so model / fallbackModel / CLAUDE_CODE_SUBAGENT_MODEL follow the tier. stdin is never read (the dispatcher's
 payload carries nothing it needs). stdout: one JSON summary unless --quiet. Exit 0 always.
 
 CLI: --home DIR (fake home: tests) --state FILE (state path override) --root DIR (claude dir override
-for the render / builder lookup) --quiet.
+for the render lookup) --quiet.
 """
 from __future__ import annotations
 
@@ -56,16 +56,13 @@ def main(argv: list | None = None) -> int:
                                   changed=r["changed"], ok=r["ok"])
         except Exception:  # noqa: BLE001 - telemetry is best-effort
             pass
-        # an isolated test state (CLAUDE_HOOK_STATE_DIR) must never drive the live builder; --root opts in
+        # an isolated test state (CLAUDE_HOOK_STATE_DIR) must never drive the live renderer; --root opts in
         if r["changed"] and plat is not None and (args.root or not os.environ.get("CLAUDE_HOOK_STATE_DIR")):
             try:
                 root = Path(args.root) if args.root else plat.claude_dir()
                 render = root / "installer" / "render.py"
-                builder = root / "scripts" / "build_workflows.py"
                 if render.is_file():
-                    _spawn([plat.python_exe(), str(render)])   # settings + every post-step (build-workflows among them)
-                elif builder.is_file():
-                    _spawn([plat.python_exe(), str(builder)])
+                    _spawn([plat.python_exe(), str(render)])
             except Exception:  # noqa: BLE001
                 pass
         if not args.quiet:

@@ -1,23 +1,13 @@
-"""commit_docs_check.py — helpers for blocking-doc-enforcer.py (audit 2026-10-05 B1-10).
+"""commit_docs_check.py: the git commands in a shell line, and the docs a commit leaves out. For commit-gate.py.
 
-  git_commits(command, cwd)  -> (commits, add_seen)
-      Every simple command whose git subcommand IS ``commit`` (``git -C dir commit``
-      counts, ``git commit-tree`` and a ``-m "... --amend ..."`` message do not), as
-      ``(args_after_commit, directory)``; ``add_seen`` when a ``git add`` (or ``git stage``) runs in the
-      same command line. Tokenised with shlex, so quoted text never looks like a flag.
-      A newline, ``{`` and ``}`` end a command like ``;``; ``git.exe`` and a quoted path
-      to it are git; ``cd`` / ``Set-Location`` / ``sl`` / ``pushd`` / ``Push-Location``
-      move the directory; the payload of ``powershell -c`` / ``bash -c`` / ``cmd /c`` /
-      ``iex`` / ``eval`` is scanned too (two levels). Backtick-newline is a continuation.
-  git_adds(command, cwd)  -> [(args_after_add, directory), ...]
-      Every ``git add`` / ``git stage`` of the same command line (the secret scan dry-runs them to see which
-      untracked files they would add, SP-3).
-  missing_docs(root, commit_args, add_seen) -> list[str]
-      For a repo with ``server_docs/`` or ``frontend_docs/``: the doc trees the files
-      going into this commit need but do not touch. Judged from git itself (staged
-      files, plus working-tree changes for ``-a`` / a same-line ``git add``).
+git_calls(command, cwd)  [(subcommand, args after it, directory), ...] in order. The line is tokenised, so quoted text never
+    looks like a command or a flag. A newline, `{` and `}` end a command like `;`. `git.exe` and a quoted path to it are git;
+    `cd` / `Set-Location` / `sl` / `pushd` move the directory; what `powershell -c`, `bash -c`, `cmd /c`, `iex` or `eval` runs
+    is read too (two levels). Backtick-newline continues a line. Not resolved: `git -C $var`, UNC paths.
+git_commits, git_adds, git_pushes  the calls of one kind.
+missing_docs(root, commit_args, add_seen)  the doc trees beside the committed code that the commit does not touch.
 
-Pure stdlib; every failure returns "nothing to check" (fail open).
+settings-protection-gate.py uses the tokenizer as well. An error from git means nothing to check.
 """
 from __future__ import annotations
 
@@ -46,6 +36,8 @@ _DASH_C_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 _GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 _BE_DIRS = {"server", "backend", "api"}
 _FE_DIRS = {"src", "client", "frontend", "web", "apps", "app"}
+_BE_DOCS = ("server_docs", "supabase_docs")
+_FE_DOCS = ("frontend_docs",)
 _CODE_EXT = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java",
              ".kt", ".rb", ".php", ".vue", ".svelte", ".swift", ".cs"}
 _GIT_TIMEOUT_S = 3
@@ -135,65 +127,65 @@ def _payload(head: str, args: list):
     return None
 
 
-def _scan(command: str, here: str, depth: int, adds: list | None = None) -> tuple:
-    """(commits, add_seen) of ``command``; a nested payload is scanned from the directory it starts in.
-    ``adds`` (optional) collects ``(args_after_add, directory)`` of every ``git add``."""
-    commits, add_seen = [], False
+def _scan(command: str, here: str, depth: int) -> list:
+    calls: list = []
     for seg in _segments(command):
-        found = _scan_segment(seg, here, depth, adds)
-        commits, add_seen = commits + found[0], add_seen or found[1]
-        here = found[2]
-    return commits, add_seen
+        found, here = _scan_segment(seg, here, depth)
+        calls += found
+    return calls
 
 
-def _scan_segment(seg: list, here: str, depth: int, adds: list | None = None) -> tuple:
+def _scan_segment(seg: list, here: str, depth: int) -> tuple:
+    """(git calls, the directory after this segment)."""
     head, args = _program(seg[0]), seg[1:]
     if head in _DIR_COMMANDS:
         target = _dir_arg(args)
-        return [], False, _join(here, target) if target else here
+        return [], _join(here, target) if target else here
     if head != "git":
         body = _payload(head, args) if depth < 2 else None
         if not body:
-            return [], False, here
+            return [], here
         if isinstance(body, list):  # cmd /c git commit ...: the rest of the line is one command
-            return (*_scan_segment(body, here, depth + 1, adds)[:2], here)
-        return (*_scan(body, here, depth + 1, adds), here)
-    i, d = 1, here
+            return _scan_segment(body, here, depth + 1)[0], here
+        return _scan(body, here, depth + 1), here
+    i, directory = 1, here
     while i < len(seg) and seg[i].startswith("-"):
         opt = seg[i].split("=", 1)[0]
         if opt in _GIT_OPTS_WITH_VALUE and "=" not in seg[i]:
             if opt == "-C" and i + 1 < len(seg):
-                d = _join(d, seg[i + 1])
+                directory = _join(directory, seg[i + 1])
             i += 2
         else:
             i += 1
-    sub = seg[i] if i < len(seg) else ""
-    added = sub in ("add", "stage")  # `git stage` is git's built-in synonym for `git add` (REVERIFY R4)
-    if added and adds is not None:
-        adds.append((seg[i + 1:], d))
-    return ([(seg[i + 1:], d)] if sub == "commit" else []), added, here
+    return ([(seg[i], seg[i + 1:], directory)] if i < len(seg) else []), here
 
 
-def git_commits(command: str, cwd: str) -> tuple:
+def git_calls(command: str, cwd: str) -> list:
     try:
         return _scan(command, cwd, 0)
     except ValueError:  # unbalanced quotes: nothing parseable
-        return [], False
+        return []
+
+
+def _of_kind(command: str, cwd: str, *subs: str) -> list:
+    return [(args, directory) for sub, args, directory in git_calls(command, cwd) if sub in subs]
+
+
+def git_commits(command: str, cwd: str) -> list:
+    return _of_kind(command, cwd, "commit")
 
 
 def git_adds(command: str, cwd: str) -> list:
-    """``[(args_after_add, directory), ...]`` for every ``git add`` in ``command`` (same parsing
-    as ``git_commits``); [] when nothing parses."""
-    adds: list = []
-    try:
-        _scan(command, cwd, 0, adds)
-    except ValueError:
-        return []
-    return adds
+    return _of_kind(command, cwd, "add", "stage")  # `git stage` is git's own synonym
+
+
+def git_pushes(command: str, cwd: str) -> list:
+    return _of_kind(command, cwd, "push")
 
 
 def _git(root: str, *args: str) -> list:
-    proc = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True,  # noqa: S603
+    from lib import safe_git
+    proc = subprocess.run(safe_git.argv(root, *args), env=safe_git.env(root), capture_output=True, text=True,  # noqa: S603
                           timeout=_GIT_TIMEOUT_S, check=False)
     if proc.returncode != 0:
         raise OSError(proc.stderr.strip())
@@ -217,11 +209,19 @@ def _all_flag(args: list) -> bool:
     return False
 
 
+def _doc_home(root: str, file: str) -> str | None:
+    """The nearest folder above ``file`` that holds a doc tree, relative to the root ("" is the root itself)."""
+    folder = os.path.dirname(file)
+    while True:
+        if any(os.path.isdir(os.path.join(root, folder, tree)) for tree in _BE_DOCS + _FE_DOCS):
+            return folder
+        if not folder:
+            return None
+        folder = os.path.dirname(folder)
+
+
 def missing_docs(root: str, commit_args: list, add_seen: bool) -> list:
-    has_be = os.path.isdir(os.path.join(root, "server_docs"))
-    has_fe = os.path.isdir(os.path.join(root, "frontend_docs"))
-    if not (has_be or has_fe):
-        return []
+    """What the commit leaves out, as text: for every doc tree beside its code files, the side whose code changed alone."""
     try:
         files = set(_git(root, "diff", "--cached", "--name-only"))
         if add_seen or _all_flag(commit_args):
@@ -230,15 +230,18 @@ def missing_docs(root: str, commit_args: list, add_seen: bool) -> list:
             files |= set(_git(root, "ls-files", "--others", "--exclude-standard"))
     except (OSError, subprocess.SubprocessError):
         return []
-    code = [f for f in files if os.path.splitext(f)[1].lower() in _CODE_EXT]
-    be = has_be and any(f.split("/", 1)[0] in _BE_DIRS for f in code)
-    fe = has_fe and any(f.split("/", 1)[0] in _FE_DIRS for f in code)
+    sides: dict = {}
+    for f in files:
+        if os.path.splitext(f)[1].lower() in _CODE_EXT and (home := _doc_home(root, f)) is not None:
+            sides.setdefault(home, set()).add(os.path.relpath(f, home or ".").replace("\\", "/").split("/", 1)[0])
     missing = []
-    if be and not any(f.startswith("server_docs/") for f in files):
-        missing.append("- server_docs/ (backend code in this commit)")
-    if fe and not any(f.startswith("frontend_docs/") for f in files):
-        missing.append("- frontend_docs/ (frontend code in this commit)")
-    if (be or fe) and os.path.isfile(os.path.join(root, "PROJECT_LINKAGES.md")) \
-            and "PROJECT_LINKAGES.md" not in files:
-        missing.append("- PROJECT_LINKAGES.md")
+    for home, tops in sides.items():
+        prefix = f"{home}/" if home else ""
+        for dirs, trees, side in ((_BE_DIRS, _BE_DOCS, "backend"), (_FE_DIRS, _FE_DOCS, "frontend")):
+            trees = [t for t in trees if os.path.isdir(os.path.join(root, home, t))]
+            if trees and tops & dirs and not any(f.startswith(tuple(f"{prefix}{t}/" for t in trees)) for f in files):
+                missing.append(f"{prefix}{' or '.join(t + '/' for t in trees)} ({side} code changed)")
+        link = f"{prefix}PROJECT_LINKAGES.md"
+        if missing and os.path.isfile(os.path.join(root, link)) and link not in files:
+            missing.append(link)
     return missing

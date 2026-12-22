@@ -54,6 +54,11 @@ export function sanitizeXmlText(text: string): string {
     .replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g, (m, pair: string | undefined) => (pair ? m : '�'))
 }
 
+/** macOS, which has no `notify-send`. The text travels as arguments, never inside the script. */
+export const macToastCmd = (title: string, body: string): Cmd => ({
+  argv: ['osascript', '-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', title, clip(body, 240)],
+})
+
 /**
  * The desktop notification: `notify-send` (title and body after `--`: text starting with `-` is never an
  * option) or the Windows toast. `kind` 'error' is a long toast instead of a reminder on Windows.

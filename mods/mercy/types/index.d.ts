@@ -8,32 +8,24 @@ export type CommandKind =
 
 export type VerifyKind = 'test' | 'typecheck' | 'lint' | 'build'
 
-export type FileTouch = { path: string; edits: number; firstAt: number; lastAt: number; lastTurn: number; agents: string[]; code: boolean; test: boolean }
+export type FileTouch = { path: string; edits: number; lastAt: number; agents: string[]; code: boolean }
 export type CommandRun = { key: string; command: string; kinds: CommandKind[]; verify: VerifyKind[]; ok: boolean; at: number; ms: number; turn: number; agent: string; error?: string }
 export type AgentRun = { toolUseId: string; id?: string; type: string; description: string; model?: string; background: boolean; startedAt: number; endedAt?: number; ok?: boolean; tokens?: number; tools?: number }
-export type HookStat = { n: number; ms: number; max: number }
 export type Failure = { n: number; sig: string; lastAt: number; command: string }
-export type Block = { at: number; source: 'python' | 'mercy'; reason: string }
 
 export type Ledger = {
   sessionId: string
   startedAt: number
   turn: number
-  turnStartedAt: number
   files: Record<string, FileTouch>
-  reads: number
   commands: CommandRun[]
   failures: Record<string, Failure>
   lastPass: Partial<Record<VerifyKind, number>>
-  lastFail: Partial<Record<VerifyKind, number>>
-  lastCodeEditAt: number
   tools: Record<string, number>
   errors: Record<string, number>
   mcp: Record<string, number>
   skills: string[]
   agents: AgentRun[]
-  hooks: Record<string, HookStat>
-  blocks: Block[]
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number }
   turnEdits: Record<string, number>
 }
@@ -55,16 +47,8 @@ export type RepoFacts = {
   notes: Array<{ text: string; at: number }>
   sessions: number
   updatedAt: number
-}
-
-export type BridgeStats = {
-  owned: string[]
-  queued: number
-  ran: number
-  failed: number
-  savedMs: number
-  delivered: number
-  lastError?: string
+  /** He had it forget the repository then: nothing older comes back, whatever another open session still holds. */
+  forgottenAt?: number
 }
 
 export type Health = {
@@ -73,7 +57,7 @@ export type Health = {
   lastError?: string
 }
 
-export type PulseView = 'overview' | 'usage' | 'git' | 'ci' | 'todo' | 'today' | 'ports' | 'deps' | 'files' | 'commands' | 'agents' | 'hooks' | 'brain' | 'memory'
+export type PulseView = 'overview' | 'usage' | 'git' | 'ci' | 'todo' | 'today' | 'files' | 'commands' | 'agents' | 'brain' | 'memory'
 
 export type MemLevel = 'ok' | 'warn' | 'crit'
 /** state/mem-pressure.json as the mod reads it (hooks/tools/memwatch.py writes it every 5 s). */
@@ -90,7 +74,6 @@ export type MemState = {
   stuck: number
   shed: number
   restorePending: boolean
-  notifyOwner: string
 }
 
 /** UI loudness: full (everything), focus (no auto pane, failure toasts only), quiet (status line only), off. */
@@ -132,26 +115,15 @@ export type Todo = { id: string; text: string; status: 'pending' | 'in_progress'
 export type TurnStat = { at: number; ms: number; input: number; output: number; costUsd: number; ctxPct: number }
 export type Limit = { kind: string; percent: number; resetsAt?: string }
 
-export type PortRow = { port: number; address: string; process?: string; pid?: number; label?: string }
-export type DepRow = { name: string; current: string; wanted: string; latest: string; bump: 'major' | 'minor' | 'patch' | 'other' }
-/** npm outdated per package folder (the repo root and its first-level packages), checked once a day. */
-export type DepsState = { at: number; dirs: Array<{ dir: string; rows: DepRow[] }>; /** a folder npm could not check is missing: ask again within the hour, not tomorrow */ partial?: boolean }
 /** Today's standup, made by itself at the first session of the day in a repo. */
 export type Standup = { day: string; markdown: string; at: number }
-/** The previous session's recap in this repo, saved after every turn. */
-export type LastSession = { at: number; minutes: number; turns: number; files: number; unverified: number; commands: number; failed: number; costUsd: number }
 
 /** What the deck watches for the pane, band, toasts and sound. */
 export type Deck = {
   sessionId?: string
   git?: GitState
   ci?: CiState
-  ports?: PortRow[]
-  /** Why the last port scan failed; `ports` is then the last good scan (or unset). */
-  portsError?: string
-  deps?: DepsState
   standup?: Standup
-  lastSession?: LastSession
   /** The OOM guard's state (memwatch); unset when the file is missing or never read. */
   mem?: MemState
   todos: Todo[]
@@ -168,12 +140,9 @@ declare module 'claude-code' {
     mercy: {
       ledger: Ledger
       brain: RepoFacts | null
-      bridge: BridgeStats
       health: Health
       view: PulseView
       bandHidden: boolean
-      contextPct: number
-      costUsd: number
       deck: Deck
       cards: Record<string, Card>
     }

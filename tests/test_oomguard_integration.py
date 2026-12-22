@@ -1,5 +1,5 @@
 """test_oomguard_integration.py — the OOM guard against the real user manager and journal (skipped without a
-systemd user bus: Windows replica, CI), plus the hermetic attach_live() unit cases and the brake smoke."""
+systemd user bus: Windows replica, CI), plus the hermetic attach_live() unit cases."""
 from __future__ import annotations
 
 import functools
@@ -20,9 +20,8 @@ for _p in (str(ROOT / "installer"), str(ROOT / "hooks"), str(ROOT / "hooks" / "t
 
 import doctor_oomguard as doc  # noqa: E402
 import oomguard_setup as og  # noqa: E402
-from lib import memwatch_state as mws  # noqa: E402
 from lib import platform as plat  # noqa: E402
-from test_oomguard_setup import FakeRun  # noqa: E402
+from oomfakes import FakeRun  # noqa: E402
 from test_platform_mem import fake_proc  # noqa: E402
 
 MEMWATCH = ROOT / "hooks" / "tools" / "memwatch.py"
@@ -119,17 +118,6 @@ def test_launcher_scope_properties_are_accepted():
     p = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", *props, "--", "true"], capture_output=True,
                        text=True, timeout=20)
     assert p.returncode == 0, p.stderr
-
-
-def test_brake_smoke_asks_at_crit(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_HOOK_STATE_DIR", str(tmp_path))
-    monkeypatch.delenv("CLAUDE_WORKBENCH_UNATTENDED", raising=False)
-    mws.write_atomic(mws.State(level="crit", mem_available_mb=2000, swap_free_pct=1.0, ts=time.time()))
-    env = dict(os.environ)
-    p = subprocess.run([sys.executable, str(ROOT / "hooks" / "memwatch-brake.py")], capture_output=True, text=True,
-                       input=json.dumps({"tool_name": "Agent", "tool_input": {}, "session_id": "smoke"}), env=env, timeout=10)
-    assert p.returncode == 0
-    assert json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # ---- attach_live (hermetic: fake /proc, fake systemctl / busctl) ---------------------------------

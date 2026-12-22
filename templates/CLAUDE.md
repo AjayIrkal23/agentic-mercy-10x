@@ -1,12 +1,13 @@
-# `templates/` — local rules
+# `templates/`
 
-Files copied into *other* repos, never loaded by `~/.claude` itself.
+Files copied into other repositories; `~/.claude` itself never loads them.
 
 | File | Role |
 |------|------|
-| `mcp/db-readonly.mcp.json` | read-only Supabase / MongoDB MCP servers, project scope; installed by `scripts/add-db-mcp.py` |
-| `CODEX.md.template` | starting point for a project's CODEX.md; `hooks/codex-capture.py` points at it |
+| `mcp/db-readonly.mcp.json` | read-only Supabase and MongoDB servers for one project; installed by `scripts/add-db-mcp.py` |
+| `mcp/on-demand.mcp.json` | Reticle (looks into a running web app) and draw.io, for one project; same script, `--reticle` or `--drawio` |
+| `CODEX.md.template` | starting point for a project's CODEX.md |
+| `REVIEW.md` | what a review of that project reports and what it leaves out. Goes to the root of the repository with its `<...>` filled in; `/code-review` reads it from the default branch, so it counts once it is pushed |
 
-- Pinned package versions; bump deliberately.
-- Secrets only as `${VAR}` placeholders — never literal tokens or connection strings.
-- Parent: [`../CLAUDE.md`](../CLAUDE.md)
+- Exact package versions, at least seven days old. The Reticle version and the five Reticle skills belong together.
+- Secrets only as `${VAR}`, never a value.

@@ -1,33 +1,17 @@
-// Pure path classification: code vs test vs doc vs generated, and display helpers.
+// Pure path helpers: which files are code, how to join and show a path, where `state/` is.
 
 const CODE_EXT = new Set([
   'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts', 'py', 'go', 'rs', 'java', 'kt', 'kts', 'rb', 'php',
   'cs', 'swift', 'vue', 'svelte', 'astro', 'sql', 'c', 'cc', 'cpp', 'h', 'hpp', 'scala', 'dart', 'lua',
   'sh', 'bash', 'zsh', 'ps1', 'ex', 'exs', 'erl', 'clj', 'graphql', 'gql', 'prisma', 'proto',
 ])
-const DOC_EXT = new Set(['md', 'mdx', 'markdown', 'rst', 'adoc', 'txt'])
 const GENERATED = /(^|[\\/])(node_modules|dist|build|out|coverage|\.next|\.nuxt|\.svelte-kit|vendor|__pycache__|\.venv|venv|target|\.turbo|\.cache)([\\/]|$)/
 
-export function extension(path: string): string {
+/** Source code he or an agent wrote; build output and dependencies are not. */
+export function isCode(path: string): boolean {
   const name = path.split(/[\\/]/).pop() ?? ''
   const dot = name.lastIndexOf('.')
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
-export function isGenerated(path: string): boolean {
-  return GENERATED.test(path)
-}
-
-export function isCode(path: string): boolean {
-  return CODE_EXT.has(extension(path)) && !isGenerated(path)
-}
-
-export function isDoc(path: string): boolean {
-  return DOC_EXT.has(extension(path))
-}
-
-export function isTest(path: string): boolean {
-  return /(\.|_)(test|spec)\.[a-z]+$|_test\.go$|(^|[\\/])test_[^\\/]+\.py$|(^|[\\/])(tests?|__tests__|spec)[\\/]/i.test(path)
+  return dot > 0 && CODE_EXT.has(name.slice(dot + 1).toLowerCase()) && !GENERATED.test(path)
 }
 
 /** `/a/b/c/d.ts` → `c/d.ts`: enough to recognise a file in a narrow pane. */
@@ -48,7 +32,7 @@ export function targetPath(input: Record<string, unknown>): string | undefined {
   return typeof v === 'string' && v ? v : undefined
 }
 
-export const WRITE_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+export const WRITE_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__lean-ctx__ctx_patch'])
 
 /** Joins with the separator the directory already uses (Windows paths keep backslashes). */
 export function join(dir: string, name: string): string {
@@ -56,18 +40,7 @@ export function join(dir: string, name: string): string {
   return `${dir.replace(/[\\/]+$/, '')}${sep}${name}`
 }
 
-/** The directory part of a path, or '' at a root. */
-export function dirname(path: string): string {
-  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
-  return cut > 0 ? path.slice(0, cut) : ''
-}
-
-/** `<claude_dir>` from the hooks dir (`<claude_dir>/hooks`). */
-export function claudeDirFrom(hooksDir: string): string {
-  return dirname(hooksDir)
-}
-
-/** `<claude_dir>/state/<name>`: the OOM guard's and the model policy's shared state files. */
+/** `<claude_dir>/state/<name>` from `<claude_dir>/hooks`: the OOM guard's and the model policy's shared state files. */
 export function statePathFrom(hooksDir: string, name: string): string {
-  return join(join(claudeDirFrom(hooksDir), 'state'), name)
+  return join(join(hooksDir.replace(/[\\/][^\\/]*$/, ''), 'state'), name)
 }

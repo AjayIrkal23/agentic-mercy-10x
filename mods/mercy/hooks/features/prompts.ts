@@ -1,73 +1,22 @@
-// What the model reads around each prompt: the router governor (dedupe Python router
-// output with session knowledge), a live state line, queued advisories, the repo brain's
-// stable system section, the focused skill listing, and mercy's own tools up front.
+// What the model reads because of this mod, beside its two tools: the repo brain as one
+// stable system section, the shell tool's text and the mode notice without the advice to edit
+// files in the shell, and (only with `spawnText: on`) one line of the Agent tool's text.
 
 import type { On } from 'claude-code'
 
 import { brainSection } from '../lib/brain'
-import { isConsent } from '../lib/consent'
-import { prune } from '../lib/dedupe'
-import { focusListing } from '../lib/focus'
-import { governAll } from '../lib/governor'
-import { isNotHuman } from '../lib/nothuman'
-import { dropResume, noteError, resumeKey, rt, takePending } from '../lib/runtime'
-import { snapshot } from '../lib/snap'
-import { stateLine } from '../lib/views'
+import { withFileTools, withoutShellAdvice } from '../lib/filetools'
+import { noteError, rt } from '../lib/runtime'
+import { pointToHisRule } from '../lib/specs'
 
 let brainText: string | undefined
-let lastStateLine = ''
+
 export function registerPrompts(on: On): void {
-  on('classic.UserPromptSubmit', async ($, e, next) => {
-    // a new human turn: the Stop-block budget (one per human turn) and consent start over
-    const prompt = (e.prompt ?? '').trimStart()
-    if (!isNotHuman(prompt)) {
-      rt.humanTurn += 1
-      rt.consent = isConsent(prompt)
-    }
-    const r = await next(e)
-    try {
-      if (rt.options.dedupeWindow <= 0 || !r.additionalContext?.length) return r
-      const turn = rt.ledger.turn + 1
-      const g = governAll(r.additionalContext, {
-        turn,
-        window: rt.options.dedupeWindow,
-        loadedSkills: new Set([...rt.ledger.skills, ...rt.hiddenSkills]),
-        mcpUsed: new Set(Object.keys(rt.ledger.mcp)),
-        wroteCode: rt.ledger.lastCodeEditAt > 0,
-        onOpus: /opus/i.test(await $.session.model()),
-      }, rt.governor)
-      rt.governor = { blocks: prune(g.seen.blocks, turn), skills: g.seen.skills }
-      rt.governed.prompts += 1
-      rt.governed.dropped += g.dropped
-      rt.governed.kept += g.entries.length
-      return { ...r, additionalContext: g.entries }
-    } catch (err) {
-      noteError('governor', err)
-      return r
-    }
-  })
-
-  on('prompt.submit', async ($, e, next) => {
-    try {
-      if ((e.origin.kind === 'composer' || e.origin.kind === 'bridge') && dropResume()) await $.store.delete(resumeKey(rt.sessionId))
-      const extra: string[] = []
-      const pending = takePending()
-      if (pending.length) extra.push(`mercy: hook advisories from background runs since the last turn:\n\n${pending.join('\n\n')}`)
-      const line = stateLine(snapshot(await $.clock.now()))
-      if (line && line !== lastStateLine) extra.push(line)
-      lastStateLine = line ?? ''
-      if (extra.length) return next({ ...e, context: [...(e.context ?? []), ...extra] })
-    } catch (err) {
-      noteError('prompt.submit', err)
-    }
-    return next(e)
-  })
-
   on('prompt.compose', async (_$, e, next) => {
     const r = await next(e)
     try {
       if (rt.options.brain !== 'on' || e.traits.includes('bare')) return r
-      brainText ??= brainSection(rt.brain) ?? ''
+      brainText ??= brainSection(rt.brain) ?? '' // the same text all session: the prompt cache stays warm
       if (!brainText) return r
       return { sections: [...r.sections, { id: 'mercy:brain', text: brainText, scope: 'session' as const }] }
     } catch (err) {
@@ -76,21 +25,18 @@ export function registerPrompts(on: On): void {
     }
   })
 
-  on('prompt.attachment', { type: 'skill_listing' }, async (_$, e, next) => {
+  on('tool.describe', { tool: 'Agent' }, async (_$, e, next) => {
     const r = await next(e)
-    try {
-      if (rt.options.focus !== 'on' || !rt.repoRoot || r.text === null) return r
-      const f = focusListing(r.text, rt.options.focusHide)
-      rt.focusHidden = f.hidden
-      return f.hidden ? { text: f.text } : r
-    } catch (err) {
-      noteError('focus', err)
-      return r
-    }
+    return rt.options.spawnText === 'on' ? { ...r, description: pointToHisRule(r.description) } : r
   })
 
-  on('tool.describe', { tool: /^mcp__mercy__/ }, async (_$, e, next) => {
+  on('tool.describe', { tool: ['Bash', 'PowerShell'] }, async (_$, e, next) => {
     const r = await next(e)
-    return { ...r, isDeferred: false }
+    return { ...r, description: withFileTools(r.description) }
+  })
+
+  on('prompt.attachment', { type: 'auto_mode' }, async (_$, e, next) => {
+    const r = await next(e)
+    return { ...r, text: withoutShellAdvice(r.text) }
   })
 }

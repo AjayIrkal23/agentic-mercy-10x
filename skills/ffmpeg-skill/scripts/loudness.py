@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two-pass EBU R128 loudness normalisation (ffmpeg loudnorm).
+"""Two-pass EBU R128 loudness normalisation (ffmpeg loudnorm), or just a measurement (--measure-only): loudness, level per octave band, stereo width.
 
 Pass 1 measures integrated loudness, true peak, LRA and threshold; pass 2
 applies loudnorm in linear mode with those measurements so the result hits
@@ -23,10 +23,12 @@ from _platforms import TP_TOLERANCE_DB
 
 AUDIO_LENGTH_TOLERANCE = 0.03  # seconds: one AAC frame at 48 kHz is 0.021 s
 LUFS_TOLERANCE = 1.0  # LU: a normalised file within this of the requested -I is on target
-from _common.probe import PROBED_AUDIO, probed_maps, shorter_than_a_loudness_block
+from _common.bands import measure as band_levels
+from _common.decision import time_arg
+from _common.probe import PROBED_AUDIO, probed_maps, sound_clock, shorter_than_a_loudness_block
 from _common.emit import own_length, refuse
 from _common.runner import ffmpeg_failure_extra
-from _common.decision import LOSSLESS_AUDIO_EXT, PAD_SOUND_FROM_ZERO, late_sound_lead
+from _common.decision import KEEP_TOP_BAND, LOSSLESS_AUDIO_EXT, PAD_SOUND_FROM_ZERO, late_sound_lead
 from _common import STATE, add_common, apply_common, emit, AUDIO_CODECS, refuse_unwritten_output, audio_codec_for, default_output, die, ffmpeg_base, info, probe, require_tool, run, run_analysis, run_keeping_subtitles, dry_run_input_pending
 
 
@@ -73,7 +75,7 @@ def measure(path: str, I: float, tp: float, lra: float) -> dict:
     # FFmpeg measured the track with the default disposition or the most channels, and the gain
     # for that track was applied to a:0 (A110)
     cmd = [ffmpeg, "-hide_banner", "-nostdin", "-i", path, "-map", f"0:{PROBED_AUDIO}", "-vn",
-           "-af", f"loudnorm=I={I}:TP={tp}:LRA={lra}:print_format=json", "-f", "null", "-"]
+           "-af", f"aresample=192000:async=1:min_hard_comp=0.01:{KEEP_TOP_BAND},loudnorm=I={I}:TP={tp}:LRA={lra}:print_format=json", "-f", "null", "-"]
     # Pass 1 is a measurement: it runs under --dry-run too, so the planned pass-2 command and
     # the reported input_i are real (before 1.4.6 a dry run returned a made-up -20 LUFS).
     proc = run_analysis(cmd, check=False, record=True)
@@ -137,19 +139,32 @@ def _normalize(args, meta: dict, stats: dict, lufs: float, tp_max: float, output
     # a copied picture the container holds the start, and nothing is padded.
     sound_only = ext in AUDIO_CODECS or not meta.get("video")
     lead = late_sound_lead(meta) if sound_only else 0.0
+    # on the file's clock (-copyts and the shift, which pads the lead): an MPEG-TS/PS decode of the sound alone counted from the sound (#787)
+    clock = sound_only and bool(meta.get("start_time"))
 
     def encode(tp: float, bitrate: str) -> None:
         nonlocal dropped_streams
         af = (
-            f"loudnorm=I={lufs}:TP={tp}:LRA={args.lra}"
+            f"aresample=192000:async=1:min_hard_comp=0.01:{KEEP_TOP_BAND},loudnorm=I={lufs}:TP={tp}:LRA={args.lra}"
             f":measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}"
             f":measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true:print_format=summary"
         )
+        if loudnorm_mode(stats, lufs, tp, args.lra) == "dynamic":
+            # In dynamic mode loudnorm stamps the frames it buffers itself, and they jumped about
+            # 0.1 s after a stretch of digital silence (FFmpeg 6.1) while the samples ran on: every
+            # sound after the jump played 89 ms late against a copied picture, and atrim, which
+            # counts time, cut as much off the end. The samples are restamped in order from the
+            # first one's time (a late start keeps its lead). A gap in the source's sound is
+            # filled with silence before loudnorm (aresample=async=1, both modes; from 10 ms
+            # up, swresample's own threshold of 100 ms left an 80 ms gap closed): the restamp
+            # closed it, and everything after the gap played that much early (review of #636).
+            af += ",asetpts=N/SR/TB+STARTPTS"
         if in_audio:
-            af += f",atrim=duration={float(in_audio):.6f}"
+            af += f",atrim=duration={float(in_audio) + lead * clock:.6f}"
         if lead:
             af += "," + PAD_SOUND_FROM_ZERO  # after the trim, which counts from the first sample
-        cmd = ffmpeg_base() + ["-i", args.input, "-af", af, "-ar", str(sr)]
+        af += f",aresample={sr}:{KEEP_TOP_BAND}"  # loudnorm writes 192 kHz; -ar's default way back lost 0.6 dB at 20 kHz (#842)
+        cmd = ffmpeg_base() + ["-copyts"] * clock + ["-i", args.input, "-af", f"{sound_clock(meta)},{af}" if clock else af, "-ar", str(sr)]
         if ext in AUDIO_CODECS or not meta.get("video"):
             # the rate reaches an audio extension's codec when it was pinned or is AAC's (an
             # .mp3/.ogg/.opus left alone keeps its own setting, as it always has)
@@ -275,7 +290,8 @@ def _versions(args, meta: dict, plan: list) -> int:
         versions.append({"target": label, "output": out, "targets": {"lufs": lufs, "tp": tp, "lra": args.lra},
                          **({"result": doc["result"]} if "result" in doc else {})})
         steps += [dict(st, version=label) for st in doc.get("verification") or []]
-    emit(None, versions=versions, outputs=[v["output"] for v in versions], dropped_non_av_streams=dropped,
+    outputs = [v["output"] for v in versions]
+    emit(None, versions=versions, outputs=outputs, verification_paths=outputs, dropped_non_av_streams=dropped,
          **({"verification": steps} if steps else {}))
     if not STATE.json and not STATE.plan:
         print("\n".join(v["output"] for v in versions))  # one path per line, as a single run prints its one
@@ -286,12 +302,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input")
     ap.add_argument("-o", "--output", help="output file (default: <name>_loudnorm.<ext>)")
-    ap.add_argument("-I", "--lufs", type=float, default=-14.0, help="integrated loudness target in LUFS (default -14)")
-    ap.add_argument("--tp", type=float, default=-1.0, help="true peak ceiling in dBTP (default -1)")
+    ap.add_argument("-I", "--lufs", "--target", type=float, default=-14.0, help="integrated loudness target in LUFS (default -14)")
+    ap.add_argument("--tp", "--true-peak", type=float, default=-1.0, help="true peak ceiling in dBTP (default -1)")
     ap.add_argument("--lra", type=float, default=11.0, help="loudness range target in LU (default 11)")
     ap.add_argument("--measure-only", action="store_true", help="print the measured stats as JSON and exit")
+    ap.add_argument("--bands", choices=("octave", "third_octave"), help="with --measure-only: the average level per band, unweighted dBFS over the blocks a gate keeps (#805)")
+    ap.add_argument("--stereo-width", action="store_true", help="with --measure-only: L/R correlation and side-to-mid dB over the same blocks (#805)")
+    ap.add_argument("--per-channel", action="store_true", help="with --bands: each channel's levels too")
+    ap.add_argument("--start", help="with --bands/--stereo-width: window start (seconds or mm:ss from the first sample)")
+    ap.add_argument("--end", help="with --bands/--stereo-width: window end, in seconds from the first sample (--end 30 is the first 30 s: the duration to measure when --start is 0)")
     ap.add_argument("--audio-bitrate", default=None, help="audio bitrate: AAC's in a video container (default 192k), and the codec's of a lossy audio output (.m4a/.aac default 256k, .mp3/.ogg/.opus their own setting); "
-                         "refused for .wav/.flac/.aif/.aiff/.caf. Raised to 256k/320k for AAC only when the encoder overshoots the true-peak ceiling and you did not pin it")
+                         "refused for .wav/.flac/.aif/.aiff/.caf/.mka. Raised to 256k/320k for AAC only when the encoder overshoots the true-peak ceiling and you did not pin it")
     ap.add_argument("--versions", metavar="LIST",
                     help="write one normalised file per target from this master, each measured after: a comma list of "
                          + ", ".join(f"{n} ({i:g} LUFS / {t:g} dBTP)" for n, (i, t) in VERSION_TARGETS.items())
@@ -317,6 +338,16 @@ def main() -> int:
     meta = probe(args.input)
     if not meta.get("audio"):
         die("input has no audio stream")
+    asked = bool(args.bands or args.stereo_width)
+    for flag, given, needs in (("--bands/--stereo-width", asked, args.measure_only), ("--per-channel", args.per_channel, args.bands),
+                               ("--start/--end", args.start or args.end, asked)):
+        if given and not needs:
+            die(f"{flag} belongs to {'--measure-only' if flag.startswith('--bands') else '--bands'}"
+                f"{'' if flag.startswith('--bands') or flag == '--per-channel' else ' or --stereo-width'}; this run does not take it")
+    start, end = (time_arg(args.start, "--start") if args.start else 0.0), (time_arg(args.end, "--end") if args.end else None)
+    if start < 0 or (end is not None and end <= start):
+        die(f"--end must be after --start, and neither before 0 (got {start:g} s and {end if end is None else format(end, 'g')} s)")
+    extra = band_levels(args.input, args.bands, args.stereo_width, args.per_channel, start, end, meta) if asked and not dry_run_input_pending(args.input) else {}
     out_ext = os.path.splitext(args.output or default_output(args.input, "loudnorm"))[1].lower()
     if not args.measure_only:
         # loudnorm encodes the sound: a .wma name (an -o, or a .wma input's default) is refused
@@ -336,9 +367,9 @@ def main() -> int:
         if args.measure_only:
             measured = {"silent": False, "too_short": True, "input_i": None, "input_tp": stats.get("input_tp")}
             if STATE.json:
-                emit(None, measured=measured)
+                emit(None, measured=measured, **extra)
             else:
-                print(json.dumps(measured, indent=2))
+                print(json.dumps({**measured, **extra}, indent=2))
             return 0
         refuse("input", "audio_too_short",
                f"input audio peaks at {stats.get('input_tp')} dBTP but is shorter than one 400 ms loudness block, so it has "
@@ -347,18 +378,18 @@ def main() -> int:
         info("audio is silent (integrated loudness -inf); nothing to normalise")
         if args.measure_only:
             if STATE.json:
-                emit(None, measured={"silent": True, "input_i": "-inf"})
+                emit(None, measured={"silent": True, "input_i": "-inf"}, **extra)
             else:
-                print(json.dumps({"silent": True, "input_i": "-inf"}, indent=2))
+                print(json.dumps({"silent": True, "input_i": "-inf", **extra}, indent=2))
             return 0
         die("input audio is silent; loudness normalisation is meaningless (use audio.py --replace to add a track)")
     info(f"measured: {float(stats['input_i']):.1f} LUFS, TP {float(stats['input_tp']):.1f} dBTP, LRA {float(stats['input_lra']):.1f} LU")
     if args.measure_only:
         measured = {k: stats[k] for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
         if STATE.json:
-            emit(None, measured=measured)  # the contract's document shape (status, commands), not a bare dict
+            emit(None, measured=measured, **extra)  # the contract's document shape (status, commands), not a bare dict
         else:
-            print(json.dumps(measured, indent=2))
+            print(json.dumps({**measured, **extra}, indent=2))
         return 0
 
     output = args.output or default_output(args.input, "loudnorm")

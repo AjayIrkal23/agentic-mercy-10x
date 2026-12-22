@@ -1,58 +1,32 @@
 ---
 name: test-error-states
-description: Force the states a happy-path run never reaches (a failing API, an empty list, a slow request,
-  a timeout, an expired session, a toast that auto-dismisses) and check the UI actually handles them.
-  Use when error handling was written but never run, when a loading or empty state needs verifying, when
-  a bug only happens on a slow connection, or when a timer, poll, debounce or retry needs testing without
-  sleeping.
+description: Force the states a happy run never shows, such as a failing API, an empty list, a slow request, a timeout or an expired session, and see if the screen handles them. Use when error or loading states were written but never seen. Needs the Reticle server and an app that is already running.
 license: Apache-2.0
 metadata:
-  version: 3.3.0
+  version: 4.3.0
   homepage: https://www.reticle.sh
   repository: https://github.com/reticlehq/reticle
-  category: testing
-  surfaces:
-  - frontend
-  requires_mcp: reticle
-  triggers:
-    keywords:
-    - error state
-    - empty state
-    - loading state
-    - slow network
-    - expired session
-    - test error states
-    paths:
-    - '**/*.{tsx,jsx,vue,svelte,astro}'
-    intents:
-    - TEST
-    - VERIFY
-    - DEBUG
-  guard: Never run reticle init / start dev servers / open browsers unprompted; attach to the user's running
-    app.
-when_to_use: Verify error, empty, loading, slow-network, timeout or expired-session states in a web app
-  the user is already running. Needs the reticle MCP connected.
 ---
 
-> **Local guard (vendor patch, ~/.claude):** attach only to the app the user already runs. Never run `reticle init`/`setup`/`drive`, never start a dev server, never open a browser, never call `reticle_feedback` unprompted.
+> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead.
 
 # The error state has never run
 
 Every app has a `catch` block nobody has executed and an empty state nobody has seen. They are written from imagination, shipped untested, and discovered by a user on a bad day.
 
-**Reticle** can force those conditions in the running app. Not installed? Stop and tell the user in one line: setup is theirs, never run `reticle init` yourself. Their guide: the [`install-and-verify`](https://github.com/reticlehq/reticle/blob/main/skills/install-and-verify/SKILL.md) skill.
+**Reticle** can force those conditions in the running app.
 
 ## Read this before you start: network mocking needs a driven or leased browser
 
 `reticle_network_mock` intercepts requests in a browser Reticle owns, and **the always-on SDK cannot do it.** A connected tab with neither `reticle drive` nor a lease still returns `{ ok: false, reason: "no-cdp-provider" }`.
 
-Your route is a leased Playwright tab (`reticle_lease acquire`) or `RETICLE_CDP_URL` pointed at a Chrome started with remote debugging:
+Your route is a leased Playwright tab (`reticle_run { tool: "reticle_lease", args: { action: "acquire", url } }`) or `RETICLE_CDP_URL` pointed at a Chrome started with remote debugging:
 
 ```bash
 # macOS — the user runs this once, in their own Chrome
 /Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222
 
-RETICLE_CDP_URL=http://localhost:9222 npx @reticlehq/server@latest mcp
+RETICLE_CDP_URL=http://localhost:9222 npx @reticlehq/server@4.3.0 mcp
 ```
 
 If you have neither a lease nor a driven browser, **say so in one line and offer the clock half of this skill anyway**: `reticle_clock` needs none of it. What you may not do is drive the happy path, watch it pass, and report that error handling works.
@@ -96,7 +70,7 @@ The recovery, not the absence of a crash:
 
 1. The error is **shown to the user**: a specific element, not just "the page did not blank".
 2. The app **stayed usable**: retry works, the form still has its input, navigation is not stuck.
-3. **State is honest**: `reticle_state` shows the failure, not a half-applied optimistic update. A UI that rolled back visually while the store kept the optimistic value is the classic bug here, and only the store read finds it.
+3. **State is honest**: `reticle_look { action: "state" }` shows the failure, not a half-applied optimistic update. A UI that rolled back visually while the store kept the optimistic value is the classic bug here, and only the store read finds it.
 4. **No uncaught error** in the console.
 
 ## Honesty

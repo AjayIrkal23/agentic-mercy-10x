@@ -23,8 +23,8 @@ import sys
 from typing import Any, Dict, List
 
 from _common.decision import (av_trim, conform_output_t, conform_to_length, frame_durations, frame_rate, frame_window,
-                              grid_at_or_after, silence_filter, stream_starts, window_expr, windowed_overlay_x)
-from _common import STATE, add_common, aac_args, apply_common, cfr_args, cfr_at_input, as_limited, default_output, die, draws_chroma, drawn_chain, emit, ffmpeg_base, info, time_arg, label_chain, matrix_chain, overlay_format, range_chain, probe, run, validate_color, video_args, X264_PRESETS, fmt_secs
+                              grid_at_or_after, on_frame, silence_filter, stream_starts, window_expr, windowed_overlay_x)
+from _common import STATE, add_common, aac_args, apply_common, cfr_args, cfr_at_input, as_limited, default_output, die, draws_chroma, drawn_chain, emit, ffmpeg_base, info, time_arg, mix_color_chains, overlay_format, probe, run, validate_color, video_args, X264_PRESETS, fmt_secs
 from _common.emit import note, record_fallback
 from _common.probe import display_size, is_still_input, square_pixels, square_pixels_note, still_loop_args
 from _common.emit import input_length
@@ -37,8 +37,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input", help="the A-roll (its timeline and length are kept)")
     ap.add_argument("-o", "--output", help="output file (default: <name>_broll.<ext>)")
-    ap.add_argument("--insert", action="append", required=True, metavar="B", help="B-roll clip (repeat with --at for several cutaways)")
-    ap.add_argument("--at", action="append", required=True, metavar="TIME", help="where in A the cutaway starts (seconds or mm:ss); one per --insert")
+    ap.add_argument("--insert", "--broll", action="append", required=True, metavar="B", help="B-roll clip (repeat with --at for several cutaways)")
+    ap.add_argument("--at", "--start", action="append", required=True, metavar="TIME", help="where in A the cutaway starts (seconds or mm:ss); one per --insert")
     ap.add_argument("--duration", action="append", metavar="T", help="cutaway length (default 4); one per --insert, or omit")
     ap.add_argument("--end", action="append", metavar="TIME", help="where in A the cutaway ends, instead of --duration")
     ap.add_argument("--from", dest="from_", action="append", metavar="TIME", help="where in B to start from (default 0); one per --insert, or omit")
@@ -120,8 +120,8 @@ def main() -> int:
         first = max(v0b, grid_at_or_after(start_b, v0b, rate_b))
         on = span = None
         if grid:
-            on = grid_at_or_after(at, v0a, rate_a)
-            span = grid_at_or_after(at + length, v0a, rate_a) - on
+            on = grid_at_or_after(on_frame(at, v0a, rate_a), v0a, rate_a)  # a millisecond time is its frame (#653)
+            span = grid_at_or_after(on_frame(at + length, v0a, rate_a), v0a, rate_a) - on
             if round(span * rate_a) < 1:
                 die(f"cutaway {i + 1}: no frame of the A-roll starts between {at:g}s and {at + length:g}s "
                     f"(its frames are {1 / rate_a:.4f}s apart): nothing would be shown")
@@ -157,14 +157,8 @@ def main() -> int:
     # A shows through unchanged, so A's timeline is never touched.
     parts: List[str] = []
     cur = "[0:v]"
-    # every clip is converted by its own colour tags to the BT.709 the output is tagged with; beside
-    # a converted clip (or under a --pad-color with chroma) an untagged one gets its BT.709 label,
-    # tags only, so 7.1+'s overlay and pad have nothing to convert or misread
-    convert = [matrix_chain(m, meta_a) for m in [meta_a] + [c["meta"] for c in cutaways]]
-    if any(convert) or draws_chroma([args.pad_color], meta_a):
-        convert = [cv or label_chain(m, meta_a) for cv, m in zip(convert, [meta_a] + [c["meta"] for c in cutaways])]
-    # overlay mixes samples: a full-range clip over or under a limited one is taken to limited range (#410)
-    convert = [cv + range_chain(m, meta_a) for cv, m in zip(convert, [meta_a] + [c["meta"] for c in cutaways])]
+    metas = [meta_a] + [c["meta"] for c in cutaways]
+    convert = mix_color_chains(metas, meta_a, draws_colour=draws_chroma([args.pad_color], meta_a))
     if convert[0] or a_chain:
         parts.append(f"[0:v]{convert[0]}{a_chain or 'null'}[a709]")
         cur = "[a709]"
@@ -217,6 +211,12 @@ def main() -> int:
             for c in cutaways:
                 c["s0"] = round((c["at"] if c["on"] is None else c["on"]) * MIX_RATE)
                 c["sn"] = round((c["length"] if c["on"] is None else c["span"]) * MIX_RATE)
+            # a multichannel A-roll keeps its layout: 5.1 was folded to stereo with `verified: true`
+            # and nothing said (#470); B is up-mixed to it. Mono and stereo are mixed in stereo
+            aa = meta_a.get("audio") or {}
+            layout = "stereo"
+            if has_audio_a and (aa.get("channels") or 0) > 2:
+                layout = aa["channel_layout"] if aa.get("channel_layout") not in (None, "", "unknown") else f"{aa['channels']}c"
             if has_audio_a:
                 # `b` mutes the A-roll over exactly the samples B's sound takes, on the A-roll's
                 # own clock: aeval's `t` is each sample's time, and the bounds sit half a sample
@@ -227,7 +227,7 @@ def main() -> int:
                 if args.audio == "b":
                     gate = ",aeval='val(ch)*not(" + "+".join(
                         f"between(t,{(c['s0'] - 0.5) / MIX_RATE:.9f},{(c['s0'] + c['sn'] - 0.5) / MIX_RATE:.9f})" for c in cutaways) + ")':c=same"
-                parts.append(f"[0:a:0]aformat=sample_rates=48000:channel_layouts=stereo{gate}[a0]")
+                parts.append(f"[0:a:0]aformat=sample_rates=48000:channel_layouts={layout}{gate}[a0]")
                 layers.append("[a0]")
             for i, c in enumerate(cutaways):
                 # B's sound is shifted by the same constant as its picture, whose first frame (the
@@ -244,7 +244,7 @@ def main() -> int:
                 # under `b` the layer is as many samples as the gate mutes, padded or cut
                 exact = f"apad=whole_len={c['sn']},atrim=end_sample={c['sn']}," if args.audio == "b" else ""
                 parts.append(f"[{i + 1}:a:0]{av_trim(first, first + length)[1]},"
-                             f"aformat=sample_rates=48000:channel_layouts=stereo,{exact}{delay}[ab{i}]")
+                             f"aformat=sample_rates=48000:channel_layouts={layout},{exact}{delay}[ab{i}]")
                 layers.append(f"[ab{i}]")
             # the mix ends with the A-roll, to the sample (#493): every layer is 48 kHz, so the count
             # is in that rate. `atrim=duration={:.3f}` and `-t {:.3f}` cut it to the millisecond. A

@@ -1,181 +1,53 @@
 ---
 name: postgres-patterns
-description: PostgreSQL queries, schema design, indexes, migrations, and row-level security with prepared statements; query efficiency and index coverage.
-when_to_use: Use when writing SQL, designing schemas, creating indexes, or reviewing migration files.
+description: "PostgreSQL facts that are easy to get wrong, with a short guide per topic: index choice, types, locks, queues, pages, row level security, connections and changes to a live schema. Use when writing SQL, a table or a migration, or when a Postgres or Supabase query is slow."
 paths:
-- '**/*.sql'
-- '**/migrations/**'
-- '**/migrate/**'
-- '**/db/**'
-metadata:
-  schema: 1
-  category: general
-  surfaces:
-  - general
-  platforms:
-  - linux
-  - darwin
-  - windows
-  token-cost: 906
-  origin: ECC
-  triggers:
-    keywords:
-    - postgres
-    - postgresql
-    - sql query
-    - sql queries
-    - sql schema
-    - sql migration
-    - sql index
-    - row-level security
-    - rls
-    - supabase
-    - explain analyze
-    - prepared statements
-    paths: []
-    intents:
-    - general
+  - "**/*.sql"
+  - "**/migrations/**"
+  - "**/migrate/**"
+  - "**/db/**"
 ---
-# PostgreSQL Patterns
 
-Quick reference for PostgreSQL best practices. For a full review, pair it with `backend-performance-standards` and `code-review-and-quality`.
+# PostgreSQL
 
-## When to Activate
+When a database server is connected, read the schema there instead of guessing it from migrations. `ALTER SYSTEM`, `REVOKE` and other
+server-wide changes are the owner's decision, on a development server too.
 
-- Writing SQL queries or migrations
-- Designing database schemas
-- Troubleshooting slow queries
-- Implementing Row Level Security
-- Setting up connection pooling
+## Traps
 
-## Quick Reference
+- Foreign keys are not indexed by themselves. The query below finds the missing ones.
+- `CREATE INDEX` blocks every write until it is done. On a live table: `CREATE INDEX CONCURRENTLY`, alone in its migration file.
+- `ALTER TABLE` waits behind a long query, and everything else then waits behind it. `SET LOCAL lock_timeout = '5s'` first.
+- A rename or a drop breaks the version that still runs during the deploy: add, fill, switch, and drop in a later release.
+- Row level security: write `USING ((SELECT auth.uid()) = user_id)`, or the function runs once per row; index that column.
+- `text`, not `varchar(255)`; `timestamptz`, not `timestamp`; `numeric` for money, never `float`.
+- Ids: `bigint`, or `uuidv7()` from PostgreSQL 18 on when they must not be guessable. Random v4 ids scatter the index.
+- `max_connections` and `shared_preload_libraries` change only with a restart.
+- Prisma has no down migrations: write a forward migration that reverses the change. Drizzle: `generate`, then `migrate`. Goose and
+  golang-migrate: paired up and down files.
 
-### Index Cheat Sheet
+## Which guide
 
-| Query Pattern | Index Type | Example |
-|--------------|------------|---------|
-| `WHERE col = value` | B-tree (default) | `CREATE INDEX idx ON t (col)` |
-| `WHERE col > value` | B-tree | `CREATE INDEX idx ON t (col)` |
-| `WHERE a = x AND b > y` | Composite | `CREATE INDEX idx ON t (a, b)` |
-| `WHERE jsonb @> '{}'` | GIN | `CREATE INDEX idx ON t USING gin (col)` |
-| `WHERE tsv @@ query` | GIN | `CREATE INDEX idx ON t USING gin (col)` |
-| Time-series ranges | BRIN | `CREATE INDEX idx ON t USING brin (col)` |
+Files in `references/supabase/`, one page each:
 
-### Data Type Quick Reference
+| Task | Read |
+|---|---|
+| Change a table that is in use, fill a column, undo a migration | `references/schema-change/schema-change.md` |
+| Query is slow | `monitor-explain-analyze`, then `query-missing-indexes`, `query-composite-indexes` |
+| Which index | `query-index-types`, `query-partial-indexes`, `query-covering-indexes`, `advanced-jsonb-indexing` |
+| Long lists, many inserts, insert or update | `data-pagination`, `data-batch-inserts`, `data-upsert`, `data-n-plus-one` |
+| Workers taking jobs, deadlocks, long transactions | `lock-skip-locked`, `lock-deadlock-prevention`, `lock-short-transactions`, `lock-advisory` |
+| New table | `schema-data-types`, `schema-primary-keys`, `schema-constraints`, `schema-foreign-key-indexes` |
+| Who may see which row | `security-rls-basics`, `security-rls-performance`, `security-privileges` |
+| Too many connections | `conn-pooling`, `conn-limits`, `conn-idle-timeout`, `conn-prepared-statements` |
 
-| Use Case | Correct Type | Avoid |
-|----------|-------------|-------|
-| IDs | `bigint` | `int`, random UUID |
-| Strings | `text` | `varchar(255)` |
-| Timestamps | `timestamptz` | `timestamp` |
-| Money | `numeric(10,2)` | `float` |
-| Flags | `boolean` | `varchar`, `int` |
-
-### Common Patterns
-
-**Composite Index Order:**
-```sql
--- Equality columns first, then range columns
-CREATE INDEX idx ON orders (status, created_at);
--- Works for: WHERE status = 'pending' AND created_at > '2024-01-01'
-```
-
-**Covering Index:**
-```sql
-CREATE INDEX idx ON users (email) INCLUDE (name, created_at);
--- Avoids table lookup for SELECT email, name, created_at
-```
-
-**Partial Index:**
-```sql
-CREATE INDEX idx ON users (email) WHERE deleted_at IS NULL;
--- Smaller index, only includes active users
-```
-
-**RLS Policy (Optimized):**
-```sql
-CREATE POLICY policy ON orders
-  USING ((SELECT auth.uid()) = user_id);  -- Wrap in SELECT!
-```
-
-**UPSERT:**
-```sql
-INSERT INTO settings (user_id, key, value)
-VALUES (123, 'theme', 'dark')
-ON CONFLICT (user_id, key)
-DO UPDATE SET value = EXCLUDED.value;
-```
-
-**Cursor Pagination:**
-```sql
-SELECT * FROM products WHERE id > $last_id ORDER BY id LIMIT 20;
--- O(1) vs OFFSET which is O(n)
-```
-
-**Queue Processing:**
-```sql
-UPDATE jobs SET status = 'processing'
-WHERE id = (
-  SELECT id FROM jobs WHERE status = 'pending'
-  ORDER BY created_at LIMIT 1
-  FOR UPDATE SKIP LOCKED
-) RETURNING *;
-```
-
-### Anti-Pattern Detection
+Writes where two requests can meet (stock, money, unique rows): `data-integrity`.
 
 ```sql
--- Find unindexed foreign keys
-SELECT conrelid::regclass, a.attname
+-- foreign keys without an index
+SELECT c.conrelid::regclass, a.attname
 FROM pg_constraint c
 JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
-WHERE c.contype = 'f'
-  AND NOT EXISTS (
-    SELECT 1 FROM pg_index i
-    WHERE i.indrelid = c.conrelid AND a.attnum = ANY(i.indkey)
-  );
-
--- Find slow queries
-SELECT query, mean_exec_time, calls
-FROM pg_stat_statements
-WHERE mean_exec_time > 100
-ORDER BY mean_exec_time DESC;
-
--- Check table bloat
-SELECT relname, n_dead_tup, last_vacuum
-FROM pg_stat_user_tables
-WHERE n_dead_tup > 1000
-ORDER BY n_dead_tup DESC;
+WHERE c.contype = 'f' AND NOT EXISTS (
+  SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND a.attnum = ANY(i.indkey));
 ```
-
-### Configuration Template
-
-```sql
--- Connection limits (adjust for RAM)
-ALTER SYSTEM SET max_connections = 100;
-ALTER SYSTEM SET work_mem = '8MB';
-
--- Timeouts
-ALTER SYSTEM SET idle_in_transaction_session_timeout = '30s';
-ALTER SYSTEM SET statement_timeout = '30s';
-
--- Monitoring
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-
--- Security defaults
-REVOKE ALL ON SCHEMA public FROM public;
-
-SELECT pg_reload_conf();
-```
-
-## Related
-
-- Skill: `backend-performance-standards` - index-backed queries and read projections
-- Skill: `backend-standards-always-follow` - API and backend baseline
-- Skill: `mongoose-patterns` - the MongoDB counterpart
-
----
-
-*Based on Supabase Agent Skills (credit: Supabase team) (MIT License)*
-
-ECC graft: `references/ecc-note.md` — provenance note; same name and origin, nothing to add.

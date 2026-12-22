@@ -1,39 +1,19 @@
-"""winutil.py — small shared helpers of the Windows base-tool installers (wintools, winollama).
-
-Path judgements that work on any OS (the Windows branches are tested on Ubuntu), the Python
-probe behind ``pick_python`` (A5-01/A5-11: a Microsoft Store ``WindowsApps`` stub is not a Python),
-``which`` (never a binary from the working directory), ``git_bash`` (the one rule for "this git
-has a bash"), the Authenticode check of what we execute, and ``guard``, which turns a failed
-install step into a status string. Pure stdlib.
+"""winutil.py: small helpers for Windows that can be judged on every system: ``which`` (never a program from the working folder),
+``git_bash`` (the one rule for "this Git brings a bash"), and the signature check of what we start. Pure standard library.
 """
 from __future__ import annotations
 
 import hashlib
 import os
-import re
 import shutil
-import sys
 from pathlib import Path
 from typing import Callable
 
-_HERE = Path(__file__).resolve().parent
-for _p in (str(_HERE), str(_HERE.parent / "hooks")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-from lib import platform as plat  # noqa: E402
-
-COMPLETE = ".agentic-mercy-complete"  # written after a verified install, like ollama_setup.COMPLETE
 GIT_BASH_VAR = "CLAUDE_CODE_GIT_BASH_PATH"
-_PROBE = "import sys;print('%d.%d' % sys.version_info[:2])"
 
 
 def _norm(p) -> str:
     return str(p).lower().replace("/", "\\").rstrip("\\")
-
-
-def same_path(a, b) -> bool:
-    """Two Windows paths as the same place: case, separators and a trailing separator ignored."""
-    return _norm(a) == _norm(b)
 
 
 def sha256_ok(path, want: str) -> bool:
@@ -67,11 +47,6 @@ def store_stub(path) -> bool:
 
 def within(path, root) -> bool:
     return _norm(path).startswith(_norm(root) + "\\")
-
-
-def ver(text) -> tuple[int, ...] | None:
-    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
-    return tuple(int(g) for g in m.groups() if g is not None) if m else None
 
 
 def _here(p) -> str:
@@ -141,26 +116,6 @@ def signature_problem(path, run: Callable, environ, signers=None) -> str | None:
     return None if ok else f"WARN({Path(path).name} signature {status or 'unreadable'}{': ' + who if who else ''} - refused)"
 
 
-def pick_python(which: Callable = which, run: Callable = plat.run, tools=None, current=None) -> list[str] | None:
-    """The first working Python >= 3.10 as an argv prefix: ``py -3``, a PATH python, the tools-dir one,
-    then ``current`` (the interpreter running the caller: install.ps1's Python is on the registry PATH,
-    not on this process's yet); Store stubs are never run. None when there is none."""
-    cands: list[list[str]] = []
-    if (p := which("py")) and not store_stub(p):
-        cands.append([p, "-3"])
-    cands += [[p] for p in (which("python"), which("python3")) if p and not store_stub(p)]
-    if tools and (Path(tools) / "python" / "python.exe").is_file():
-        cands.append([str(Path(tools) / "python" / "python.exe")])
-    if current and not store_stub(current):
-        cands.append([str(current)])
-    for c in cands:
-        cp = run([*c, "-c", _PROBE], timeout=30, stdin_devnull=True)
-        v = ver(cp.stdout) if cp.returncode == 0 else None
-        if v and v >= (3, 10):
-            return c
-    return None
-
-
 def win_arch(environ) -> str:
     a = (environ.get("PROCESSOR_ARCHITEW6432") or environ.get("PROCESSOR_ARCHITECTURE") or "AMD64").upper()
     return "arm64" if a == "ARM64" else "x64"
@@ -171,12 +126,3 @@ def free_bytes(path) -> int:
     while not p.exists() and p != p.parent:
         p = p.parent
     return shutil.disk_usage(p).free
-
-
-def guard(fn: Callable) -> str:
-    """Run an install step; a blocked network or a bad zip is a WARN row, never a crash."""
-    try:
-        return fn()
-    except Exception as exc:  # noqa: BLE001
-        msg = str(exc)
-        return "WARN(checksum mismatch — refused)" if "checksum" in msg else f"WARN({type(exc).__name__}: {msg[:90]})"

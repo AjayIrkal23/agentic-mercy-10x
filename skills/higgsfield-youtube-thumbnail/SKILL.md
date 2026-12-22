@@ -1,29 +1,13 @@
 ---
-version: 0.13.0
 name: higgsfield-youtube-thumbnail
-description: 'High-click-through YouTube thumbnails and vertical video covers through the Higgsfield CLI:
-  a truthful information-gap concept, up to three identities, logos and variants.'
+description: 'Make a YouTube thumbnail or a cover for a Short or Reel with Higgsfield: a true hook, up to three people kept recognisable, logos, and variants to choose from. Use when a video needs its thumbnail or cover image. Not for the video itself.'
 argument-hint: '[video-topic-or-title] [--image <face-or-logo>] [--ratio 16:9|9:16|4:5]'
 allowed-tools: Bash
-when_to_use: YouTube thumbnail, Shorts or Instagram video cover, MrBeast-style cover. Not for the video
-  itself (higgsfield-generate), catalog photos or marketplace cards.
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - youtube thumbnail
-    - thumbnail for this video
-    - shorts cover
-    - video cover
-    - mrbeast style
-    - instagram video cover
-    intents:
-    - design
 ---
 
-> **Local guard (vendor patch, ~/.claude):** the default engine is the claude.ai Higgsfield connector (`mcp__claude_ai_higgsfield__generate_image` / `generate_video` / `generate_3d` / `generate_audio`, `models_explore`, `upscale_*`, `remove_background`); this skill's prompt craft applies to those tools. Use the `higgsfield` CLI only when the user asks for it by name, never run its installer, and never `higgsfield auth login` on the user's behalf — ask once.
+> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.
+>
+> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.
 
 # Higgsfield YouTube Thumbnail
 
@@ -35,7 +19,7 @@ Before any generation:
 
 1. If `higgsfield` is missing, install it:
    ```bash
-   (CLI installer: never run it yourself; if the CLI is missing, say so and use the connector tools)
+   # the installer is the user's step: say that the tool is missing and use the connector
    ```
 2. If `higgsfield account status` reports `Session expired` or `Not authenticated`, ask the user to run `higgsfield auth login`, then wait.
 3. Confirm the locked model contracts when the catalog may have changed:

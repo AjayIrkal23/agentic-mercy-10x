@@ -5,10 +5,22 @@
 // `set -e` exits on a failed list, except inside an `&&`/`||` chain before its last item.
 
 import type { RawSegment } from './shell'
-import { words } from './shell'
+import { realCommand, splitSegments, words } from './shell'
 import { isExitForwarder } from './winshell'
 
 type Options = { errexit: boolean; pipefail: boolean }
+
+const ANSWERS = /^(?:pgrep|[ef]?grep|rg|diff|cmp|test|\[)$/
+
+/**
+ * Exit code 1 of a search or a comparison at the end of a command is its answer ("nothing found",
+ * "different"), no failure. Whether a check before it passed is then open: `npm test && pgrep vitest`.
+ */
+export function answered(command: string, text: string | undefined): boolean {
+  if (!/^Exit code 1\s*(?:\n|$)/.test(text ?? '')) return false
+  const last = splitSegments(command).filter(s => s.text.trim() !== '').at(-1)
+  return ANSWERS.test(realCommand(words(last?.text ?? '').filter(w => w !== '!'))[0] ?? '')
+}
 
 /** Applies one `set` command's flags (`-e`, `-eo pipefail`, `+o pipefail`, `-o errexit`). */
 function applySet(argv: readonly string[], o: Options): void {

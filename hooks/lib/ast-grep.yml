@@ -1,0 +1,2 @@
+# Given to ast-grep in place of the `sgconfig.yml` of the open repository, which can name a native library to load.
+ruleDirs: []

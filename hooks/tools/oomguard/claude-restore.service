@@ -5,8 +5,9 @@ After=claude-memwatch.service
 [Service]
 Type=oneshot
 KillMode=process
-ExecStartPre=/bin/sleep 60
-ExecStart={PY} {CLAUDE_DIR}/scripts/restore_sessions.py --only-if-ok --max-age 7200 --max 6 --per-window 2
+# whatever else resumes sessions after a start of the machine goes first; the script then skips what is open
+ExecStartPre=/bin/sleep 150
+ExecStart={PY} {CLAUDE_DIR}/scripts/restore_sessions.py
 OOMPolicy=continue
 ManagedOOMPreference=omit
 

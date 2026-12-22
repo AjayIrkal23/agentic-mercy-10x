@@ -1,11 +1,9 @@
 <#
-  install.ps1 - Windows entry of the ~/.claude workbench. Use install.cmd (double-click, or
-  `install.cmd -Headless` / `-Ci` in a console): it runs this file with ExecutionPolicy Bypass.
+  install.ps1 - the Windows start of the installer. Use install.cmd (double-click, or `install.cmd -Headless` /
+  `-Ci` in a console): it runs this file with ExecutionPolicy Bypass.
 
-  This script only gets Python >= 3.10 (reusing yours, else the pinned per-user python.org
-  installer from installer\manifest.json: SHA-256 + Authenticode checked, no admin), then hands
-  off to install.py. git, node, Claude Code, uv, gh and ollama are installed by Python afterwards
-  (installer\wintools.py), each pinned and SHA-256 checked.
+  It only finds Python 3.10 or newer, or installs the one from python.org that installer\tools.lock.json names
+  (per user, no administrator; hash and signature checked), and starts install.py, which does the rest.
 #>
 #requires -Version 5
 param([switch]$Headless, [switch]$Ci, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
@@ -17,20 +15,21 @@ function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan }
 function Warn($m) { Write-Host "  !! $m" -ForegroundColor Yellow }
 function Stop-Install($m) { Write-Host "  xx $m" -ForegroundColor Red; exit 1 }
 
-# before anything runs or installs: with no Python, `/ci` reached the python.org installer (SANTA2B-02)
+# before anything runs or installs: with no Python, `/ci` reached the python.org installer
 $Unknown = @(@($Rest) | Where-Object { $_ -and $_ -notin @('--ci', '--headless') })
 if ($Unknown.Count) { Stop-Install "unknown argument(s): $($Unknown -join ' ') - use -Headless or -Ci (nothing was changed)" }
 if ($Repo.Length -gt 120) { Warn "this folder path is $($Repo.Length) characters long; if the install hits path errors, move the clone closer to the drive root" }
-if (-not (Test-Path -LiteralPath (Join-Path $Repo 'installer\manifest.json'))) { Stop-Install 'installer\manifest.json is not next to install.ps1: run install.cmd from the repository root (nothing was changed)' }
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'installer\tools.lock.json'))) { Stop-Install 'installer\tools.lock.json is not next to install.ps1: run install.cmd from the repository root (nothing was changed)' }
 # a zip downloaded in a browser carries Mark-of-the-Web on every file (only once this is known to be the workbench folder)
 Get-ChildItem -LiteralPath $Repo -Recurse -File -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notlike '*\.git\*' } | Unblock-File -ErrorAction SilentlyContinue
 
 $env:NoDefaultCurrentDirectoryInExePath = '1'  # python.exe and every child skip the current directory
-# -LiteralPath everywhere: a clone under `claude [work]` must not be read as a wildcard (A5v2-01)
-$Pin = (Get-Content -LiteralPath (Join-Path $Repo 'installer\manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).user_space.windows.python
-# a sandboxed run (AGENTIC_MERCY_SANDBOX=1) derives the tools dir from the redirected USERPROFILE, never the real LOCALAPPDATA
-$Tools = if ($env:AGENTIC_MERCY_TOOLS_DIR) { $env:AGENTIC_MERCY_TOOLS_DIR } elseif ($env:AGENTIC_MERCY_SANDBOX -eq '1') { Join-Path $env:USERPROFILE 'AppData\Local\Programs\agentic-mercy' } else { Join-Path $env:LOCALAPPDATA 'Programs\agentic-mercy' }
+# -LiteralPath everywhere: a clone under `claude [work]` must not be read as a wildcard
+$Pin = (Get-Content -LiteralPath (Join-Path $Repo 'installer\tools.lock.json') -Raw -Encoding UTF8 | ConvertFrom-Json).tools.python
+# a sandboxed run (AGENTIC_MERCY_SANDBOX=1) derives the tools dir from the redirected USERPROFILE, never the real LOCALAPPDATA;
+# a folder the user names gets one of ours inside it (installer\winpath.py, named_dir)
+$Tools = if ($env:AGENTIC_MERCY_TOOLS_DIR) { $env:AGENTIC_MERCY_TOOLS_DIR.TrimEnd('\') + '\agentic-mercy-tools' } elseif ($env:AGENTIC_MERCY_SANDBOX -eq '1') { Join-Path $env:USERPROFILE 'AppData\Local\Programs\agentic-mercy' } else { Join-Path $env:LOCALAPPDATA 'Programs\agentic-mercy' }
 $InProfile = @($env:USERPROFILE, $env:LOCALAPPDATA) | Where-Object { $_ -and $Tools.TrimEnd('\').StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }
 if (-not $InProfile) { Warn "AGENTIC_MERCY_TOOLS_DIR is outside your profile ($Tools): other local users may be able to replace the tools there, and they go first on your PATH" }
 $Probe = 'import sys;print(sys.version_info[0]*100+sys.version_info[1])'
@@ -52,13 +51,13 @@ function Install-Python {  # the pinned python.org installer: SHA-256 + Authenti
     if ($env:AGENTIC_MERCY_SANDBOX -eq '1') {  # that installer writes the real user PATH
         Stop-Install 'AGENTIC_MERCY_SANDBOX=1 and no usable Python: the python.org installer is not run in a sandbox'
     }
-    $url =$Pin.url.Replace('{version}', $Pin.version).Replace('{arch}', $Pin.arch.x64)
+    $url = $Pin.url.Replace('{file}', $Pin.files.'windows-x64').Replace('{version}', $Pin.version)
     $exe = Join-Path $Tools ('cache\' + $url.Split('/')[-1])
     New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath $exe) | Out-Null
     Say "downloading Python $($Pin.version) (per user, no admin)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $exe
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash -ne $Pin.sha256.x64) {
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash -ne $Pin.sha256.'windows-x64') {
         Remove-Item -LiteralPath $exe -Force; Stop-Install 'Python installer SHA-256 mismatch - refused'
     }
     $sig = Get-AuthenticodeSignature -LiteralPath $exe
@@ -74,7 +73,6 @@ function Install-Python {  # the pinned python.org installer: SHA-256 + Authenti
     if ($p.ExitCode -ne 0) { Stop-Install "Python installer exited with code $($p.ExitCode)" }
 }
 
-Say 'claude-workflow installer (Windows)'
 $Py = Find-Python
 if (-not $Py -and $IsCi) { Stop-Install '-Ci plans only and never installs: no usable Python >= 3.10 here. Install Python 3.10+ yourself, or run install.cmd without -Ci' }
 if (-not $Py) { Install-Python; $Py = Find-Python }

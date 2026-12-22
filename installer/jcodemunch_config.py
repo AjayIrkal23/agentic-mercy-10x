@@ -1,10 +1,9 @@
-"""jcodemunch_config.py — keep ~/.code-index/config.jsonc on the workflow's keys.
+"""jcodemunch_config.py: the keys of ~/.code-index/config.jsonc the package depends on.
 
-The file lives outside ~/.claude, so a copied or fresh install keeps jcodemunch's stock
-defaults (tool_surface "counter" = 6 menu tools; every get_context_bundle / plan_turn
-directive then resolves to nothing). Required keys come from manifest.json
-`jcodemunch_config.keys`. Writes go only through `jcodemunch-mcp config set` (its own
-comment-preserving, validating editor); this module only reads the JSONC.
+With its own defaults jcodemunch offers six menu tools and caps an index at a size below the owner's repositories. The keys
+come from manifest.json ``jcodemunch_config.keys``: numbers are minimums (a larger cap on the machine stays), lists are
+minimum members, a map of texts gets the entries it lacks, everything else must match. Writes go only through ``jcodemunch-mcp config set``, its own validating
+editor that keeps comments; this module only reads the file.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ import sqlite3
 from pathlib import Path
 
 import deps  # noqa: E402  (puts hooks/ on sys.path)
-import winutil  # noqa: E402
+import places  # noqa: E402
 from lib import platform as plat  # noqa: E402
 
 NAME = "jcodemunch-config"
@@ -38,14 +37,14 @@ def load_jsonc(text: str) -> dict:
 
 
 def required() -> dict:
-    keys = (deps._load_manifest().get("jcodemunch_config") or {}).get("keys") or {}
+    keys = (deps.load_manifest().get("jcodemunch_config") or {}).get("keys") or {}
     home = str(Path.home())
     return {k: [home if x == "{HOME}" else x for x in v] if isinstance(v, list) else v
             for k, v in keys.items()}
 
 
 def changes(current: dict, want: dict) -> dict:
-    """Keys to write: scalars that differ; lists missing members (existing members kept)."""
+    """Keys to write: numbers below the minimum, lists and maps of texts that lack something (theirs stays), other values that differ."""
     out = {}
     for key, val in want.items():
         have = current.get(key)
@@ -53,6 +52,13 @@ def changes(current: dict, want: dict) -> dict:
             have = have if isinstance(have, list) else []
             if missing := [x for x in val if x not in have]:
                 out[key] = have + missing
+        elif isinstance(val, dict) and all(isinstance(x, str) for x in val.values()):
+            have = have if isinstance(have, dict) else {}
+            if set(val) - set(have):
+                out[key] = {**val, **have}
+        elif isinstance(val, int) and not isinstance(val, bool) and isinstance(have, int):
+            if have < val:
+                out[key] = val
         elif have != val:
             out[key] = val
     return out
@@ -98,18 +104,19 @@ def gaps(path: Path | None = None) -> list[str] | None:
 
 
 def configure(*, dry_run: bool = False) -> tuple[str, str]:
-    exe = winutil.which("jcodemunch-mcp")  # never a binary from the working directory (A5v2-06)
+    exe = places.which("jcodemunch-mcp")
     if not exe:
         return NAME, "SKIP(jcodemunch-mcp not installed)"
-    p = config_path()
+    p, said = config_path(), ""
     if not p.is_file():
         if dry_run:
             return NAME, f"WOULD-INIT {p}"
-        plat.run([exe, "config", "--init"], timeout=60, stdin_devnull=True)
+        cp = plat.run([exe, "config", "--init"], timeout=60, stdin_devnull=True)
+        said = f"; jcodemunch-mcp config --init ended with {cp.returncode}: {(cp.stderr or '').strip()[-120:]}" if cp.returncode else ""
     try:
         todo = changes(_current(p), required())
     except (OSError, ValueError) as exc:
-        return NAME, f"FAIL(read {p}: {type(exc).__name__})"
+        return NAME, f"FAIL(read {p}: {type(exc).__name__}{said})"
     homes = home_indexes()
     if not todo and not homes:
         return NAME, "PRESENT (compliant)"

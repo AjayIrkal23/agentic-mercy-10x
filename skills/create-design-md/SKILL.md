@@ -1,27 +1,6 @@
 ---
 name: create-design-md
-description: Create or update a DESIGN.md from an existing product repository or public website. Use when
-  asked to document an interface's design language, reconstruct its visual system, extract design tokens
-  and guidance from current evidence, or give coding agents persistent UI context. Do not modify product
-  source or promote accidental implementation patterns into design decisions.
-when_to_use: Write or update a DESIGN.md (document the design system / design language, extract design
-  tokens) from the repo or a public site.
-metadata:
-  category: frontend
-  surfaces:
-  - frontend
-  triggers:
-    keywords:
-    - design.md
-    - document design system
-    - extract design tokens
-    - design language
-    paths:
-    - '**/DESIGN.md'
-    intents:
-    - DESIGN
-    - DOCS
-  guard: '`npx @google/design.md` lint/export steps run an npm package — ask before running them.'
+description: 'Write or update a DESIGN.md from the code of a product or from a public website: colours, type, spacing, components and the rules behind them, each with its source. Use when the user wants an interface written down, so that new screens match it.'
 ---
 
 # Create DESIGN.md

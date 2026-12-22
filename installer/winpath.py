@@ -1,6 +1,6 @@
 """winpath.py — the Windows tools dir and the per-user environment (PATH, env vars, Run key).
 
-``wintools`` / ``winollama`` install into one user-owned tools dir and need it on PATH for the
+The installer puts programs into one tools folder of the user and needs it on PATH for the
 NEXT terminal (registry) and for THIS process and its children (``os.environ``). Everything that
 touches ``HKCU`` goes through a ``registry`` object (``get`` / ``set`` / ``broadcast``) so the
 tests inject a fake; ``WinRegistry`` is the real one and imports ``winreg`` / ``ctypes.windll``
@@ -15,19 +15,27 @@ import re
 from pathlib import Path
 
 TOOLS_ENV = "AGENTIC_MERCY_TOOLS_DIR"
+OWN_FOLDER = "agentic-mercy-tools"  # install.sh, install.ps1 and hooks/lib/tool_env.py use the same name
 SANDBOX_ENV = "AGENTIC_MERCY_SANDBOX"
 ENV_KEY = "Environment"
 MACHINE_ENV_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
+def named_dir(environ=None) -> Path | None:
+    """``$AGENTIC_MERCY_TOOLS_DIR`` may name a folder that holds other things (``D:\\Dev``, ``~/tools``), so ours is one of our own inside it:
+    updates delete old versions in the tools folder, the user PATH loses what lies below it, and the uninstaller empties it."""
+    named = (os.environ if environ is None else environ).get(TOOLS_ENV)
+    return Path(named) / OWN_FOLDER if named else None
+
+
 def tools_dir(environ=None) -> Path:
-    """``$AGENTIC_MERCY_TOOLS_DIR`` else ``%LOCALAPPDATA%\\Programs\\agentic-mercy`` (no admin). Under
+    """``named_dir()`` else ``%LOCALAPPDATA%\\Programs\\agentic-mercy`` (no admin). Under
     ``AGENTIC_MERCY_SANDBOX=1`` the default is derived from USERPROFILE instead: a rehearsal redirects
     the profile but inherits the real LOCALAPPDATA, which would put gigabytes in the real profile."""
     environ = os.environ if environ is None else environ
-    if environ.get(TOOLS_ENV):
-        return Path(environ[TOOLS_ENV])
+    if named := named_dir(environ):
+        return named
     home = environ.get("USERPROFILE") or str(Path.home())
     base = (str(Path(home) / "AppData" / "Local") if sandboxed(environ)
             else environ.get("LOCALAPPDATA") or str(Path(home) / "AppData" / "Local"))
@@ -93,6 +101,14 @@ class WinRegistry:
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_SET_VALUE) as k:
             winreg.SetValueEx(k, name, 0, getattr(winreg, kind), value)
 
+    def delete(self, name: str, key: str = ENV_KEY) -> None:
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, name)
+        except FileNotFoundError:
+            pass
+
     def broadcast(self) -> None:
         """WM_SETTINGCHANGE("Environment") so Explorer and new terminals re-read the environment."""
         import ctypes
@@ -133,6 +149,23 @@ def add_user_path(dirs, registry, environ=None) -> list[str]:
     rest = [e for e in environ.get("PATH", "").split(os.pathsep) if e and _norm(e, environ) not in drop]
     environ["PATH"] = os.pathsep.join(new + rest)
     return new
+
+
+def drop_user_path(roots, keep, registry, environ=None) -> list[str]:
+    """Take entries under ``roots`` (the tools folder: older versions, or everything on uninstall) off the user
+    PATH, except ``keep``. Entries of the user are never looked at. Returns what went."""
+    environ = os.environ if environ is None else environ
+    if sandboxed(environ):
+        return []
+    raw, kind = registry.get("Path") or ("", "REG_EXPAND_SZ")
+    entries = [e for e in raw.split(";") if e.strip()]
+    under = tuple(_norm(str(r), environ).replace("/", "\\") + "\\" for r in roots)
+    held = {_norm(str(k), environ) for k in keep}
+    gone = [e for e in entries if (_norm(e, environ).replace("/", "\\") + "\\").startswith(under) and _norm(e, environ) not in held]
+    if gone:
+        registry.set("Path", ";".join(e for e in entries if e not in gone), kind)
+        registry.broadcast()
+    return gone
 
 
 def set_user_env(name: str, value: str, registry, environ=None) -> None:
