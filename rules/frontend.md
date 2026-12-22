@@ -43,7 +43,8 @@ when the connector is logged out or has no credits). OpenArt is the second engin
 memory or `CLAUDE.md` says so. Let the service choose the model (`auto`) unless I name one or the job
 has a special need; `models_explore` lists the current ones. Look at the balance once before a batch,
 and tell me the expected credits before a large one. If a login is missing, ask once and report the
-assets as pending. Local photos and videos go up through `media_upload_widget`.
+assets as pending. Upload local photos and videos yourself: `media_upload`, `curl` PUT to the address
+it returns, `media_confirm`. The upload widget shows nothing in a terminal.
 
 **3D:** a GLB asset → Higgsfield `generate_3d`; a procedural Three.js model coded from a reference
 image → `img2threejs`; consuming a GLB in React → `threejs-r3f`.

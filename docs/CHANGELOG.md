@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.0.1 2026-12-22 Repairs from the first evening
+
+- What needs you stands in the first lines of a new session, in one sentence and once: a release that is ready, what the daily repair could not fix in two
+  days, sessions that came back after a crash or did not, known holes in the packages of this project. Before, only Claude got these lines, and it kept
+  them to itself.
+- New page [SAY.md](SAY.md): what you can say and what happens then.
+
 ## v6.0.0 2026-12-22 Less in the way, and an installer that keeps every machine current
 
 **Installing and updating**
@@ -44,6 +51,8 @@
   promised before and never happened.
 - After a usage limit a session that you had closed in between comes back by itself once the limit has reset.
 - The settings file of an open session is no longer deleted after a day.
+- A long session is compacted near 400,000 tokens, where Claude Code does it by itself. Version 5 waited until 870,000, and every message of such a
+  session paid for all of it. `/autocompact 1m` brings that back.
 - The small browser (lightpanda) no longer takes a full processor core until the session ends after a page or the computer hung for 30 seconds.
 
 **While Claude works**

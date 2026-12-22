@@ -1,6 +1,7 @@
 # Documentation index
 
-For users: [`README.md`](../README.md), [`PREREQUISITES.md`](../PREREQUISITES.md), [`CHANGELOG.md`](CHANGELOG.md).
+For users: [`SAY.md`](SAY.md) (what you can say and what happens then, one page), [`README.md`](../README.md), [`PREREQUISITES.md`](../PREREQUISITES.md),
+[`CHANGELOG.md`](CHANGELOG.md).
 
 | Document | Covers |
 |---|---|

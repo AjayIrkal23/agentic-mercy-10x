@@ -90,7 +90,7 @@ remove the entry and nobody would bring it back. When no restore can run (switch
 
 - An open session is told only about a change to or from `crit`; the pane and the status line show the rest.
 - Statusline: `mem 11G sw99% wf4` (green, yellow at warn, red at crit; hidden when the state is older than 30 s), a plan tier suffix (`ultra`, `max`, `pro`, `api`) and `↓` while the usage guard is active.
-- SessionStart: `OOM guard since last session: 2 kills (node 3.9 GB, kernel; Isolated Web Co 2.4 GB, memwatch stage 2), 1 session restored`, said once per event. A session that did not come back is named first, with the reason.
+- SessionStart: `OOM guard since last session: 2 kills (node 3.9 GB, kernel; Isolated Web Co 2.4 GB, memwatch stage 2), 1 session restored`, said once per event, for Claude. A session that did not come back is named first, with the reason. You read one sentence about the sessions: `2 sessions came back: tmux attach -t claude`, or which one did not and how to open it. A `claude -p` run leaves both for the next session.
 
 ## Files
 
@@ -204,7 +204,7 @@ local `tiers` number stays absolute and wins.
 
 - **Tool cap:** not per session: every session's tool commands share that one cgroup, so one type-check
   plus another session's vitest must fit in it. A tool killed by it shows as rc 137 / signal 9; the
-  doctor's mods-runtime row reports that as WARN "killed: memory cap". A value already in
+  doctor's `mod-tests` row then says "stopped by the memory limit". A value already in
   `settings.user.json` is yours and is kept.
 - **Linger:** the installer runs `loginctl enable-linger <you>` (no sudo; polkit allows it for
   yourself). The user manager then starts at boot, so `claude-memwatch` runs from boot,

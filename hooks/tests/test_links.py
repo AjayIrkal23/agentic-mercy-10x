@@ -266,6 +266,18 @@ def test_a_hole_in_the_packages_of_this_repository_is_said_once_per_scan(repo):
     assert "lodash" not in scanned(3, "") and "lodash" not in scanned(4, "lodash 4.17.4 has a known hole.", root="/other")
 
 
+def test_what_needs_him_stands_on_his_screen_and_no_headless_run_uses_it_up(repo, monkeypatch):
+    """Claude got these lines and said nothing about them: a release and a failing check were marked as told, and he never heard of them."""
+    plat.atomic_write(plat.state_dir() / "selfheal-daily.json", json.dumps({"reported": False, "update": 'v6.1.0 is ready. Say "install the update"'}))
+    plat.atomic_write(plat.state_dir() / "osv.json", json.dumps({str(repo.resolve()): {"at": 1, "line": "lodash 4.17.4 has a known hole."}}))
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")
+    assert link("session-start", source="startup", cwd=str(repo)).get("systemMessage") is None
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+    answer = link("session-start", source="startup", cwd=str(repo))
+    assert "v6.1.0 is ready" in answer["systemMessage"] and "lodash 4.17.4" in answer["systemMessage"] and "v6.1.0" in answer["additionalContext"]
+    assert "systemMessage" not in link("session-start", source="startup", cwd=str(repo))
+
+
 def test_no_state_is_written_outside_the_state_folder(repo, tmp_path):
     link("session-breadcrumb", cwd=str(repo), last_assistant_message="x")
     assert plat.state_dir() == tmp_path / "state" and list((tmp_path / "state").rglob("*.json"))

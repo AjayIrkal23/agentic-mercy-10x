@@ -8,7 +8,8 @@
 
 No administrator rights. Programs go into one folder of yours, one version beside the other: `~/.local/share/agentic-mercy`, on Windows
 `%LOCALAPPDATA%\Programs\agentic-mercy`. `~/.local/bin` holds links to them. The first run downloads about 1.3 GB, about 3.7 GB more when
-ollama comes along (2.2 GB on a Mac), and takes 3 GB of the disk without ollama.
+ollama comes along (2.2 GB on a Mac), and takes 3 GB of the disk without ollama. One exception on Ubuntu and Debian: where `sudo` asks for no
+password, or as root, it installs `tmux` and the desktop's sound and notification programs with `apt-get`, and shows each such command.
 
 ## Programs
 

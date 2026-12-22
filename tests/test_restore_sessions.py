@@ -126,7 +126,7 @@ def test_a_session_that_does_not_answer_is_no_success(world):
     out = world.run()
     assert (out["launched"], out["failed"], out["reasons"]["a"]) == (1, 1, "the program ended: No conversation found")
     assert [(e["sid"], e["ok"]) for e in world.events()] == [("a", False), ("b", True)]
-    said = session_notices.memwatch_line()
+    said, _ = session_notices.memory_guard()
     assert "1 session not restored" in said and world.tmp.name[:30] in said and "No conversation found" in said and "1 session restored" in said
     assert (rs._sl.stop_mark("a"), rs._sl.stop_mark("b")) == ("killed", "")  # the guard asks for it once more
     rs._sl.amend("a", {}, restores=[NOW - 4000, NOW - 900])

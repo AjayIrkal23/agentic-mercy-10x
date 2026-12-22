@@ -49,7 +49,7 @@ def test_without_a_release_key_nobody_looks_for_updates(repo):
 
 def test_a_signed_release_is_told_once_and_installed_when_asked(published):
     published.release("1.1.0", sign=published.key)
-    assert published.look().startswith("v1.1.0 is available") and published.look() == ""
+    assert published.look().startswith("v1.1.0 is ready") and published.look() == ""
     assert published.version() == "1.0.0"
     assert published.look(force=True) == "updated to v1.1.0"
     assert published.version() == published.rendered() == "1.1.0"

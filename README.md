@@ -11,11 +11,12 @@
 ![Platform](https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-E95420?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-000000?style=flat-square)
 
-**[Install](#install) · [What you get](#what-you-get) · [Updates](#updates) · [Uninstall](#uninstall) · [Changelog](docs/CHANGELOG.md)**
+**[What you can say](docs/SAY.md) · [Install](#install) · [What you get](#what-you-get) · [Updates](#updates) · [Uninstall](#uninstall) · [Changelog](docs/CHANGELOG.md)**
 
 </div>
 
-This repository is a whole `~/.claude`. You keep writing prompts; nothing here needs a command to work.
+This repository is a whole `~/.claude`. You keep writing prompts; nothing here needs a command to work. The words that do something special
+are on one page: **[What you can say](docs/SAY.md)**.
 
 ## Install
 
@@ -53,8 +54,9 @@ source text goes there unencrypted: use a host you trust. The two models (2 GB) 
 
 ## What you get
 
-**Agents.** Claude hands work to them by itself. On your word it does so with `/invoke-review`, `/invoke-debug` and the like anywhere in a message, or with
-several at once: `/invoke audit plan -- <task>`.
+**Agents.** What fits into one go Claude builds itself, and it calls an agent for a second look, for wide reading and for work beside the main task. "Use
+helpers" hands over more. `/invoke-review`, `/invoke-debug` and the like anywhere in a message name the agent, or several at once:
+`/invoke audit plan -- <task>`.
 
 | Agent | For |
 |---|---|
@@ -81,9 +83,9 @@ the project test it until they find nothing serious. `build` works through a pla
 `migrate` plans a port, `review` reads a very large change. What a run takes in minutes and money: [docs/WORKFLOWS.md](docs/WORKFLOWS.md)
 
 **Checks while Claude works.** Small programs that Claude Code starts at fixed moments (hooks). They stop commands that cannot be undone and
-changes to production you did not ask for, tell Claude about a type error right after an edit, bring it back to the editing tools when it writes
-source files through the shell, where your rules would not reach it, and run the project's own checks before work is reported as done. When one of
-them breaks, work goes on; only the guards for destructive commands and for production block then.
+changes to production you did not ask for, bring Claude back to the editing tools when it writes source files through the shell, where your rules
+would not reach it, and run the project's own checks before work is reported as done. When one of them breaks, work goes on; only the guards for
+destructive commands and for production block then. Type errors in TypeScript, Python and Go come right after an edit, from language servers.
 [hooks/README.md](hooks/README.md)
 
 The project's own checks are its linter, type check and tests, so programs of a repository you opened run at the end of a turn, as `npm test`
@@ -115,8 +117,8 @@ python3 ~/.claude/check.py
 ```
 
 One line per part: ok, to know, or broken. Running the installer again repairs what is broken; once a day a session does that by itself, in the
-background, at low priority and not while memory is short. If a hook ever gets in your way: `claude --safe-mode`. In PowerShell on Windows, here and
-below: `py $HOME\.claude\check.py`.
+background, at low priority and not while memory is short. What it cannot repair in two days stands in the first lines of your next session. If a hook
+ever gets in your way: `claude --safe-mode`. In PowerShell on Windows, here and below: `py $HOME\.claude\check.py`.
 
 ## Updates
 
@@ -126,7 +128,7 @@ overwritten.
 
 | `AGENTIC_MERCY_UPDATE` in `settings.user.json`, `env` | |
 |---|---|
-| `notify` (default) | tells you once; `python3 ~/.claude/installer/self_update.py --apply` installs it |
+| `notify` (default) | tells you once, at the start of a session. "Install the update" does it, or `python3 ~/.claude/installer/self_update.py --apply` |
 | `auto` | installs it a day after its release |
 | `off` | does not look |
 

@@ -8,7 +8,8 @@
   last time  where the previous session in this repository ended (`session-breadcrumb.py`)
   open work  the unfinished items of a task list, after a compaction (`lib/task_items`)
 
-A resumed session has all of it in its transcript already, so it gets nothing.
+Of the third and the fourth he sees a sentence himself (`systemMessage`): Claude keeps what it is told here to itself, and each is said only once. So a `-p` run,
+which nobody reads, leaves them for the next session. A resumed session has all of it in its transcript already, so it gets nothing.
 """
 from __future__ import annotations
 
@@ -36,16 +37,18 @@ def _mode(payload: dict) -> str:
     return " ".join(filter(None, (mode and model_intent.describe(mode), level and level != "usual" and model_intent.describe_effort(level))))
 
 
-def _problem(_payload: dict) -> str:
+def _problem(_payload: dict) -> tuple:
     from lib import session_notices
-    return "\n".join(line for line in (session_notices.selfheal_line(), session_notices.memwatch_line()) if line)
+    said = zip(session_notices.daily_run(), session_notices.memory_guard())
+    return tuple("\n".join(filter(None, lines)) for lines in said)
 
 
-def _packages(payload: dict) -> str:
+def _packages(payload: dict) -> tuple:
     from lib import gate_state, platform as plat, repo_context
     root = str(repo_context.git_root(payload.get("cwd") or "."))
     scan = json.loads((plat.state_dir() / "osv.json").read_text(encoding="utf-8")).get(root) or {}
-    return scan["line"] if scan.get("line") and gate_state.first_time("osv", "said", f"{root} {scan['at']}") else ""
+    new = scan.get("line") and gate_state.first_time("osv", "said", f"{root} {scan['at']}")
+    return (scan["line"], f'{scan["line"]} Say "update them" and Claude does it.') if new else ("", "")
 
 
 def _last_time(payload: dict) -> str:
@@ -71,16 +74,21 @@ def main() -> int:
     if source == "compact":
         from lib import gate_state
         gate_state.save(str(payload.get("session_id") or ""), "shell-write", {})  # what shell-write-gate.py said has left the context
-    parts = (_coverage, _mode, _open_work) if source == "compact" else (_coverage, _mode, _problem, _packages, _last_time)
-    lines = []
+    from lib import limit_resume
+    news = () if limit_resume.session_kind() == "print" else (_problem, _packages)
+    parts = (_coverage, _mode, _open_work) if source == "compact" else (_coverage, _mode, *news, _last_time)
+    lines, shown = [], []
     for part in parts:
         try:
-            lines.append(part(payload)[:LONGEST])
+            said = part(payload)
         except Exception:  # noqa: BLE001 - one missing source costs its own line
             continue
-    text = "\n".join(line for line in lines if line)
-    if text:
-        print(json.dumps({"additionalContext": text}))
+        line, for_him = said if isinstance(said, tuple) else (said, "")
+        lines.append(line[:LONGEST])
+        shown.append(for_him)
+    answer = {"additionalContext": "\n".join(filter(None, lines)), "systemMessage": "\n".join(filter(None, shown))}
+    if any(answer.values()):
+        print(json.dumps({k: v for k, v in answer.items() if v}))
     return 0
 
 

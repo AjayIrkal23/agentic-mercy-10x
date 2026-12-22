@@ -46,7 +46,8 @@ the same rules in plan mode, so both always agree. `bootstrap.py` puts the files
 - Marketplaces are added at a commit somebody read (`owner/repo#<sha>`). ponytail stays at 5.3.2: 5.4.0 reads every transcript on each start.
 - jcodemunch without its `config.jsonc` offers six menu tools, and agents lose the index silently. The bundle must hold every tool an agent names.
 - jcodemunch, jdocmunch, graphify, context7 and semgrep load at the start (`alwaysLoad`), because a tool that shows only its name is not used.
-  Every session and every agent without a tool list of its own pays for them: 16,600 tokens with the lists cut as they are, 29,300 uncut.
+  Every session and every agent without a tool list of its own pays for them: 16,600 tokens with the lists cut as they are, 29,300 uncut. So does
+  `sequential-thinking`, 360 more.
   Measure it again after raising one of them (`scripts/context_cost.py`); switch off what nobody uses rather than hiding a server.
 - On a Mac `/usr/bin/python3` is 3.9 or a dialog, Claude's temporary folder is `/tmp`, and there is no `/proc`.
 - On Windows a running `.exe` cannot be replaced but renamed, links need special rights, and the bash of WSL or the Store's Python do not count.

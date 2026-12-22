@@ -39,7 +39,7 @@ Measured in December 2026 on small and middle-sized projects: `spec` takes 15 to
 for two small packages, about 20 minutes and 6 to 7.50 dollars for a whole feature. One feature with nine requests was built both ways. From a short
 plan in one session it took 10 minutes and 3 dollars and met all nine, with two smaller gaps that the readers of `spec` found; with both workflows
 it took an hour and 24 dollars. So `spec` pays when a wrong plan would cost hours. For something that is built in an hour, a short plan and one or two
-readers are enough.
+readers are enough. All of this was measured before every agent thought at `xhigh` on the Ultra plan; expect more time and money there.
 
 Without the plugin the same readers run with a short task of ours, and the result says so. The commands of the plugin (`/egm:egm-review` and the
 others) stay available for typing; they stop for a question after every step. Its `egm-bootstrap`, which writes a README into every folder, is not used

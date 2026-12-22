@@ -157,7 +157,7 @@ def apply(root: Path, tag: str, say=print) -> str:
     """Install ``tag``. Returns one line about how it ended."""
     if why := rehearse(root, tag):
         _block(tag, why)
-        return f"{tag} was not installed: {why}"
+        return f"{tag} was not installed, and there is nothing to do: {why}"
     before, old = failing(root), package.head(root)
     _snapshot(root)
     try:
@@ -171,12 +171,13 @@ def apply(root: Path, tag: str, say=print) -> str:
         return f"updated to {tag}"
     _block(tag, f"these checks failed after it: {new}")
     if _go_back(root, old, _settings_files(root)):  # minutes old: nobody but the installer wrote into them since
-        return f"{tag} broke {new} here, so this machine is back on the version before"
-    return f"{tag} broke {new} here and could not be taken back; run: python3 installer/self_update.py --back"
+        return f"{tag} broke {new} here, so this machine is back on the version before, and there is nothing to do"
+    return f'{tag} broke {new} here and could not be taken back. Say "go back to the version before" (python3 {root / "installer" / "self_update.py"} --back)'
 
 
 def look(root: Path = _ROOT, *, force: bool = False, say=print) -> str:
-    """The daily question. "" when there is nothing to tell."""
+    """The daily question. "" when there is nothing to tell. The answer also stands on his screen (``hooks/lib/session_notices.py``),
+    without a command in brackets: that is for Claude, which gets it too."""
     wish = "auto" if force else mode(root)
     if wish == "off" or not package.is_repo(root):
         return ""
@@ -193,12 +194,12 @@ def look(root: Path = _ROOT, *, force: bool = False, say=print) -> str:
         if not why or (seen.get("told") == f"{tag} {why}" and not force):
             return ""
         remember(told=f"{tag} {why}")
-        return f"{tag} is there, but {why}; nothing was changed"
+        return f'{tag} is there, but {why}. Nothing was changed; say "install the update" and Claude looks into it'
     if wish == "notify":
         if seen.get("told") == tag:
             return ""
         remember(told=tag)
-        return f"{tag} is available (python3 {root / 'installer' / 'self_update.py'} --apply installs it)"
+        return f'{tag} is ready. Say "install the update" and Claude does it (python3 {root / "installer" / "self_update.py"} --apply)'
     return apply(root, tag, say)
 
 

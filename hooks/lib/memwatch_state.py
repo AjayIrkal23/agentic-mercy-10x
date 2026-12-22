@@ -2,7 +2,7 @@
 
   state/mem-pressure.json   one State, rewritten atomically by hooks/tools/memwatch.py every pass
   state/oomguard.events     one JSON object per line (tier / kill / shed / restore), append-only
-  state/oomguard.cursor     {"reported_until": ts}, advanced by session_notices.memwatch_line
+  state/oomguard.cursor     {"reported_until": ts}, advanced by session_notices.memory_guard
   state/live-sessions/      per-session ledger (written by hooks/session-ledger.py)
   state/session-bridge/     per-session statusline numbers (written by scripts/statusline.py)
 

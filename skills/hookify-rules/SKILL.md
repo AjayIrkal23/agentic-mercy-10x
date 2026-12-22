@@ -1,6 +1,6 @@
 ---
 name: hookify-rules
-description: "Turns \"never do X in this repo\" or \"always warn me when Y\" into a rule file that the hookify gate enforces: format, allowed fields, limits, examples. Use when the user wants a command blocked or a reminder on an edit in one repository. A rule for all repositories goes to CLAUDE.md."
+description: "Turns \"never do X in this repo\" or \"always warn me when Y\" into a rule file that the hookify gate enforces: format, allowed fields, limits, examples. Use when the user wants a command blocked or a reminder on an edit in one repository. A rule for every repository goes into a file of its own in `~/.claude/rules/`."
 ---
 
 # hookify-rules

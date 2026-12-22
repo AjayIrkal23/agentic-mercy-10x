@@ -122,6 +122,25 @@ def test_between_two_steps_it_stands_still_while_memory_is_short(day, monkeypatc
     assert len(ran) == steps and len(out["changed"]) == steps and out.get("later", False) is again
 
 
+def test_a_failing_check_keeps_its_first_day_and_an_unread_release_is_not_lost(day, monkeypatch):
+    import daily
+
+    def run(update, *failing):
+        day.said() and daily.summary_file().write_text(json.dumps({**day.said(), "at": "2026-01-01T00:00:00+00:00"}), encoding="utf-8")
+        monkeypatch.setattr(daily, "work", lambda: {**daily.NOTHING, "update": update, "health": {"fail": [[n, "x"] for n in failing], "warn": 0}, "log": []})
+        daily.main([])
+        return day.said(), {row[0]: row[2] for row in day.said()["health"]["fail"]}
+    day.last(days=2)
+    first, since = run("v6.1.0 is ready", "settings")
+    assert since == {"settings": first["at"]}
+    first["health"]["fail"][0][2] = "the first day"
+    daily.summary_file().write_text(json.dumps(first), encoding="utf-8")
+    second, since = run("", "settings", "plugins")
+    assert since == {"settings": "the first day", "plugins": second["at"]} and second["update"] == "v6.1.0 is ready"
+    daily.summary_file().write_text(json.dumps({**second, "reported": True}), encoding="utf-8")
+    assert run("")[0]["update"] == ""
+
+
 def test_a_run_that_stopped_for_memory_stays_due(day, monkeypatch):
     import daily
     day.last(days=2)

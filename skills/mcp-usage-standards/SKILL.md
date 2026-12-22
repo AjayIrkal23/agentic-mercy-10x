@@ -27,8 +27,8 @@ He asks for a draw.io diagram, or for a look into the state of a running web app
 ## Servers that can change production
 
 Hosting, cloud and payment servers (Coolify, Razorpay, Supabase with write access): reading is fine. A tool that deploys, restarts, edits,
-deletes, refunds or sends runs only when he asked for exactly that in the running task, and a hook refuses it otherwise. Two servers can have
-similar names for different companies or stages: check the name, the team and the project before the first change.
+deletes, refunds or sends runs only when he asked for exactly that in the running task; otherwise a hook asks him or refuses. Two servers can
+have similar names for different companies or stages: check the name, the team and the project before the first change.
 
 ## Adding a server
 

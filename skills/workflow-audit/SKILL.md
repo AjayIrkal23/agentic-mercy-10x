@@ -1,11 +1,18 @@
 ---
 name: workflow-audit
-description: Audit and improve this Claude Code setup itself (hooks, agents, skills, instructions, MCP servers, mod, installer) from its real sessions and costs, and repair what does not earn its place. Use when the user asks to check, tune or clean up his Claude workflow, or why Claude behaves strangely in it.
+description: Update, repair, audit and improve this Claude Code setup itself (hooks, agents, skills, instructions, MCP servers, mod, installer). Use when the user says "install the update" or "repair the Claude setup", asks to check, tune or clean up his Claude workflow, or why Claude behaves strangely in it.
 ---
 
-# Audit of this Claude Code setup
+# This Claude Code setup: update, repair, audit
 
 The setup lives in `~/.claude` and is a public repository. Every open session runs on it, so a broken hook stops other work.
+
+## Update and repair
+
+- "Install the update": `python3 ~/.claude/installer/self_update.py --apply`. It tries the release in an empty folder first and goes back by itself when
+  a check fails. "Go back to the version before": the same with `--back`. Tell him what it answered.
+- "Repair the Claude setup": `python3 ~/.claude/check.py` names what is broken, and `python3 ~/.claude/install.py --headless` repairs what the installer can.
+  Look at the rest yourself, by the rules below. The last daily run is in `~/.claude/state/selfheal-daily.log`.
 
 ## Ground rules
 

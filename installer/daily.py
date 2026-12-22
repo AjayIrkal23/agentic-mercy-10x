@@ -3,9 +3,9 @@
 
 A new release is handled first (``self_update``); if one was installed, its own installer already did the rest. Otherwise the
 install pass runs, which changes only what differs, and the doctor answers whether this machine is healthy. The result is
-``state/selfheal-daily.json``; the session start reads it and tells the user only what is new: ``{"at", "changed", "errors",
-"reported", "update", "health": {"fail": [[row, detail]], "warn": n}}``. The log beside it holds names and statuses, no
-environment values. Nothing here asks for a password or waits for anybody.
+``state/selfheal-daily.json``; the session start reads it and tells the user what needs him: ``{"at", "changed", "errors",
+"reported", "update", "health": {"fail": [[row, detail, time of the first run in which it failed]], "warn": n}}``. The log beside
+it holds names and statuses, no environment values. Nothing here asks for a password or waits for anybody.
 
 He works while it runs. So one run a day for all sessions, at low priority, one download at a time, with systemd in a scope
 that has a memory limit, and not while memory is short: then it stays due, and the next session start tries again.
@@ -184,6 +184,11 @@ def main(argv: list[str]) -> int:
         except Exception as exc:  # noqa: BLE001
             out = {**NOTHING, "errors": [f"daily run: {type(exc).__name__}: {str(exc)[:200]}"], "log": []}
         _log(out.pop("log") + out["errors"][-1:])
+        since = {row[0]: row[2] for row in (before.get("health") or {}).get("fail") or [] if len(row) > 2}
+        for row in out["health"]["fail"]:
+            row.append(since.get(row[0], at))
+        if before.get("reported") is False:
+            out["update"] = out["update"] or before.get("update") or ""  # a release is named only once, and nobody has read it yet
         _write({"at": before.get("at") if out.pop("later", False) else at, "reported": False, **out})
     return 0
 

@@ -86,23 +86,32 @@ def _kills():
     mws.append_event({"kind": "restore", "sid": "abc", "ok": True, "ts": 103})
 
 
-def test_memwatch_line_once_then_empty():
-    assert sn.memwatch_line() == ""
+def test_what_the_guard_did_is_said_once_then_nothing():
+    assert sn.memory_guard() == ("", "")
     _kills()
-    line = sn.memwatch_line()
+    line, his = sn.memory_guard()
     assert line.startswith("OOM guard since last session: 2 kills (node 3.9 GB, kernel; "
                            "Isolated Web Co 2.4 GB, memwatch stage 2), 1 session restored"), line
+    assert his == "1 session came back: `tmux attach -t claude`."  # the kills were on his desktop when they happened
     assert json.loads(mws.paths()["cursor"].read_text(encoding="utf-8"))["reported_until"] == 103
-    assert sn.memwatch_line() == ""
+    assert sn.memory_guard() == ("", "")
 
 
-def test_memwatch_line_ignores_old_and_doctor(monkeypatch):
+def test_he_always_hears_of_a_session_that_did_not_come_back():
+    for sid, name, ok in (("a", "shop", False), ("b", "blog", False), ("b", "blog", True)):  # b came back at the second try
+        mws.append_event({"kind": "restore", "sid": sid, "name": name, "ok": ok, "why": "" if ok else "no answer within 60 seconds"})
+    line, his = sn.memory_guard()
+    assert "1 session not restored (shop: no answer within 60 seconds), 1 session restored" in line
+    assert "shop: no answer" in his and "claude --resume" in his and "blog" not in his and "1 session came back" in his
+
+
+def test_old_events_and_a_dry_run_say_nothing(monkeypatch):
     mws.paths()["cursor"].write_text(json.dumps({"reported_until": 500}), encoding="utf-8")
     _kills()
-    assert sn.memwatch_line() == ""
+    assert sn.memory_guard() == ("", "")
     mws.append_event({"kind": "kill", "victim": "bash", "source": "toolcap", "limit": "6G", "ts": 600})
     monkeypatch.setenv("CLAUDE_HOOK_DOCTOR", "1")
-    assert sn.memwatch_line() == ""
+    assert sn.memory_guard() == ("", "")
     assert json.loads(mws.paths()["cursor"].read_text(encoding="utf-8"))["reported_until"] == 500
     monkeypatch.delenv("CLAUDE_HOOK_DOCTOR")
-    assert "tool cap 6G" in sn.memwatch_line()
+    assert "tool cap 6G" in sn.memory_guard()[0]
