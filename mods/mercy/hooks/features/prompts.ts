@@ -9,16 +9,17 @@ import { withFileTools, withoutShellAdvice } from '../lib/filetools'
 import { noteError, rt } from '../lib/runtime'
 import { pointToHisRule } from '../lib/specs'
 
-let brainText: string | undefined
+let brain: { sessionId: string; text: string } | undefined
 
 export function registerPrompts(on: On): void {
   on('prompt.compose', async (_$, e, next) => {
     const r = await next(e)
     try {
       if (rt.options.brain !== 'on' || e.traits.includes('bare')) return r
-      brainText ??= brainSection(rt.brain) ?? '' // the same text all session: the prompt cache stays warm
-      if (!brainText) return r
-      return { sections: [...r.sections, { id: 'mercy:brain', text: brainText, scope: 'session' as const }] }
+      // the same text all session, so that the prompt cache stays warm; after /clear it is another session, which reads what this one noted
+      if (brain?.sessionId !== rt.sessionId) brain = { sessionId: rt.sessionId, text: brainSection(rt.brain) ?? '' }
+      if (!brain.text) return r
+      return { sections: [...r.sections, { id: 'mercy:brain', text: brain.text, scope: 'session' as const }] }
     } catch (err) {
       noteError('prompt.compose', err)
       return r

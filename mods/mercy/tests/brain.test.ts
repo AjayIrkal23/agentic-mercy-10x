@@ -34,6 +34,17 @@ describe('what a repository teaches', () => {
     expect(brainSection(emptyFacts('/r/x', 0))).toBeUndefined()
     expect(storeKey('Z:\\Work\\Proj')).toBe('repo:z:/work/proj')
   })
+  test('every note reaches the later sessions, whole, however many long commands and fixes the repository has', () => {
+    const f = emptyFacts('/r/app', 0)
+    for (let i = 0; i < 14; i++) f.commands[`c${i}`] = { ...cmd(2, i), command: `npm test -- ${'x'.repeat(185)}` }
+    f.fixes = Array.from({ length: 8 }, (_, i) => ({ command: 'npm test', error: `e${i} ${'y'.repeat(100)}`, files: ['src/a.ts'], at: i }))
+    const notes = Array.from({ length: 24 }, (_, i) => `note ${i} ${'z'.repeat(280)}.`)
+    notes.forEach((n, i) => addNote(f, n, i))
+    const lines = (brainSection(f) ?? '').split('\n')
+    expect(notes.filter(n => !lines.includes(`- Note: ${n}`))).toEqual([])
+    expect(lines.filter(l => l.includes('Verified command')).every(l => l.endsWith(')'))).toBe(true) // none cut in the middle
+    expect(lines.at(-1)).toContain('mcp__mercy__remember')
+  })
   test('two sessions at once: both keep their passes, notes and session counts', () => {
     const base = facts({ commands: { 'npm test': cmd(2, 10) }, sessions: 3, notes: [{ text: 'a', at: 1 }] })
     const stored = facts({ commands: { 'npm test': cmd(4, 30) }, sessions: 4, notes: [{ text: 'a', at: 1 }, { text: 'b', at: 25 }] })
@@ -58,6 +69,7 @@ describe('store housekeeping', () => {
     const entries: Array<[string, unknown]> = [
       ['repo:/tmp/scratch/x', facts({ root: '/tmp/scratch/x', updatedAt: now })],
       ['repo:/repo/old', facts({ root: '/repo/old', updatedAt: now - 91 * DAY })],
+      ['repo:/repo/noted', facts({ root: '/repo/noted', updatedAt: now - 91 * DAY, notes: [{ text: 'a', at: 1 }] })], // what somebody noted stays
       ['repo:/repo/fresh', facts({ root: '/repo/fresh', updatedAt: now - DAY })],
       ['deps:/repo/fresh', { at: now }],
       ['recap:/repo/fresh', { at: now }],

@@ -33,10 +33,10 @@ export function sweepStore(entries: ReadonlyArray<readonly [string, unknown]>, o
       if (fresh && mine && o.rearm) out.rearmAt = Math.max(at, o.now + 60_000)
       else if (!fresh || mine) out.drop.push(key)
     } else if (key.startsWith('repo:')) {
-      const v = value as { root?: unknown; updatedAt?: unknown } | undefined
+      const v = value as { root?: unknown; updatedAt?: unknown; notes?: unknown[] } | undefined
       const root = typeof v?.root === 'string' ? v.root : key.slice(5)
       const at = typeof v?.updatedAt === 'number' ? v.updatedAt : 0
-      if (isScratchRoot(root) || at < o.now - REPO_TTL_MS) out.drop.push(key)
+      if (isScratchRoot(root) || (at < o.now - REPO_TTL_MS && !v?.notes?.length)) out.drop.push(key)
     } else if (RETIRED.test(key)) out.drop.push(key)
   }
   return out

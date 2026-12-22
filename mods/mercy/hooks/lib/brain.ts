@@ -9,8 +9,8 @@ import { holdsSecret } from './secrets'
 
 const MAX_COMMANDS = 14
 const MAX_FIXES = 8
-const MAX_NOTES = 12
-const SECTION_CAP = 1600
+const MAX_NOTES = 24 // of at most 300 characters each, all of them in the section
+const REST_CAP = 1600 // characters of the section beside the notes
 
 export function emptyFacts(root: string, now: number): RepoFacts {
   const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
@@ -150,19 +150,25 @@ function commandLine(k: KnownCommand): string {
   return `\`${k.command}\` (${k.kind}, ${state}${time}, ${day(k.lastAt)})`
 }
 
-/** The system prompt section, or undefined when the repo taught nothing yet. */
+/**
+ * The system prompt section, or undefined when the repo taught nothing yet. The notes come first, all of them and whole: behind the commands they
+ * were cut off, and no later session read them. The rest fills its room line by line.
+ */
 export function brainSection(facts: RepoFacts | null): string | undefined {
   if (!facts) return undefined
   const cmds = Object.values(facts.commands).sort((a, b) => Number(b.kind === 'test') - Number(a.kind === 'test') || b.lastAt - a.lastAt)
   if (cmds.length === 0 && facts.fixes.length === 0 && facts.notes.length === 0 && !facts.packageManager) return undefined
-  const lines = [`# Repo brain: ${facts.name} (learned in earlier sessions in this repository)`]
-  if (facts.packageManager || facts.stack.length) lines.push(`- Toolchain: ${[facts.packageManager, ...facts.stack].filter(Boolean).join(', ')}.`)
-  if (cmds.length) lines.push(`- Verified commands: ${cmds.slice(0, 6).map(commandLine).join(' · ')}`)
-  for (const f of facts.fixes.slice(-3)) lines.push(`- Past fix: \`${f.command}\` failing with "${f.error.slice(0, 90)}" was fixed by editing ${f.files.join(', ')} (${day(f.at)}).`)
-  for (const n of facts.notes.slice(-5)) lines.push(`- Note: ${n.text}`)
-  lines.push('These are facts from earlier sessions here; the repository itself is newer. mcp__mercy__remember adds one.')
-  const text = lines.join('\n')
-  return text.length <= SECTION_CAP ? text : `${text.slice(0, SECTION_CAP - 1)}…`
+  const rest: string[] = []
+  if (facts.packageManager || facts.stack.length) rest.push(`- Toolchain: ${[facts.packageManager, ...facts.stack].filter(Boolean).join(', ')}.`)
+  for (const k of cmds.slice(0, 6)) rest.push(`- Verified command: ${commandLine(k)}`)
+  for (const f of facts.fixes.slice(-3)) rest.push(`- Past fix: \`${f.command}\` failing with "${f.error.slice(0, 90)}" was fixed by editing ${f.files.join(', ')} (${day(f.at)}).`)
+  let room = REST_CAP
+  return [
+    `# Repo brain: ${facts.name} (learned in earlier sessions in this repository)`,
+    ...facts.notes.map(n => `- Note: ${n.text}`),
+    ...rest.filter(line => (room -= line.length) >= 0),
+    'These are facts from earlier sessions here; the repository itself is newer. mcp__mercy__remember adds one.',
+  ].join('\n')
 }
 
 /** Lockfile/manifest names → package manager and stack words. */

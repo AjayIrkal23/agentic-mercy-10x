@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.0.2 2026-12-23 Notes that arrive, and fewer false alarms
+
+- What Claude notes about a repository with `remember` reaches every later session there. The notes stood behind the list of commands and were cut off, so in
+  repositories with many commands no session ever read one. Nothing that was noted is lost.
+- The finish check starts the programs of a project without the start files for shells (`BASH_ENV`, `ENV`) of your login. Another tool had put itself there,
+  and right work was reported as failing.
+
 ## v6.0.1 2026-12-22 Repairs from the first evening
 
 - What needs you stands in the first lines of a new session, in one sentence and once: a release that is ready, what the daily repair could not fix in two
