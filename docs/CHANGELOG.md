@@ -1,6 +1,6 @@
 # Changelog
 
-## v6.0.0 Less in the way, and an installer that keeps every machine current
+## v6.0.0 2026-12-22 Less in the way, and an installer that keeps every machine current
 
 **Installing and updating**
 
@@ -38,6 +38,8 @@
   counts only when the session has answered, and the next session is told when one did not come back, and why.
 - The memory guard warns only when memory is short, not when a single program is under pressure or the swap is full. It no longer touches editors,
   and of a browser only tabs.
+- The memory guard no longer wakes idle sessions. Every change of the memory level started a turn in each of them, with the whole conversation:
+  2,028 turns in 15 working days that nobody had asked for.
 - When nothing else is left to stop, the guard stops the session that was idle for longest and brings it back when memory is free. That was
   promised before and never happened.
 - After a usage limit a session that you had closed in between comes back by itself once the limit has reset.
@@ -79,6 +81,7 @@
   without an index. Its last line says what was covered and what it cannot see.
 - New server modules have one layout in every rule: `{domain}/{action}` for routes, controllers, schemas and services, and Mongo models flat in
   `models/`. A project that already has another form keeps it.
+- Deleting everything in a temporary folder that all sessions share (`/tmp/*`) is stopped once. Every path below `/tmp` had passed as scratch.
 - A page is looked at even when the app is not open: agents show the build from its folder, without a server. The pages of the frontend agent are
   measured once at the end, like those of the designer.
 - New skill `app-screens`: list pages, filters, stats cards, dialogs and their phone view the way the owner accepts them. The same few corrections
