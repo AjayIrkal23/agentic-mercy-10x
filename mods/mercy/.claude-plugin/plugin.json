@@ -5,16 +5,6 @@
   "author": { "name": "Ajay Irkal" },
   "license": "MIT",
   "types": "./types/index.d.ts",
-  "experimental": {
-    "monitors": [
-      {
-        "name": "oomguard",
-        "command": "tail -n0 -F \"$HOME/.claude/state/oomguard.events\" 2>/dev/null | grep -E --line-buffered '\"kind\": ?\"tier\".*\"(from|to)\": ?\"crit\"'",
-        "description": "Memory guard: the machine entered or left critical memory pressure (hooks/tools/memwatch.py)",
-        "when": "always"
-      }
-    ]
-  },
   "userConfig": {
     "brain": {
       "type": "string",
