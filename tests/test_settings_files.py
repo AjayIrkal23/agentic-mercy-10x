@@ -210,6 +210,7 @@ def test_the_sudo_helper_is_only_for_those_who_asked(box, env, wanted):
 def test_limits_follow_the_memory(machine, monkeypatch):
     import detect
     import render
+    monkeypatch.delenv("CLAUDE_CODE_TMPDIR", raising=False)  # set in every session on a machine that has the package
     monkeypatch.setattr(detect, "os_name", lambda: "linux")
     big = render.machine_limits(30669)
     assert big["CLAUDE_CODE_TOOL_MEMORY_LIMIT"] == "10223M" and big["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] == "8"

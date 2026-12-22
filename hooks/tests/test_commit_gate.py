@@ -62,13 +62,14 @@ ALL = "git add -A && git commit -m x"
 def test_an_agent_commits_only_when_he_asked(tmp_path, monkeypatch):
     import tempfile
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path / "elsewhere"))
-    quiet, asked = said(tmp_path, "fix the badge"), None  # a scratch folder is free, so HOOKS names a repository outside of it
-    assert gate("git push", HOOKS, agent_id="a", transcript_path=quiet)[0] == "deny"
+    push = "git push origin HEAD:fix/badge"  # the branch is named: CI runs this on `main`, where a bare push goes to a live branch
+    quiet = said(tmp_path, "fix the badge")  # a scratch folder is free, so HOOKS names a repository outside of it
+    assert gate(push, HOOKS, agent_id="a", transcript_path=quiet)[0] == "deny"
     if os.name == "posix":
-        assert gate("git push", "/var/tmp/claude-1000/x", agent_id="a", transcript_path=quiet)[0] == "allow"
-    assert gate("git push", HOOKS, transcript_path=quiet)[0] == "allow"
+        assert gate(push, "/var/tmp/claude-1000/x", agent_id="a", transcript_path=quiet)[0] == "allow"
+    assert gate(push, HOOKS, transcript_path=quiet)[0] == "allow"
     asked = said(tmp_path, "commit and push everything")
-    assert gate("git push", HOOKS, agent_id="a", transcript_path=asked)[0] == "allow"
+    assert gate(push, HOOKS, agent_id="a", transcript_path=asked)[0] == "allow"
 
 
 @pytest.mark.parametrize("file, text", [
