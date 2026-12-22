@@ -67,6 +67,13 @@ def test_every_way_to_lead_to_a_module_counts_and_nothing_else(repo):
     assert kinds(repo, "src/lib/money.ts") == {f"src/ways/{n}": kind for n, (_text, kind) in WAYS.items()}
 
 
+def test_a_path_from_base_url_counts_also_when_it_is_one_word(repo):
+    """`import("routes")` was missed, and the last line said that everything had been searched."""
+    repo({"server/tsconfig.json": '{"compilerOptions": {"baseUrl": "./src"}}', "server/src/routes/index.ts": "", "server/src/app.ts": "const load = () => import('routes');\n",
+          "server/src/express.d.ts": "", "server/src/old.ts": "import express from 'express';\nimport { a } from 'other/routes';\n", "web/app.ts": "import routes from 'routes';\n"})
+    assert kinds(repo, "server/src/routes/index.ts") == {"server/src/app.ts": "import"}
+
+
 def test_a_worker_that_is_only_named_by_its_file_is_in_use(repo):
     repo({"src/jobs/pdf.worker.ts": "", "src/jobs/start.ts": "new Worker(new URL('./pdf.worker.ts', import.meta.url));\n",
           "src/main.js": "new Worker(path.join(__dirname, 'jobs', 'pdf.worker.js'));\n"})

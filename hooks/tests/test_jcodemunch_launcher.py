@@ -109,7 +109,10 @@ def test_when_it_is_unclear_what_changed_nothing_is_called_deletable(tmp_path):
 
 NEW = {"refresh_on_read.py": "REFRESH_COOLDOWN_SECONDS, REFRESH_BUDGET_SECONDS, REFRESH_MAX_FILES, READ_TOOLS = 30.0, 2.0, 50, frozenset()\n"
                              "def refresh_before_read(repo, storage_path=None): return None\n_changes = _indexable = refresh_before_read\n",
-       "tools/__init__.py": "", "tools/check_delete_safe.py": "def check_delete_safe(**k): return {}\n",
+       "tools/__init__.py": "", "tools/check_delete_safe.py": "def check_delete_safe(**k): return {}\n", "parser/__init__.py": "",
+       "parser/imports.py": "import posixpath\ndef _load_tsconfig_aliases(root, known_files=None): return {}\ndef _resolve_specifier_uncached(spec, importer, files, table=None, psr4=None):\n"
+                            "    path = posixpath.normpath(posixpath.join(posixpath.dirname(importer), spec)) + '.ts'\n    return path if path in files else None\n"
+                            "def resolve_specifier(*a): return _resolve_specifier_uncached(*a)\n",
        "cli_entry.py": "import json, sys\nfrom . import refresh_on_read as r\ndef cli():\n    print(json.dumps([sys.argv, r.REFRESH_COOLDOWN_SECONDS, '' in sys.path]))\n"}
 OLD = {"server.py": "import sys\ndef main():\n    print('old server', *sys.argv[1:])\n"}
 
@@ -158,6 +161,16 @@ def test_a_version_the_additions_do_not_fit_still_gives_a_server(world, files):
     cp = world(files, "jcodemunch_mcp.server:main", "serve")
     assert cp.stdout.strip() == "old server serve" and "without the additions" in cp.stderr
     assert world(files, "jcodemunch_mcp.server:main", "--check").returncode == 1
+
+
+@pytest.mark.parametrize("part, cooldown, lost, kept", [
+    ({"parser/imports.py": "def resolve_specifier(*a): return None\n"}, 0, "it can find nobody for a used file", "can be old after an edit"),
+    ({"tools/check_delete_safe.py": ""}, 30.0, "can be old after an edit", "it can find nobody")], ids=["import paths", "the look at the files"])
+def test_an_addition_that_does_not_fit_leaves_the_other_one_in_place_and_is_named(world, part, cooldown, lost, kept):
+    cp = world({**NEW, **part}, "jcodemunch_mcp.cli_entry:cli", "serve")
+    assert json.loads(cp.stdout)[:2] == [["jcodemunch-mcp", "serve"], cooldown]
+    checked = world({**NEW, **part}, "jcodemunch_mcp.cli_entry:cli", "--check")
+    assert checked.returncode == 1 and lost in checked.stderr and kept not in checked.stderr
 
 
 def test_while_an_update_changes_the_files_of_the_package_the_plain_command_runs(world, tmp_path):

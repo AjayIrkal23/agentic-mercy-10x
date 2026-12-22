@@ -1,4 +1,4 @@
-"""import_paths.py: what an import path of JavaScript or TypeScript can mean: modules, packages, the aliases of a tsconfig, globs."""
+"""import_paths.py: what an import path of JavaScript or TypeScript can mean: modules, packages, `paths` and `baseUrl` of a tsconfig, globs."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,13 @@ _GLOBS = re.compile(r"""import\.meta\.glob(?:Eager)?\s*(?:<[^()]*>)?\(\s*(\[[^\]
 def module_of(path: str) -> str:
     """A path without its extension and without `/index`: what import lines name."""
     return _END.sub("", path)
+
+
+def _stamp(file: Path) -> "int | None":
+    try:
+        return file.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def _manifest(root: Path, folder: str) -> dict:
@@ -54,50 +61,83 @@ def entries(root: Path, home: str) -> set:
 
 
 class Aliases:
-    """The `paths` of the tsconfig files, nearest folder first. Read by pattern: these files have comments and trailing commas."""
+    """`paths` and `baseUrl` of the tsconfig files, nearest folder first, with what each one `extends` inside the repository. Read by pattern: these
+    files have comments and trailing commas."""
 
     def __init__(self, root: Path):
         self.root = root
+        self.read: dict = {}  # {tsconfig: its time stamp}
+        self.configs: dict = {}
         self.of = lru_cache(maxsize=None)(self._of)
         self.exists = lru_cache(maxsize=None)(self._exists)
 
-    def _of(self, folder: str) -> list:
-        """[(text before the *, text after it, is there a *, [places])]"""
-        found = []
+    def _config(self, file: str) -> tuple:
+        """([(text before the *, text after it, is there a *, [places])], the folder of `baseUrl` or None) of one tsconfig."""
+        if file in self.configs:
+            return self.configs[file]
+        self.configs[file], self.read[file] = ([], None), _stamp(self.root / file)  # until it is read: two can extend each other
         try:
-            configs = [p for p in (self.root / folder).iterdir() if re.fullmatch(r"[tj]sconfig[\w.-]*\.json", p.name)]
+            body = (self.root / file).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            configs = []
-        for config in sorted(configs):
-            try:
-                body = config.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            base = re.search(r'"baseUrl"\s*:\s*"([^"]+)"', body)
-            base = posixpath.join(folder, base.group(1) if base else ".")
-            paths = re.search(r'"paths"\s*:\s*\{(.*?)\}', body, re.S)
-            for name, places in re.findall(r'"([^"]+)"\s*:\s*\[(.*?)\]', paths.group(1) if paths else "", re.S):
-                before, star, after = name.partition("*")
-                row = (before, after, bool(star), [posixpath.normpath(posixpath.join(base, p)) for p in re.findall(r'"([^"]+)"', places)])
-                if row not in found:
-                    found.append(row)
-        return found + (self.of(posixpath.dirname(folder)) if folder else [])
+            return self.configs[file]
+        here, taken, base = posixpath.dirname(file), [], None
+        extends = re.search(r'"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")', body)
+        for ref in re.findall(r'"(\.[^"]*)"', extends.group(1) if extends else ""):
+            other = posixpath.normpath(posixpath.join(here, ref if ref.endswith(".json") else ref + ".json"))
+            if not other.startswith(".."):
+                rows, its = self._config(other)
+                taken, base = taken + [r for r in rows if r not in taken], base if its is None else its
+        own = re.search(r'"baseUrl"\s*:\s*"([^"]+)"', body)
+        base = posixpath.normpath(posixpath.join(here, own.group(1))) if own else base
+        paths, rows = re.search(r'"paths"\s*:\s*\{(.*?)\}', body, re.S), []
+        for name, places in re.findall(r'"([^"]+)"\s*:\s*\[(.*?)\]', paths.group(1) if paths else "", re.S):
+            before, star, after = name.partition("*")
+            where = [posixpath.normpath(posixpath.join(here if base is None else base, p)) for p in re.findall(r'"([^"]+)"', places)]
+            rows.append((before, after, bool(star), where))
+        self.configs[file] = rows + taken, base
+        return self.configs[file]
+
+    def _of(self, folder: str) -> tuple:
+        """The rows and the `baseUrl` folders that hold for the files of `folder`."""
+        rows, bases = [], []
+        try:
+            names = sorted(p.name for p in (self.root / folder).iterdir() if re.fullmatch(r"[tj]sconfig[\w.-]*\.json", p.name))
+        except OSError:
+            names = []
+        for name in names:
+            more, base = self._config(posixpath.join(folder, name))
+            rows += [r for r in more if r not in rows]
+            bases += [base] if base is not None and base not in bases else []
+        if not folder:
+            return rows, bases
+        above = self.of(posixpath.dirname(folder))
+        return (rows + above[0], [*bases, *(b for b in above[1] if b not in bases)]) if rows or bases else above
 
     def _exists(self, module: str) -> bool:
         return any((self.root / f"{module}{more}{ext}").is_file() for more in ("", "/index") for ext in (*JS, ".d.ts"))
 
+    def changed(self) -> bool:
+        """Is one of the tsconfig files not the one that was read?"""
+        return any(_stamp(self.root / file) != stamp for file, stamp in self.read.items())
+
     def places(self, spec: str, importer: str) -> list:
         """Every path that an alias makes of `spec` in the file `importer`."""
         out = []
-        for before, after, star, where in self.of(posixpath.dirname(importer)):
+        for before, after, star, where in self.of(posixpath.dirname(importer))[0]:
             if spec == before + after if not star else spec.startswith(before) and spec.endswith(after):
                 out += [p.replace("*", spec[len(before):len(spec) - len(after)]) for p in where]
         return out
 
+    def from_base(self, spec: str, importer: str) -> list:
+        """The paths that `spec` means when it starts at a `baseUrl`. A library has such a name too, so it counts only when the file is there."""
+        return [posixpath.normpath(posixpath.join(base, spec)) for base in self.of(posixpath.dirname(importer))[1]]
+
     def resolve(self, spec: str, importer: str) -> "str | None":
-        """The module that `spec` means in the file `importer`, None when no alias leads anywhere."""
+        """The module that `spec` means in the file `importer`, None when neither an alias nor `baseUrl` leads anywhere."""
         places = [module_of(p) for p in self.places(spec, importer)]
-        return places[0] if len(places) == 1 else next((p for p in places if self.exists(p)), None)
+        if len(places) == 1:  # also when the file is gone
+            return places[0]
+        return next((p for p in (*places, *map(module_of, self.from_base(spec, importer))) if self.exists(p)), None)
 
 
 def _matches(pattern: str, path: str) -> bool:

@@ -114,6 +114,9 @@ def test_a_code_index_that_offers_only_its_menu_is_a_failure(machine, monkeypatc
     for code, verdict in ((0, "PASS"), (1, "WARN")):  # the launcher does not fit a version that the user keeps
         monkeypatch.setattr(dm.plat, "run", lambda cmd, code=code, **kw: subprocess.CompletedProcess(cmd, code, "", ""))
         assert dm.code_index(m, quick=False)[0] == verdict
+    lost = "jcodemunch runs without the additions of jcodemunch_launcher.py: it can find nobody (LookupError: x)"
+    monkeypatch.setattr(dm.plat, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", f"a warning of the tool\n{lost}\n"))
+    assert dm.code_index(m, quick=False) == ("WARN", f"{want} tools offered, but {lost}")
 
 
 def test_the_doctor_counts_the_tools_of_a_real_server_and_leaves_none_running(tmp_path):

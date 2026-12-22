@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""jcodemunch_launcher.py: starts the jcodemunch server so that no answer is older than the files without saying so.
+"""jcodemunch_launcher.py: starts the jcodemunch server so that no answer is older than the files without saying so, and that it reads import
+paths of TypeScript as the compiler does (`lib/nearest_config.py`).
 
 By itself the server compares its index with the disk at most every 30 seconds, for 12 of its tools, within two seconds. Five seconds
 after a file had begun to use a function it called that function "safe to delete, confidence 1.0". Here it looks before every answer
@@ -18,6 +19,7 @@ is changing its files. `--check` ends with 1 when they are not in place.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import os
 import re
 import shutil
@@ -143,22 +145,38 @@ def _same(index, root, path) -> bool:
         return False
 
 
-def prepare(python: str) -> str:
-    """Put `Look` in place; "" or the reason why it is not. `python` is the interpreter of our hooks."""
+def _ours(module: str):
+    sys.path.insert(0, str(HOOKS))
     try:
-        sys.path.insert(0, str(HOOKS))
+        return importlib.import_module(f"lib.{module}")
+    finally:
+        sys.path.remove(str(HOOKS))  # no file of ours stands in for a module of the tool
+
+
+def _look(python: str) -> None:
+    plat, shards = _ours("platform"), _ours("shards")
+    from jcodemunch_mcp import refresh_on_read
+    from jcodemunch_mcp.tools import check_delete_safe
+    Look(refresh_on_read, check_delete_safe, lambda files: shards.code_files(dict.fromkeys(files, False)),
+         lambda root: plat.spawn_detached([python, str(HOOKS / "index-lifecycle.py"), "reprobe", "--root", root], cwd=str(HOOKS)))
+
+
+def _nearest(_python: str) -> None:
+    config = _ours("nearest_config")
+    from jcodemunch_mcp.parser import imports
+    config.Nearest(imports)
+
+
+def prepare(python: str) -> list:
+    """Put both additions in place, each for itself; what is lost by those that do not fit. `python` is the interpreter of our hooks."""
+    lost = []
+    for add, what in ((_look, "its answers can be old after an edit"),
+                      (_nearest, "it can find nobody for a used file where a tsconfig has `baseUrl` or two apps have the same alias")):
         try:
-            from lib import platform as plat
-            from lib import shards
-        finally:
-            sys.path.remove(str(HOOKS))  # no file of ours stands in for a module of the tool
-        from jcodemunch_mcp import refresh_on_read
-        from jcodemunch_mcp.tools import check_delete_safe
-        Look(refresh_on_read, check_delete_safe, lambda files: shards.code_files(dict.fromkeys(files, False)),
-             lambda root: plat.spawn_detached([python, str(HOOKS / "index-lifecycle.py"), "reprobe", "--root", root], cwd=str(HOOKS)))
-        return ""
-    except Exception as exc:  # noqa: BLE001 - a session without these additions is better than one without the index
-        return f"jcodemunch runs without the additions of jcodemunch_launcher.py, so its answers can be old after an edit: {type(exc).__name__}: {exc}"
+            add(python)
+        except Exception as exc:  # noqa: BLE001 - a session without these additions is better than one without the index
+            lost.append(f"jcodemunch runs without the additions of jcodemunch_launcher.py: {what} ({type(exc).__name__}: {exc})")
+    return lost
 
 
 def entry():
@@ -172,7 +190,7 @@ def entry():
 def inside(python: str, argv: list) -> int:
     broken = prepare(python)
     if broken:
-        print(broken, file=sys.stderr)
+        print(*broken, sep="\n", file=sys.stderr)
     if argv == [CHECK]:
         return bool(broken)
     sys.argv = ["jcodemunch-mcp", *argv]

@@ -31,9 +31,9 @@ One small known file: just read it.
 - Above 40,000 code files a repository is indexed package by package: the packages worked on last have an index, the others get one when
   work begins there. Ask with the id of the package the task touches, and start questions about the whole repository with text search.
 - "Nobody uses this" needs both the index and a text search before anything is deleted or renamed.
-- Two apps in one repository with the same alias (`@/`): `find_importers` and `get_blast_radius` count every import for the file of the
-  first app and find nobody for its twin in the second (`src/redux/hooks.ts` and `mobile/src/redux/hooks.ts`). `check_references`,
-  `check_delete_safe` and `codefind.py uses <file>` are right there.
+- `find_importers`, `get_blast_radius` and `get_call_hierarchy` do not see a web worker (`new Worker(new URL("./x.ts", import.meta.url))`), and a
+  file that only passes a name on (`export … from`) is missing in the first one, which names the files behind it. `codefind.py uses <file>`
+  has both.
 - `codefind.py uses <file>` cannot see a path that is put together at run time, or a file that a framework loads by its folder (a page, a
   route, a migration). It says so in its last line.
 - Summaries in the index are written by a small model. For anything about permissions, tenants or money read the source.

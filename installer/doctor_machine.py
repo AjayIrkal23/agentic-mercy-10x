@@ -156,8 +156,10 @@ def code_index(manifest: dict, quick: bool) -> tuple[str, str]:
     want, have = len(manifest["jcodemunch_config"]["keys"]["tool_tier_bundles"]["core"]), tool_count(command)
     if have < want:  # without its config it offers six menu tools, and every agent quietly loses the index
         return FAIL, f"the server offers {have} tools, our list has {want}"
-    if plat.run([*command, "--check"], timeout=30, stdin_devnull=True).returncode != 0:
-        return WARN, f"{have} tools offered, but hooks/jcodemunch_launcher.py does not fit this version: right after an edit its answers are old"
+    check = plat.run([*command, "--check"], timeout=30, stdin_devnull=True)
+    if check.returncode != 0:  # the launcher names each part that this version does not take
+        lost = "; ".join(line for line in (check.stderr or "").splitlines() if "without the additions" in line)
+        return WARN, f"{have} tools offered, but {lost or 'hooks/jcodemunch_launcher.py does not fit this version: right after an edit its answers are old'}"
     return PASS, f"its settings are ours, {have} tools offered"
 
 

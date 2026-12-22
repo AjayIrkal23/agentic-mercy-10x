@@ -44,7 +44,8 @@ answer, and how to add a link: [`README.md`](README.md).
   100 MB more every second, and four of them froze a PC.
 - `index-lifecycle.py` only notes events. `lib/index_build.py` compares each index with the disk, so a lost event costs nothing. State and coverage are in
   `.state/index/<repository>.json`; delete that file to start over.
-- `jcodemunch_launcher.py` replaces four functions inside the server: after an upgrade of jcodemunch run it with `--check`. A server starts in his open project,
+- `jcodemunch_launcher.py` replaces six functions inside the server, two of them in `lib/nearest_config.py`: after an upgrade of jcodemunch run it with
+  `--check`, which names what does not fit. A server starts in his open project,
   which somebody else may have written, so nothing is started with `python -m` or `-c` there without `-I` or `PYTHONSAFEPATH`.
 - A hook runs in that project too, and many programs read settings from the folder they start in. git starts programs that the repository names, so it goes through
   `lib/safe_git.py`. A background process starts in this folder and without the project's variables (`platform.spawn_worker`). Everything else gets `cwd` or its own

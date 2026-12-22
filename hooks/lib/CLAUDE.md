@@ -21,6 +21,7 @@ What several hooks need. Standard library only, no work at import time.
 | `coverage.py`, `shards.py`, `mcp_ids.py` | what the indexes hold and how far they reach; which files count and how a large repository is cut; the repository of a path |
 | `index_build.py`, `index_run.py`, `index_symbols.py`, `index_docs.py`, `index_summaries.py`, `tool_env.py` | the background worker; how an engine is started, capped and ended; its steps; the Python inside an installed tool |
 | `codesearch.py`, `importers.py`, `import_paths.py`, `package_map.py`, `dox.py` | search without an index; what leads to a file; what an import path can mean; which package depends on which; folder notes that are too long |
+| `nearest_config.py` | makes the jcodemunch server follow the nearest tsconfig, with the rule in `import_paths.py` |
 | `memwatch_sample.py`, `memwatch_levels.py`, `memwatch_victims.py`, `memwatch_sessions.py`, `memwatch_ladder.py`, `memwatch_journal.py`, `memwatch_actions.py`, `memwatch_clerk.py` | the memory guard, in the order it works: look, level, who may go, which session is idle, the next step, what others killed, doing it, writing it down. The service is `../tools/memwatch.py` |
 | `memwatch_state.py`, `oomguard_config.py`, `session_notices.py`, `limit_resume.py` | its state file and local settings; what background work did; when a stopped session may go on |
 | `impeccable_engine.py` | the installed page detector; it never downloads |

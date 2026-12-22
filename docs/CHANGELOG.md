@@ -8,6 +8,9 @@
 - New page [SAY.md](SAY.md): what you can say and what happens then.
 - Esc at a usage limit ends the wait, and so does closing the session or its window: nothing goes on until you say so. Before, the task went on five
   minutes after the reset all the same. A session that nobody touched, and one that a crash or a restart of the PC ended, still goes on by itself.
+- jcodemunch reads import paths of TypeScript as the compiler does: `baseUrl`, and the tsconfig nearest to a file. `find_importers`, `get_blast_radius` and
+  `get_call_hierarchy` could answer "nobody" for code in use. In a repository of 29,000 files they missed 10,992 of 122,044 imports, now 32. No index has
+  to be built again; an open session gets it after a restart.
 
 ## v6.0.0 2026-12-22 Less in the way, and an installer that keeps every machine current
 

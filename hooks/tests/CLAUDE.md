@@ -27,6 +27,6 @@ Tests of the hooks. Run: `python3 -m pytest hooks/tests -q`. Installer, scripts,
 | `test_model_intent.py`, `test_effort_words.py`, `test_model_session.py`, `test_model_state.py` | what one sentence means; a whole session; what is stored and for how long |
 | `test_prompt_generated.py` | what holds for every combination of prompt parts; `PROMPT_CASES=250000 PROMPT_SEED=7` for a big run |
 | `test_index_*.py`, `stand_in_engines.py`, `test_coverage.py` | indexes survive a kill and a power cut and never claim more than they hold; the engines behave as the real ones were seen to |
-| `test_codesearch.py`, `test_importers.py`, `test_jcodemunch_launcher.py` | nothing in use reads as unused: every way to define and to load something, and an answer right after an edit (with the real server where it is installed) |
+| `test_codesearch.py`, `test_importers.py`, `test_jcodemunch_launcher.py`, `test_nearest_config.py` | nothing in use reads as unused: every way to define and to load something, an answer right after an edit, and two apps with the same alias (with the real server where it is installed) |
 | `test_safe_git.py`, `test_background_start.py` | nothing that we run by ourselves starts a program that the open repository names. Real git, and programs that only leave a mark |
 | `test_memwatch_*.py`, `memguard.py`, `fixtures/proc-*`, `fixtures/journal/`, `fixtures/memory-curves.json` | the memory guard, one file per part, on made-up machines and with the memory of two real days. With the real Claude Code: `../../tests/test_restore_real.py` |
