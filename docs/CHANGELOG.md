@@ -11,6 +11,9 @@
   refused.
 - Esc at a usage limit ends the wait, and so does closing the session or its window: nothing goes on until you say so. Before, the task went on five
   minutes after the reset all the same. A session that nobody touched, and one that a crash or a restart of the PC ended, still goes on by itself.
+- What you say about one part of the work reaches only that part. "Docs can be on low effort" used to lower everything, the main session too. Now a
+  sentence like that changes nothing by itself: Claude reads it, gives the part what you said and tells you what holds. "Ok go normal" and "max can go"
+  end what they name, or Claude is told.
 - What you say opens only what it names. A complaint or the name of a feature ("delete user option is not coming in production") counted as an order and
   opened deletions on servers. "Restart the api" is no word for the database, "push to main" none for a deploy, and "1 yes 2 no" is read point by point.
   "Push and release the new version" now also opens the CI run, the tag and the release on GitHub.

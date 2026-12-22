@@ -1,43 +1,33 @@
 """model_state.py: what the owner's words set for the agents, and for how long. The newest word wins.
 
-lib/model_intent writes it once per prompt; the guards, the mod and the status line read it. Under <state>/model-modes/:
+lib/model_intent writes it once per prompt, scripts/model-mode.py when the lead stores what he meant; the guards, the mod and the status line read it.
+<state>/model-modes/sessions/<sid>.json (the pin of a project: lib/model_pin):
 
-  <project key>          his pin for one project: the model's name, and behind it the least effort of its agents ("opus xhigh")
-  sessions/<sid>.json    {"only", "turn", "heard", "bans", "effort", "pin_effort", "repo", "active"}
+  only, turn   the model he chose for the session, and for the running task. Each is a mode, see below
+  bans         models he does not want: [{"model", "roles", "since", "task", "until"}]. One with `task` ends with the task
+  effort       {"level", "own", "since", "until"}: the level for everything, and the one the session itself had then ("opus/medium", see own_effort).
+               "usual" stands above a `max` that he picked with /effort, and above the effort of a pin
+  levels       {"of": {role or agent type: level}, "since", "until"}: a level for part of the work
+  named        {"models", "levels", "ends", "since"}: what his prompts of the running task named and no rule decided. On a call the lead may use it, and
+               only this may be stored for him
+  heard        when he wrote last while something held for the task only
+  active       the mode in force. The mod and the status line read this and do not work it out
 
-  only, turn   the model he chose for the session, and for the running task (`heard`: when he wrote last while that one held)
-  bans         models he does not want: [{"model", "roles", "since", "task"}]. One with `task` ends with the task
-  effort       {"level", "own"}: the level his words ask for, and the one the session itself had then ("opus/medium", see
-               own_effort). "usual" stands above a `max` that he picked with /effort, and above the effort of a pin
-  active       the mode in force. The mod and the status line read only this file and do not work it out
-
-A mode is {"model", "scope", "since"} plus `parts` or `among` (lib/model_intent), `least` (the effort of a pin), and `no`: the bans in force. Bans
-alone are a mode with the scope "ban" and no model."""
+A mode is {"model", "scope", "since"} plus `parts` or `among` (lib/model_mode), `until`, `least` (the effort of a pin), and `no`: the bans in force. Bans alone are a
+mode with the scope "ban" and no model. `until`: "task", the time when a stated day is over, or nothing: until he changes it."""
 from __future__ import annotations
 
-import json
 import os
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from lib import model_pin as _pins
 from lib import platform as _plat
-from lib import repo_context as _rc
 from lib.model_mode import EFFORTS, MODES, named
+from lib.model_pin import load, repo_key, state_dir
 
-
-def load(path: Path) -> dict:
-    """A JSON object from a file, {} when there is none that can be read."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def state_dir() -> Path:
-    """The state folder, not created by a read."""
-    env = os.environ.get("CLAUDE_HOOK_STATE_DIR")
-    return Path(env).expanduser() if env else _plat.claude_dir() / "state"
+SLOTS = ("only", "turn", "heard", "bans", "effort", "levels", "named")
 
 
 def _session_file(session_id: str) -> Path:
@@ -45,57 +35,19 @@ def _session_file(session_id: str) -> Path:
     return state_dir() / "model-modes" / "sessions" / f"{safe}.json"
 
 
-# --- which project ------------------------------------------------------------------------------------------------ #
-def _main_checkout(root: Path) -> Path:
-    """The repository itself when `root` is one of its linked worktrees: there `.git` is a file that names the shared folder."""
-    try:
-        git = root / (root / ".git").read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()
-        shared = (git / (git / "commondir").read_text(encoding="utf-8").strip()).resolve()
-        return shared.parent if shared.name == ".git" else shared
-    except (OSError, ValueError, IndexError):  # a normal checkout, or a submodule: it has no `commondir`
-        return root
-
-
-def repo_key(cwd: object) -> str | None:
-    """`<folder>-<hash of its real path>` of the project that `cwd` belongs to: the repository; outside one the nearest folder
-    he pinned, else the folder the session was started in. A pin on the home folder counts for no folder below it."""
-    if not cwd:
-        return None
-    try:
-        root = _rc.git_root(str(cwd))
-        if root:
-            return _rc.repo_key(_main_checkout(root), digits=12)
-        here, home = Path(str(cwd)).expanduser().resolve(), Path.home().resolve()
-        for folder in (here, *here.parents):
-            if folder != here and (folder == home or folder == folder.parent):
-                break
-            if (state_dir() / "model-modes" / (key := _rc.repo_key(folder, digits=12))).is_file():
-                return key
-        started = Path(os.environ.get("CLAUDE_PROJECT_DIR") or here).resolve()
-        return _rc.repo_key(started if started in here.parents and started != home else here, digits=12)
-    except (OSError, RuntimeError, ValueError):
-        return None
-
-
-def _pin(key: str | None) -> dict | None:
-    path = state_dir() / "model-modes" / (key or "?")
-    try:
-        model, _, level = path.read_text(encoding="utf-8").strip().lower().partition(" ")
-        since = path.stat().st_mtime
-    except OSError:
-        return None
-    pin = {"model": model, "scope": "project", "since": since, "source": "project", **({"least": level} if level in EFFORTS else {})}
-    return pin if model in MODES else None
+def session(session_id: str) -> dict:
+    """Everything stored for this session, {} without anything."""
+    return load(_session_file(session_id)) if session_id else {}
 
 
 def pinned(cwd: object) -> str | None:
     """The model he pinned for this project, or None."""
-    return (_pin(repo_key(cwd)) or {}).get("model")
+    return (_pins.read(repo_key(cwd)) or {}).get("model")
 
 
 def pin_effort(cwd: object) -> str | None:
     """The least effort of every agent in this project, or None."""
-    return (_pin(repo_key(cwd)) or {}).get("least")
+    return (_pins.read(repo_key(cwd)) or {}).get("least")
 
 
 def set_pin(cwd: object, model: str | None, level: str | None = None) -> bool:
@@ -104,35 +56,38 @@ def set_pin(cwd: object, model: str | None, level: str | None = None) -> bool:
     key = repo_key(cwd)
     if not key or (model is not None and model not in MODES) or level and level not in EFFORTS:
         return False
-    level = pin_effort(cwd) if level is None else level
-    path = state_dir() / "model-modes" / key
-    if model is None:
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            return False
-    elif not _plat.atomic_write(path, f"{model} {level or ''}".strip() + "\n"):
+    if not _pins.write(key, model, pin_effort(cwd) if level is None else level):
         return False
-    for f in (path.parent / "sessions").glob("*.json"):
+    for f in (state_dir() / "model-modes" / "sessions").glob("*.json"):
         if load(f).get("repo") == key:
             _change(f, key)
     return True
 
 
 # --- one session -------------------------------------------------------------------------------------------------- #
+def day_ends(now: float) -> float:
+    """"Today" is over at five in the morning: he often works past midnight. A word after midnight means the day that begins."""
+    here = datetime.fromtimestamp(now)
+    end = here.replace(hour=5, minute=0, second=0, microsecond=0)
+    while end - here < timedelta(hours=5):
+        end += timedelta(days=1)
+    return end.timestamp()
+
+
 def _again(ban: dict, *modes: dict | None) -> set[str]:
-    """The roles for which he named the model after all, later than the ban. An unclear mention (empty parts) is none."""
-    later = [m for m in modes if m and m["since"] > ban["since"] and ban["model"] in named(m) and m.get("parts") != {}]
+    """The roles for which he named the model after all, later than the ban."""
+    later = [m for m in modes if m and m["since"] > ban["since"] and ban["model"] in named(m)]
     return {role for m in later for role, model in (m.get("parts") or {"*": ban["model"]}).items() if model == ban["model"]}
 
 
 def _in_force(d: dict, key: str | None) -> dict | None:
-    """His words for this task over "only" over the project's pin, and the bans. After "dont use sonnet", "use sonnet for the docs"
+    """His words for this task over those for the session over the project's pin, and the bans. After "dont use sonnet", "use sonnet for the reviews"
     lifts the ban for that role only (`but`)."""
-    turn, standing = d.get("turn"), d.get("only") or _pin(key)
+    turn, standing = d.get("turn"), d.get("only") or _pins.read(key)
+    turn = None if (turn or {}).get("parts") == {} else turn  # up to 6.0.0 this meant that he named a model for something unclear; now it is `named`
     mode = turn or standing
-    if turn and standing and "parts" in turn:  # empty parts: he named a model, unclear for whom
-        mode = {**turn, "parts": {"*": standing["model"], **turn["parts"]}} if turn["parts"] else standing
+    if turn and standing and "parts" in turn:
+        mode = {**turn, "parts": {**(standing.get("parts") or {"*": standing["model"]}), **turn["parts"]}}
     bans = [(b, _again(b, turn, standing)) for b in d.get("bans") or []]
     no = [{**b, "but": sorted(but)} if but else b for b, but in bans if "*" not in but and not but >= {*b["roles"]}]
     return {**(mode or {"model": None, "scope": "ban"}), "no": no} if no else mode
@@ -141,58 +96,99 @@ def _in_force(d: dict, key: str | None) -> dict | None:
 def _change(path: Path, key: str | None, change=lambda d: None) -> None:
     """Applies `change` to a session's file under its lock and works `active` out again. Writes only when something differs."""
     def step(old: dict) -> dict:
-        d = {k: old.get(k) for k in ("only", "turn", "heard", "bans", "effort")}
+        d = {k: old.get(k) for k in SLOTS}
         change(d)
-        d.update(repo=key, pin_effort=(_pin(key) or {}).get("least"), active=_in_force(d, key))
+        d.update(repo=key, pin_effort=(_pins.read(key) or {}).get("least"), active=_in_force(d, key))
         return d
 
     old = load(path)
     new = step(old)
-    if new != old and (old or new["active"] or new["effort"]):
+    if new != old and (old or any(new[k] for k in ("active", "effort", "levels", "named"))):
         _plat.locked_update(path, step)
     elif old and time.time() - path.stat().st_mtime > 86_400:
         os.utime(path)  # hooks/tools/state-cleanup.py takes it away 14 days after the last change, and a window can stay open longer
 
 
-def _over(d: dict, key: str | None, now: float) -> bool:
-    """Whether a new request of his ends the model that he chose for the task. One sentence does not tell where a task ends: 20 of 27 such choices
-    fell by a word about the same page. In doubt it stays: Opus and Fable until he was silent for an hour, at most for twelve, a cheaper model,
-    which would hold critical work down, for ten minutes. Below a standing order ("opus only", "dont use sonnet") the first new request ends it."""
-    turn, standing = d.get("turn") or {"parts": {}}, d.get("only") or _pin(key)
-    rank, opus = MODES.index(turn.get("model") or MODES[0]), MODES.index("opus")
-    if turn.get("parts") == {} or standing and rank < MODES.index(standing["model"]) or any(b["model"] in named(turn) for b in d.get("bans") or []):
-        return True
-    return now - turn["since"] >= (43_200 if rank >= opus else 600) or rank >= opus and now - (d.get("heard") or turn["since"]) >= 3600
+def _ended(since: float, heard: float | None, now: float, strong: bool) -> bool:
+    """Whether a new request ends what he chose for the task. One sentence does not tell where a task ends: 20 of 27 such choices fell by a word about the
+    same page. In doubt it stays: until he was silent for an hour, at most for twelve; what makes the work weaker, and would hold critical work down, for ten minutes."""
+    return now - since >= (43_200 if strong else 600) or strong and now - (heard or since) >= 3600
 
 
-def said(session_id: str, cwd: object, want: dict | None = None, *, new_task: bool = False) -> None:
-    """One prompt of his: `want` is what lib/model_intent.parse() found in it. A new task ends what he said for the last one, see _over()."""
-    if want and want.get("ends"):  # "no more opus only, use sonnet for this"
-        said(session_id, cwd, want["ends"], new_task=new_task)
+def _turn_over(d: dict, key: str | None, now: float) -> bool:
+    """Below a standing order ("opus only", "dont use sonnet") the first new request ends a weaker model for the task."""
+    turn, standing = d["turn"], d.get("only") or _pins.read(key)
+    rank = MODES.index(turn.get("model") or MODES[0])
+    weaker = standing and rank < MODES.index(standing["model"]) or any(b["model"] in named(turn) for b in d.get("bans") or [])
+    return bool(weaker) or _ended(turn["since"], d.get("heard"), now, rank >= MODES.index("opus"))
+
+
+def _expire(d: dict, key: str | None, now: float, new_task: bool) -> None:
+    """Takes out what is over: a stated day, and with a new request what he said for the last task."""
+    for slot in ("only", "effort", "levels"):
+        until = (d.get(slot) or {}).get("until")
+        if isinstance(until, (int, float)) and now >= until:
+            d[slot] = None
+    d["bans"] = [b for b in d.get("bans") or [] if not (new_task and b["task"]) and not now >= (b.get("until") or now + 1)] or None
+    if not new_task:
+        return
+    if d.get("turn") and _turn_over(d, key, now):
+        d["turn"] = None
+    for slot in ("effort", "levels", "named"):
+        held = d.get(slot)
+        if held and (slot == "named" or held.get("until") == "task"):
+            low = slot != "named" and any(EFFORTS.index(x) < EFFORTS.index("xhigh") for x in ([held["level"]] if slot == "effort" else held["of"].values()) if x in EFFORTS)
+            if _ended(held["since"], d.get("heard"), now, not low):
+                d[slot] = None
+
+
+def _for_the_task(d: dict) -> bool:
+    return bool(d.get("turn") or d.get("named") or any((d.get(slot) or {}).get("until") == "task" for slot in ("effort", "levels")))
+
+
+def _without(named_before: dict | None, what: str) -> dict | None:
+    """A clear order is newer than what his earlier prompts of this task left open."""
+    left = {**named_before, what: []} if named_before else {}
+    return left if left.get("models") or left.get("levels") else None
+
+
+def said(session_id: str, cwd: object, want: dict | None = None, *, new_task: bool = False, names: dict | None = None, by_lead: bool = False) -> None:
+    """One prompt of his, or what the lead stores for him (`by_lead`): `want` is a mode as lib/model_orders gives it, with the scopes off (the automatic choice
+    again; `unsure`: the pin of the project stays), ban, and lift (the bans on `models` are over). `names`: what the prompt named and nothing decided."""
     now, key, scope, no = time.time(), repo_key(cwd), (want or {}).get("scope"), (want or {}).get("no") or []
     lasting = {b["model"] for b in no if not b["task"] and "*" in b["roles"]}
-    if scope == "project" or scope == "off" and not want.get("unsure") or pinned(cwd) in lasting:  # type: ignore[union-attr]
+    ends = (want or {}).get("ends") or []  # "no more sonnet only" says nothing about a pin on another model
+    if scope == "project" or scope == "off" and not (want.get("unsure") or ends) or pinned(cwd) in {*lasting, *ends}:  # type: ignore[union-attr]
         set_pin(cwd, want["model"] if scope == "project" else None, want.get("least"))  # type: ignore[index,union-attr]
 
     def change(d: dict) -> None:
-        bans = [b for b in d.get("bans") or [] if not (new_task and b["task"])]
-        if new_task and _over(d, key, now) or scope in ("off", "project", "only"):
+        _expire(d, key, now, new_task)
+        day = {"until": day_ends(now)} if (want or {}).get("day") else {}
+        if scope in ("off", "project", "only"):
             d["turn"] = None
-        if scope in ("off", "project"):
+        if scope in ("off", "project") or ends:
             d["only"] = None
-        if scope == "off":  # "use sonnet and opus smartly" and "no more opus only" say nothing about a third model
-            bans = [b for b in bans if want.get("among") and b["model"] not in want["among"]]  # type: ignore[union-attr]
-        elif scope in ("only", "project"):
-            bans = [b for b in bans if b["model"] != want["model"] and not b["task"]]  # type: ignore[index]
+        bans = d.get("bans") or []
+        if scope == "off":  # "use sonnet and opus smartly" says nothing about a third model
+            about = want.get("among") or ends  # type: ignore[union-attr]
+            bans = [b for b in bans if about and b["model"] not in about]
+        elif scope in ("only", "project", "lift"):
+            bans = [b for b in bans if b["model"] not in (want.get("models") or [want["model"]]) and not (b["task"] and scope != "lift")]  # type: ignore[index,union-attr]
         for b in no:
-            bans = [x for x in bans if {**x, "since": 0} != {**b, "since": 0}] + [{**b, "since": now}]
+            bans = [x for x in bans if (x["model"], x["roles"]) != (b["model"], b["roles"])] + [{**b, "since": now, **day}]
             for slot in ("turn", "only") if not b["task"] else ("turn",):
                 if "*" in b["roles"] and named(d.get(slot)) == {b["model"]}:
                     d[slot] = None  # it named nothing else
         if scope in ("only", "turn", "part"):
-            rec = {**{k: v for k, v in want.items() if k not in ("no", "ends")}, "since": now, "source": "prompt"}  # type: ignore[union-attr]
-            d["only" if scope == "only" else "turn"] = _joined(d.get("turn"), rec) if scope == "part" else rec
-        d.update(bans=bans or None, heard=now if d.get("turn") else None)
+            rec = {**{k: v for k, v in want.items() if k not in ("no", "day", "ends", "lasts")}, "since": now, "source": "prompt", **day}  # type: ignore[union-attr]
+            slot = "only" if scope == "only" or want.get("lasts") else "turn"  # type: ignore[union-attr]
+            d[slot] = _joined(d.get(slot), rec) if scope == "part" else rec
+        if scope in ("only", "turn", "project", "off") and not by_lead:
+            d["named"] = _without(d.get("named"), "models")
+        if names:
+            old = d.get("named") or {"models": [], "levels": [], "ends": False}
+            d["named"] = {**{k: sorted({*old[k], *names[k]}) for k in ("models", "levels")}, "ends": bool(old["ends"] or names["ends"]), "since": now}
+        d.update(bans=bans or None, heard=now if _for_the_task(d) else None)
 
     _change(_session_file(session_id), key, change)
 
@@ -207,13 +203,13 @@ def _joined(old: dict | None, rec: dict) -> dict:
 
 def active(session_id: str, cwd: object) -> dict | None:
     """The mode in force for this session and project, or None."""
-    return _in_force(load(_session_file(session_id)) if session_id else {}, repo_key(cwd))
+    return _in_force(session(session_id), repo_key(cwd))
 
 
 # --- effort ------------------------------------------------------------------------------------------------------- #
 def effort(session_id: str) -> str | None:
     """The level his words ask for in this session: one of EFFORTS, or "usual"; None when he said nothing that still holds."""
-    return (load(_session_file(session_id)).get("effort") or {}).get("level") if session_id else None
+    return (session(session_id).get("effort") or {}).get("level")
 
 
 def own_level(session_id: str) -> str | None:
@@ -221,9 +217,20 @@ def own_level(session_id: str) -> str | None:
     return load(state_dir() / "session-bridge" / _session_file(session_id).name).get("effort") if session_id else None
 
 
-def set_effort(session_id: str, cwd: object, level: str | None) -> None:
-    """His words ask for `level`: one of EFFORTS, "usual", or None for nothing any more."""
-    _change(_session_file(session_id), repo_key(cwd), lambda d: d.update(effort=level and {"level": level, "own": None}))
+def set_effort(session_id: str, cwd: object, level: str | None, until: str | None = None, *, of: dict | None = None, by_lead: bool = False) -> None:
+    """His words ask for `level`: one of EFFORTS, "usual", or None for nothing any more. `until`: "task" or "day". `of`: levels for parts of the work instead."""
+    now = time.time()
+    end = {"since": now, **({"until": "task" if until == "task" else day_ends(now)} if until in ("task", "day") else {})}
+
+    def change(d: dict) -> None:
+        if of:
+            d["levels"] = {"of": {**((d.get("levels") or {}).get("of") or {}), **of}, **end}
+        else:
+            d.update(effort=level and {"level": level, "own": None, **end}, levels=None)  # one level for everything is newer than those for parts
+            d["named"] = d.get("named") if by_lead else _without(d.get("named"), "levels")
+        d["heard"] = now if _for_the_task(d) else None
+
+    _change(_session_file(session_id), repo_key(cwd), change)
 
 
 def own_effort(session_id: str, model: str, level: str) -> str | None:
@@ -247,4 +254,4 @@ def own_effort(session_id: str, model: str, level: str) -> str | None:
     return None if over else his["level"]
 
 
-__all__ = ["EFFORTS", "active", "effort", "load", "own_effort", "own_level", "pin_effort", "pinned", "repo_key", "said", "set_effort", "set_pin", "state_dir"]
+__all__ = ["EFFORTS", "active", "day_ends", "effort", "load", "own_effort", "own_level", "pin_effort", "pinned", "repo_key", "said", "session", "set_effort", "set_pin", "state_dir"]

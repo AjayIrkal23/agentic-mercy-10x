@@ -14,17 +14,20 @@ import type { EngineInterface, On } from 'claude-code'
 import type { Effort } from '../lib/effort'
 import { agentEffort, callOf, isEffort, namesEffort, raise, set, startedByName } from '../lib/effort'
 import type { Mode, Policy, Run } from '../lib/modelcaps'
-import { choose, criticalWords, failedBefore, family, fileEffort, isListed, leastEffort, roleOf } from '../lib/modelcaps'
+import { choose, criticalWords, failedBefore, family, fileEffort, hisLevel, isListed, leastEffort, roleOf } from '../lib/modelcaps'
 import { join, statePathFrom } from '../lib/paths'
 import { noteError, rt } from '../lib/runtime'
 
 type Change = { model?: string; effort?: Effort }
 type Plan = { at: number; policy: Policy | undefined; tier: string; usage: boolean }
-/** What his words set (hooks/lib/model_state.py). `own`: the level the session itself had when he spoke about effort. `pin`: the one of this project. */
-type Standing = { at: number; mode: Mode | undefined; effort: Effort | 'usual' | undefined; own: string | undefined; pin: Effort | undefined }
-/** An agent: the model family it was started on or moved to, when (ms), what the rules said about its work, the level in its own file, whether
- * the Agent tool started it, and a workflow agent's call in the script. */
-type Agent = { on?: string; moved?: boolean; fork?: boolean; since: number; role: string; critical?: string; effort?: string; raised?: boolean; file?: string; called?: boolean; script?: string }
+/** What his words set (hooks/lib/model_state.py). `own`: the level the session itself had when he spoke about effort. `pin`: the one of this project. `of`:
+ * levels for parts of the work. `models`, `levels`: named in this task and left to the lead. */
+type Standing = { at: number; mode: Mode | undefined; effort: Effort | 'usual' | undefined; own: string | undefined; pin: Effort | undefined
+  of: Record<string, string> | undefined; models: string[]; levels: string[] }
+/** An agent: its type, the model family it was started on or moved to, when (ms), what the rules said about its work, the level in its own file, whether
+ * the Agent tool started it, a workflow agent's call in the script, and whether the lead wrote its call for this very task (no saved workflow). */
+type Agent = { kind: string; on?: string; moved?: boolean; fork?: boolean; since: number; role: string; critical?: string; effort?: string; raised?: boolean; file?: string
+  called?: boolean; script?: string; mine?: boolean }
 
 const PLAN_MS = 60_000
 const MODE_MS = 2_000
@@ -40,7 +43,10 @@ let announced = ''
 const placed = new Map<string, Agent>()
 /** The text of each workflow, by the id of the call that started it. */
 const scripts = new Map<string, string>()
+/** The same for a script that the lead has just written: without the saved workflows. */
+const inline = new Map<string, string>()
 
+const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : [])
 const safe = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, '_')
 
 async function readJson($: EngineInterface, path: string): Promise<Record<string, unknown>> {
@@ -74,7 +80,9 @@ async function hisWords($: EngineInterface, fresh: boolean): Promise<Standing> {
     const file = await sessionFile($, 'model-modes/sessions')
     const said = (file['effort'] ?? {}) as { level?: unknown; own?: unknown }
     const pin = file['pin_effort']
+    const left = (file['named'] ?? {}) as { models?: unknown; levels?: unknown }
     standing = { at, mode: (file['active'] as Mode | null | undefined) ?? undefined, pin: isEffort(pin) ? pin : undefined,
+      of: (file['levels'] as { of?: Record<string, string> } | null | undefined)?.of, models: words(left.models), levels: words(left.levels),
       effort: isEffort(said.level) || said.level === 'usual' ? said.level : undefined, own: typeof said.own === 'string' ? said.own : undefined }
   }
   return standing
@@ -125,13 +133,13 @@ async function taskMark($: EngineInterface): Promise<unknown> {
 /** An agent that no `agent.spawn` announced: a skill that runs in an agent of its own. One that judges his critical task runs on the stronger model, too. */
 async function unannounced($: EngineInterface, id: string): Promise<Agent> {
   const { policy, tier } = await readPlan($)
-  let a: Agent = { since: 0, role: 'default' }
+  let a: Agent = { kind: '', since: 0, role: 'default' }
   if (policy) {
     const type = (await $.agent.list().catch(() => [])).find(x => x.id === id)?.type
     const role = roleOf(policy, type)
     const critical = criticalWords(role, '', '', policy.critical, await taskMark($))
     const got = choose(policy, role, critical, { tier, usage: false, listed: isListed(policy, type) })
-    a = { since: 0, role, critical, effort: got.effort, raised: got.raised, file: fileEffort(policy, type), ...(got.raised ? { on: family(got.model), moved: true } : {}) }
+    a = { kind: (type ?? '').toLowerCase(), since: 0, role, critical, effort: got.effort, raised: got.raised, file: fileEffort(policy, type), ...(got.raised ? { on: family(got.model), moved: true } : {}) }
   }
   placed.set(id, a)
   return a
@@ -142,14 +150,15 @@ async function correct($: EngineInterface, id: string, model: string, effort: un
   const out: Change = {}
   if (!rt.hooksDir) return out
   const a = placed.get(id) ?? (await unannounced($, id))
-  const { mode, effort: said, pin } = await hisWords($, false)
+  const { mode, effort: said, pin, of, models, levels } = await hisWords($, false)
   const { policy, tier } = await readPlan($)
   const later = (since: number | undefined): boolean => (since ?? 0) * 1000 > a.since
   const chosen = mode && mode.scope !== 'ban' && !mode.tied && later(mode.since) ? mode : undefined
   const no = (mode?.no ?? []).filter(b => !b.task && later(b.since)) // what he does not want for one thing is not about running work
   if (policy && !a.fork && (chosen || no.length)) {
     const on = a.on ?? family(model)
-    const want = family(choose(policy, a.role, a.critical, { asked: on ?? model, tier, mode: { ...(chosen ?? { scope: 'ban' }), no }, usage: false }).model)
+    const known = { asked: on ?? model, tier, mode: { ...(chosen ?? { scope: 'ban' }), no }, usage: false, kind: a.kind, said: a.mine ? models : [] }
+    const want = family(choose(policy, a.role, a.critical, known).model)
     if (want && want !== on) {
       placed.set(id, { ...a, on: want, moved: true })
       const run = rt.ledger.agents.find(x => x.id === id)
@@ -159,15 +168,14 @@ async function correct($: EngineInterface, id: string, model: string, effort: un
   // the same family under another name is the engine's own fallback after an overload: that one stays
   const at = placed.get(id)
   if (at?.moved && at.on && family(model) !== at.on) out.model = at.on
-  if (said && said !== 'usual') out.effort = set(effort, said)
-  else if (!said && main.effort === 'max') out.effort = raise(effort, 'max')
-  else if (policy) {
+  const his = hisLevel(of, said ?? (main.effort === 'max' ? 'max' : undefined), a.role, a.kind, a.critical !== undefined)
+  if (policy) {
     const project = said ? undefined : pin
     const call = named(a, model, effort)
     const inherited = !call && (a.script !== undefined || effort === a.file) // nobody chose it for this agent, so it may also be too high
-    const level = agentEffort(leastEffort(policy, tier), inherited || a.raised ? a.effort : undefined, call ? effort : undefined, project)
-    out.effort = inherited && (a.effort ?? project) ? set(effort, level) : raise(effort, level)
-  }
+    const level = agentEffort(leastEffort(policy, tier), inherited || a.raised ? a.effort : undefined, call ? effort : undefined, project, his, a.mine ? levels : [])
+    out.effort = his || (inherited && (a.effort ?? project)) ? set(effort, level) : raise(effort, level)
+  } else if (isEffort(his)) out.effort = set(effort, his)
   if (!out.effort) delete out.effort
   return out
 }
@@ -185,7 +193,7 @@ function named(a: Agent, model: string, effort: unknown): boolean {
 export function registerModelCaps(on: On): void {
   on('agent.spawn', async ($, e, next) => {
     let input = e
-    let agent: Agent = { since: 0, role: 'default' }
+    let agent: Agent = { kind: '', since: 0, role: 'default' }
     try {
       // fresh: opus-guard.py has just looked at the usage windows, and he may have logged in with another account
       const { policy, tier, usage } = rt.hooksDir ? await readPlan($, true) : { policy: undefined, tier: '', usage: false }
@@ -194,12 +202,17 @@ export function registerModelCaps(on: On): void {
         const title = e.description.replace(LABEL, '').trim()
         const runs = (await sessionFile($, 'spawn-ledger'))['runs']
         const failed = failedBefore(Array.isArray(runs) ? (runs as Run[]) : [], role, title, e.prompt)
-        const words = criticalWords(role, title, e.prompt, policy.critical, await taskMark($))
-        const got = choose(policy, role, words, { asked: e.model, tier, mode: (await hisWords($, true)).mode, failed, usage, listed: isListed(policy, e.subagentType) })
+        const critical = criticalWords(role, title, e.prompt, policy.critical, await taskMark($))
+        const kind = (e.subagentType ?? '').toLowerCase()
+        const called = rt.ledger.agents.some(x => x.toolUseId === e.tool_use_id)
+        const text = inline.get(e.tool_use_id) ?? ''
+        const mine = e.workflow ? !!text && (!startedByName(text).length || (!!e.description && text.includes(e.description))) : called
+        const { mode, models } = await hisWords($, true)
+        const got = choose(policy, role, critical, { asked: e.model, tier, mode, failed, usage, listed: isListed(policy, e.subagentType), kind, said: mine ? models : [] })
         // a workflow agent's title is its label in the script and cannot be changed
         if (got.model) input = { ...e, model: got.model, ...(e.workflow ? {} : { description: `[${family(got.model) ?? got.model}] ${title}` }) }
-        agent = { since: await $.clock.now(), role, critical: words, effort: got.effort, raised: got.raised, file: fileEffort(policy, e.subagentType),
-          script: e.workflow && callOf(scripts.get(e.tool_use_id) ?? '', e.description), called: rt.ledger.agents.some(x => x.toolUseId === e.tool_use_id) }
+        agent = { kind, since: await $.clock.now(), role, critical, effort: got.effort, raised: got.raised, file: fileEffort(policy, e.subagentType),
+          script: e.workflow && callOf(scripts.get(e.tool_use_id) ?? '', e.description), called, mine }
         if (got.model && got.model !== e.model) rt.modelCaps.applied += 1
         rt.modelCaps.last = `${e.subagentType}: ${got.model ?? 'unchanged'} (${got.why})`
       }
@@ -215,7 +228,11 @@ export function registerModelCaps(on: On): void {
 
   on('tool.call', { tool: 'Workflow' }, async ($, e, next) => {
     try {
-      if (rt.hooksDir) scripts.set(e.tool_use_id, await scriptText($, e as unknown as Record<string, unknown>))
+      const call = e as unknown as Record<string, unknown>
+      const text = rt.hooksDir ? await scriptText($, call) : ''
+      scripts.set(e.tool_use_id, text)
+      const kept = typeof call['scriptPath'] === 'string' && !/[\\/]workflows[\\/][\w-]+\.js$/.test(call['scriptPath']) // a script of the lead that runs again
+      if (typeof call['script'] === 'string' || kept) inline.set(e.tool_use_id, typeof call['script'] === 'string' ? call['script'] : text)
     } catch (err) {
       noteError('model-caps', err)
     }

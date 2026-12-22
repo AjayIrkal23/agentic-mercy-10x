@@ -4,11 +4,12 @@ wrap(script, cfg, saved) runs the script's body as a function whose `agent` and 
 effort up in a table that the guard made with lib/model_mode.choose(). `workflow('name')` runs the text of that saved workflow the
 same way, because Claude Code would start it from its file, without these rules. None when nothing can be changed safely.
 
-`cfg`: {"roles": {agent type: role}, "table": {"role|asked model|!": "model/effort"} (`!` = critical; the role is empty for an agent
-type that the policy does not list, and an empty answer leaves its own file alone), "effort": the level he set or None, "pin": the one
-of a project that he pinned with an effort, "least": the one that only he goes below on this plan (lib/model_mode.effort()), "critical":
-rules, "task": whether his task is critical}. A script that already holds these rules, for example one that Claude Code kept from an
-earlier run, gets the new `cfg` and is otherwise left as it is.
+`cfg`: {"roles": {agent type: role}, "types": [agent types that he named], "table": {"role|asked model|!": "model/effort"} (`!` = critical; a type that he
+named stands in the place of its role; the role is empty for an agent type that the policy does not list, and an empty answer leaves its own file alone), "his":
+{"role|!": the level he set}, "named": {a model he named in this task and left to the lead: what runs}, "said": the same for levels, "mine": the lead wrote this
+script for the task, so `named` and `said` count in it, though not in the saved workflows that it starts, "pin": the level of a project that he pinned with an
+effort, "least": the one that only he goes below on this plan (lib/model_mode.effort()), "critical": rules, "task": whether his task is critical}. A script that
+already holds these rules, for example one that Claude Code kept from an earlier run, gets the new `cfg` and is otherwise left as it is.
 """
 from __future__ import annotations
 
@@ -41,24 +42,33 @@ const __wfCritical = (role, title, brief) => {
   const named = files.filter((f) => hit('critical_file', f));
   return named.length >= 2 && named.length * 2 >= files.length;
 };
-const __wfAgent = (p, opts, ...rest) => {
+const __wfMake = (mine) => (p, opts, ...rest) => {
   if (opts !== undefined && (opts === null || typeof opts !== 'object' || Array.isArray(opts))) return agent(p, opts, ...rest);
   const o = { ...opts }, type = String(o.agentType || '').toLowerCase(), role = type in __wfCfg.roles ? __wfCfg.roles[type] : type ? '' : 'default';
   const asked = String(o.model || '').toLowerCase().replace('inherit', '');
   const known = ['haiku', 'sonnet', 'opus', 'fable'].find((m) => asked.includes(m)) || '';
-  const grave = __wfCritical(role || 'default', o.label, p) || (__wfCfg.task && __wfCfg.critical.judges_task.includes(role));
-  const [model, effort] = ((!asked || known) && __wfCfg.table[[role, known, grave ? '!' : ''].join('|')] || '/').split('/');
+  const grave = (__wfCritical(role || 'default', o.label, p) || (__wfCfg.task && __wfCfg.critical.judges_task.includes(role))) ? '!' : '';
+  const key = __wfCfg.types.includes(type) ? type : role;
+  const [ruled, effort] = ((!asked || known) && __wfCfg.table[[key, known, grave].join('|')] || '/').split('/');
+  const model = mine && __wfCfg.named[known] || ruled;
   if (model && known !== model) o.model = model;
-  const { pin, least } = __wfCfg, rank = (e) => ['low', 'medium', 'high', 'xhigh', 'max'].indexOf(e), higher = (a, b) => (rank(a) < rank(b) ? b : a);
-  const level = __wfCfg.effort || (least ? higher(o.effort, pin || higher(effort, least)) : o.effort || higher(effort, pin));
+  const { pin, least, said } = __wfCfg, rank = (e) => ['low', 'medium', 'high', 'xhigh', 'max'].indexOf(e), higher = (a, b) => (rank(a) < rank(b) ? b : a);
+  const level = mine && said.includes(o.effort) ? o.effort : __wfCfg.his[`${key}|${grave}`]
+    || (least ? higher(o.effort, pin || higher(effort, least)) : o.effort || higher(effort, pin));
   if (level) o.effort = level;
   return agent(p, o, ...rest);
 };
 const __wfSaved = { %s };
-const __wfWorkflow = (ref, args) => (typeof ref === 'string' && Object.hasOwn(__wfSaved, ref) ? __wfSaved[ref](args, __wfAgent) : workflow(ref, args));
+const __wfWorkflow = (ref, args) => (typeof ref === 'string' && Object.hasOwn(__wfSaved, ref) ? __wfSaved[ref](args, __wfMake(false)) : workflow(ref, args));
 return await (async (agent, workflow) => {%s
-})(__wfAgent, __wfWorkflow);
+})(__wfMake(__wfCfg.mine), __wfWorkflow);
 """
+
+
+def is_mine(script: str) -> bool:
+    """A script of the lead that Claude Code kept from an earlier run and now starts by its path."""
+    kept = _CFG.search(script)
+    return bool(kept) and '"mine": true' in kept[0]
 
 
 def meta_end_index(script: str) -> int | None:

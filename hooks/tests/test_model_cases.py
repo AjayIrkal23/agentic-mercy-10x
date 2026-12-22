@@ -21,7 +21,7 @@ CASES = json.loads((HOOKS / "tests" / "fixtures" / "model_cases.json").read_text
 POLICY = M.load_policy()
 CAPS = HOOKS.parent / "mods" / "mercy" / "hooks" / "lib" / "modelcaps.ts"
 ROLES = sorted({*POLICY["roles"].values(), "default"})
-KNOWN = ("asked", "tier", "mode", "failed", "usage", "words", "listed")
+KNOWN = ("asked", "tier", "mode", "failed", "usage", "words", "listed", "kind", "said")
 
 
 def py(kind: str, c: dict):
@@ -34,7 +34,9 @@ def py(kind: str, c: dict):
         finally:
             spawn_ledger._load = real
     if kind == "effort":
-        return M.effort(M.least_effort(POLICY, c["tier"]), c.get("table"), call=c.get("call"), pin=c.get("pin"))
+        return M.effort(M.least_effort(POLICY, c["tier"]), c.get("table"), call=c.get("call"), pin=c.get("pin"), his=c.get("his"), said=c.get("said") or ())
+    if kind == "level":
+        return M.his_level(c.get("of"), c.get("level"), c["role"], c.get("kind", ""), c.get("critical", False))
     return M.choose(POLICY, c["role"], **{k: c[k] for k in KNOWN if k in c})
 
 
@@ -44,15 +46,16 @@ def cell(got: dict) -> str:
 
 _RUNNER = """
 import { readFileSync } from 'node:fs'
-const { choose, criticalWords, failedBefore, leastEffort } = await import(process.argv[1])
+const { choose, criticalWords, failedBefore, hisLevel, leastEffort } = await import(process.argv[1])
 const { agentEffort } = await import(process.argv[1].replace('modelcaps.ts', 'effort.ts'))
 const { policy, rows } = JSON.parse(readFileSync(0, 'utf8'))
 console.log(JSON.stringify(rows.map(([kind, c]) =>
   kind === 'critical' ? criticalWords(c.role ?? 'impl', c.title, c.brief ?? '', policy.critical, c.task) ?? null
   : kind === 'failed' ? failedBefore(c.runs, c.role, c.title, c.brief ?? '') ?? null
-  : kind === 'effort' ? agentEffort(leastEffort(policy, c.tier), c.table, c.call, c.pin) ?? null
+  : kind === 'effort' ? agentEffort(leastEffort(policy, c.tier), c.table, c.call, c.pin, c.his, c.said) ?? null
+  : kind === 'level' ? hisLevel(c.of, c.level, c.role, c.kind ?? '', c.critical ?? false) ?? null
   : { model: null, effort: null, ...choose(policy, c.role, c.words ?? undefined, { asked: c.asked ?? undefined, tier: c.tier ?? 'ultra', mode: c.mode ?? undefined,
-      failed: c.failed ?? undefined, usage: c.usage ?? false, listed: c.listed }) })))
+      failed: c.failed ?? undefined, usage: c.usage ?? false, listed: c.listed, kind: c.kind, said: c.said }) })))
 """
 
 
@@ -79,11 +82,12 @@ def test_python_gives_the_expected_answers():
         wrong = [c for c in CASES[kind] if (py(kind, c) is not None) != c["yes"]]
         assert not wrong, kind
     assert [(c, cell(py("choose", c))) for c in CASES["choose"] if cell(py("choose", c)) != c["want"]] == []
-    assert [(c, py("effort", c)) for c in CASES["effort"] if py("effort", c) != c["want"]] == []
+    for kind in ("effort", "level"):
+        assert [(c, py(kind, c)) for c in CASES[kind] if py(kind, c) != c["want"]] == []
 
 
 def test_the_mod_gives_the_same_answers():
-    rows = [(k, c) for k in ("critical", "failed", "choose", "effort") for c in CASES[k]]
+    rows = [(k, c) for k in ("critical", "failed", "choose", "effort", "level") for c in CASES[k]]
     assert [(r, a, b) for r, a, b in zip(rows, ts(rows), [py(k, c) for k, c in rows]) if a != b] == []
 
 
@@ -94,7 +98,7 @@ def test_the_level_of_an_agent_is_the_same_everywhere():
     want = [py(k, c) for k, c in rows]
     script = "for (const table of LEVELS) for (const effort of LEVELS) out.push((await agent('x', { agentType: `t-${table}`, effort: effort ?? undefined })).effort ?? null)"
     parts = [workflow_script.wrap(script, {
-        "roles": {f"t-{x or 'null'}": str(x) for x in levels}, "table": {f"{x}||": f"sonnet/{x or ''}" for x in levels}, "effort": None, "pin": pin,
+        "roles": {f"t-{x or 'null'}": str(x) for x in levels}, "table": {f"{x}||": f"sonnet/{x or ''}" for x in levels}, "types": [], "his": {}, "said": [], "named": {}, "mine": True, "pin": pin,
         "least": M.least_effort(POLICY, tier), "critical": POLICY["critical"], "task": False}) for tier in ("ultra", "max5") for pin in levels]
     run = (f"const agent = async (p, o) => o, workflow = async () => null, out = [], LEVELS = {json.dumps(levels)};\n"
            + "\n".join(f"await (async () => {{\n{p}\n}})();" for p in parts) + "\nconsole.log(JSON.stringify(out))")

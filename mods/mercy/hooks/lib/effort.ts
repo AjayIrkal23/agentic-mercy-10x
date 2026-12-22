@@ -16,12 +16,16 @@ export const raise = (effort: unknown, level: Effort | undefined): Effort | unde
 const higher = (a: unknown, b: unknown): Effort | undefined => [a, b].filter(isEffort).sort((x, y) => EFFORTS.indexOf(y) - EFFORTS.indexOf(x))[0]
 
 /**
- * The level of an agent while he has set none for the session: the same rule as `effort` in hooks/lib/model_mode.py. `least`: what only his words go
- * below on this plan, `table`: from choose(), `call`: on the call or in the script, `pin`: of his project. Without `least` the call decides and the pin
- * only raises. With it the call only raises, and the pin, which is his word, stands instead of the table.
+ * The level of an agent: the same rule as `effort` in hooks/lib/model_mode.py. `least`: what only his words go below on this plan, `table`: from choose(),
+ * `call`: on the call or in the script, `pin`: of his project, `his`: from hisLevel(), `said`: the levels his prompts of this task named and no rule decided.
+ * Such a one counts on a call, a lower one too. Without `least` the call decides and the pin only raises. With it the call only raises, and the pin, which
+ * is his word, stands instead of the table.
  */
-export const agentEffort = (least: unknown, table: unknown, call: unknown, pin: unknown): Effort | undefined =>
-  least ? higher(call, pin ?? higher(table, least)) : isEffort(call) ? call : higher(table, pin)
+export function agentEffort(least: unknown, table: unknown, call: unknown, pin: unknown, his?: unknown, said: readonly unknown[] = []): Effort | undefined {
+  if (isEffort(call) && said.includes(call)) return call
+  if (isEffort(his)) return his
+  return least ? higher(call, pin ?? higher(table, least)) : isEffort(call) ? call : higher(table, pin)
+}
 
 /** The saved workflows that a script starts by name. */
 export const startedByName = (script: string): string[] => [...new Set([...script.matchAll(/(?<![\w.])workflow\s*\(\s*['"]([\w-]+)['"]/g)].map(m => m[1]!))]

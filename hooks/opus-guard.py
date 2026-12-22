@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """opus-guard.py: gives each subagent its model and effort, and writes down which model really answered.
 
-PreToolUse on Agent: asks lib/model_mode.decide(), sets `model`, `effort` (his word first, then model_mode.effort()) and the
-`[model]` at the start of the title. A fork keeps its parent's model, and an agent type of a project or a plugin that the policy
-does not list keeps its own file's unless something speaks against it. It speaks only when the call asked for another model.
+PreToolUse on Agent: asks lib/model_mode.decide(), sets `model`, `effort` (model_mode.effort()) and the `[model]` at the start of the title. A fork keeps its
+parent's model, and an agent type of a project or a plugin that the policy does not list keeps its own file's unless something speaks against it. It speaks
+only when the call asked for another model or level.
+PreToolUse on a shell command with scripts/model-mode.py: only the lead stores what he said, and an answer of his to a question counts like a prompt.
 SubagentStop: tells lib/spawn_ledger how the run ended.
 
 Log: hooks/.telemetry/<sid>.model-routing.jsonl, one row `asked` per spawn and one row `answered` per finished agent, joined by
@@ -42,25 +43,20 @@ def log(sid: str, event: str, **fields) -> None:
 
 
 def facts(sid: str, cwd: object) -> dict:
-    """What decide() needs to know about this session: plan, his mode, the usage windows, whether his task is critical."""
+    """What decide() needs to know about this session: plan, his mode, what he named in this task, the usage windows, whether his task is critical."""
     name = "".join(c if c.isalnum() or c in "-_" else "_" for c in sid)[:120]  # written by prompt_hook.py
     task = model_state.load(model_state.state_dir() / f"{name}.turn.json").get("task")
     return {"tier": plan_tier.read()["tier"], "mode": model_state.active(sid, cwd), "usage": bool(usage_guard.state()["active"]),
-            "task": task.get("critical") if isinstance(task, dict) else None}
+            "said": tuple((model_state.session(sid).get("named") or {}).get("models") or ()), "task": task.get("critical") if isinstance(task, dict) else None}
 
 
-def his_effort(payload: dict) -> str | None:
-    """The level he set for every agent: with his words, or `max` with /effort. No settings file can hold that level, so he chose it
-    for now; a lower one is only his default for the main session, and the agents keep the one of their role."""
-    said = model_state.effort(str(payload.get("session_id") or ""))
-    if said:
-        return None if said == "usual" else said
-    return "max" if (payload.get("effort") or {}).get("level") == "max" else None
-
-
-def pin_effort(payload: dict) -> str | None:
-    """The level that he pinned this project with. What he says in this session goes before it."""
-    return None if model_state.effort(str(payload.get("session_id") or "")) else model_state.pin_effort(payload.get("cwd"))
+def levels(payload: dict) -> dict:
+    """What he set about effort: `of` for parts of the work, `level` for everything, `pin` of this project, `said`: named in this task and left to the lead.
+    `level` is also a `max` with /effort: no settings file can hold that one, so he chose it for now. A lower one is only his default for the main session."""
+    stored = model_state.session(str(payload.get("session_id") or ""))
+    level = (stored.get("effort") or {}).get("level")
+    return {"of": (stored.get("levels") or {}).get("of"), "level": level or ("max" if (payload.get("effort") or {}).get("level") == "max" else None),
+            "pin": None if level else model_state.pin_effort(payload.get("cwd")), "said": tuple((stored.get("named") or {}).get("levels") or ())}
 
 
 def spawn(payload: dict) -> dict:
@@ -71,10 +67,13 @@ def spawn(payload: dict) -> dict:
     sid, title, brief = str(payload.get("session_id") or ""), LABEL.sub("", str(call.get("description") or "")), call.get("prompt")
     policy = model_mode.load_policy()
     known = facts(sid, payload.get("cwd"))
-    failed = spawn_ledger.failed(sid, model_mode.role_of(policy, kind), title, brief)
+    role = model_mode.role_of(policy, kind)
+    failed = spawn_ledger.failed(sid, role, title, brief)
     got = model_mode.decide(policy, agent_type=kind, asked=call.get("model"), title=title, brief=brief, failed=failed, **known)
+    set_by_him = levels(payload)
+    his = model_mode.his_level(set_by_him["of"], set_by_him["level"], role, kind.lower(), got["critical"])
     least = model_mode.least_effort(policy, known["tier"])
-    change = {"effort": his_effort(payload) or model_mode.effort(least, got["effort"], call=call.get("effort"), pin=pin_effort(payload))}
+    change = {"effort": model_mode.effort(least, got["effort"], call=call.get("effort"), pin=set_by_him["pin"], his=his, said=set_by_him["said"])}
     if got["model"]:
         change = {"model": got["model"], "description": f"[{model_mode.family(got['model']) or got['model']}] {title}", **change}
     change = {k: v for k, v in change.items() if v}
@@ -86,7 +85,25 @@ def spawn(payload: dict) -> dict:
     out = {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": {**call, **change}}
     if got["raised"] or (call.get("model") and call["model"] != got["model"]):
         out["additionalContext"] = f"This agent runs on {got['model']} ({got['why']})."
+    elif call.get("effort") and change.get("effort") not in (None, call["effort"]):
+        out["additionalContext"] = f"This agent runs at `{change['effort']}` effort{': the owner set it' if his else ', the least on this plan unless the owner names a lower one'}."
     return {"hookSpecificOutput": out}
+
+
+def storing(payload: dict) -> dict:
+    """The lead is about to store what he meant (scripts/model-mode.py). An agent may not, and what he answered to a question since his last prompt is noted first."""
+    command = str((payload.get("tool_input") or {}).get("command") or "")
+    if not re.search(r"model-mode\.py\W+(?:set|ban|end|clear|haiku|sonnet|opus|fable)\b", command):
+        return {}
+    if payload.get("agent_id"):
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": "Only the main session stores what the owner said about models. Say in your report what you need."}}
+    from lib import model_intent, turns
+    for said in turns.messages(turns.transcript(payload), 6):
+        if not said.answer:
+            break
+        model_intent.note_answer(str(payload.get("session_id") or ""), payload.get("cwd"), said.text, said.said_before)
+    return {}
 
 
 def main() -> int:
@@ -100,6 +117,8 @@ def main() -> int:
                     agent=payload["agent_type"], model=run["model"], effort=run["effort"])
         elif payload.get("tool_name") in ("Agent", "Task"):
             answer = spawn(payload)
+        elif payload.get("hook_event_name") == "PreToolUse":
+            answer = storing(payload)
     except Exception as exc:  # noqa: BLE001 - without an answer the agent file's own model applies
         print(f"opus-guard: {type(exc).__name__}: {exc}", file=sys.stderr)
         answer = {}

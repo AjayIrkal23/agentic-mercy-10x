@@ -8,7 +8,7 @@ Programs run by a person, by CI, by a skill, or by the installer. None is a hook
 | `bump_tools.py` | raises the versions in `installer/tools.lock.json` to releases at least seven days old, with their hashes. Read what changed first |
 | `release.py` | says whether a commit can be a release, and signs the tag (`docs/RELEASING.md`) |
 | `statusline.py` | runs on every refresh, so it is one file and never raises |
-| `model-mode.py` | shows pin, modes, plan and usage guard; pins or clears one repository |
+| `model-mode.py` | shows pin, modes, plan and usage guard; pins or clears one repository; `set`, `ban` and `end` store what he meant when the prompt hook left it to the lead, and only what his own prompts named |
 | `codefind.py` | finds text, definitions, uses and package dependencies in a repository of any size without an index; its last line says what was covered. Needs `rg` and `ast-grep` |
 | `restore_sessions.py`, `restore_launch.py` | which sessions come back, and opening one. Success is the session's own sign of life, never the exit code of tmux: for seven weeks every restore was booked as done and none had worked. `--dry-run` first |
 | `vendor_skill.py` | copies third-party skills at a reviewed commit and applies our changes from `hooks/skills-sources.json`. Never edit a copied file: the next run replaces it. A tag that moved is refused until `<name> --ref <tag>`. Git runs with `core.autocrlf=false`, or every hash changes on Windows |

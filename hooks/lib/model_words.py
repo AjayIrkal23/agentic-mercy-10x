@@ -1,8 +1,7 @@
-"""model_words.py: the words of lib/model_intent: model names as he types them, and parts of the work.
+"""model_words.py: the words for lib/model_orders: the lists of those it knows, his spelling, model names, and one form for what he writes in several.
 
-clean(text)                      his typed words as tokens; a model is `@opus`, clause and sentence ends are ` , ` ` . ` ` ? `
-around(s, a, b)                  the rest of the sentence on both sides of s[a:b]
-part_of(left, right, several)    which part of the work a model is named for, from the words on both sides of it
+clean(text)   his typed words as tokens, in one form; a model is `@opus`, several in one breath are `@opus+@sonnet` ("and") or `@opus|@sonnet` ("or"), ends of
+              clauses and sentences are ` , ` ` . ` ` ? `
 """
 from __future__ import annotations
 
@@ -11,16 +10,51 @@ import re
 from lib import prompt_text
 
 MODELS = ("haiku", "sonnet", "opus", "fable")
-G = r"@(?:opus|sonnet|haiku|fable)"
+
+
+def _set(words: str) -> frozenset[str]:
+    return frozenset(words.split())
+
+
+LEVEL = {"max": "max", "maximum": "max", "highest": "max", "xhigh": "xhigh", "high": "high", "medium": "medium", "low": "low"}
+USE = _set("use using run running rerun go goto switch change move shift put bring keep stay stick continue start restart launch spawn spin take pick choose make set turn"
+           " want let lets give finish complete do work working try implement build fix redo prefer touch")
+ONLY = _set("only strictly always exclusively")
+ALL = _set("all every each everything everywhere anything anywhere")
+NOT = _set("dont not never no without stop avoid skip")
+END = _set("off remove end cancel disable drop clear leave quit exit over enough forget undo lift kill unpin notneeded")
+USUAL = _set("normal usual default defaults automatic automatically auto standard regular smart smartly routing")
+CHOOSES = _set("choose choosing choice decide decides deciding pick picking select selecting selection yourself itself")
+AGAIN = _set("back again return reset revert restore before was were")
+BREAK = _set(", and then but so because since plus while")
+FILL = _set("ok bro now please just properly directly inline instead also too it its this that them these those the my your you of to be in on with by at for from fully"
+            " completely yes yeah hey hi sir man here agents tasks task work job jobs session project prompt chat workflow workflows parallel multiple multi whole entire full"
+            " complete models model mode modes more ever any today hereafter level levels effort thinking must should isfine up down as one done me thing way own sessions mix"
+            " together both needed fast quick quickly asap early")
+WORDS = USE | ONLY | ALL | NOT | END | USUAL | AGAIN | FILL | {"allowed"}
+IN_USUAL = WORDS | CHOOSES | _set("how can they were you think best whatever right thanks")  # only in a clause that names no model
+AFTER = _set("for on in to the my your this that these those with by at from of as a an")  # what follows them belongs to them
+GOVERNS = AFTER - {"this", "these"} | NOT | _set("can could will would should may might must we they he she i you who which how why what when where if did does do is are was were be or :")
+STARTS = _set("use using go switch keep run do bring start restart make put please want stop dont no")  # a clause may begin with these although he left the comma out
+VERBS = _set("fix find check make add create implement build audit plan think review redesign design write start continue complete finish go change update remove delete test verify research"
+             " read look see tell give show deploy run commit push do dont keep move rename refactor improve investigate debug explain compare use put set get bring fill please want hope")
+LIMITS = _set("only not except rarely sparingly less sometimes when if where unless maybe mostly mainly for on in to")  # they make the clause before them smaller
+REASON = _set("it its i im my they we because")  # "sonnet only i am low on usage", but not "with max effort we can finish it"
+CLOSES = _set("bro please ok now man sir")
+STATES = _set("is are was were has had keeps costs cost takes took eats ate burns made makes broke fails did does doesnt gave gives wont cant limit usage quota didnt isnt")
+TIMES = _set("if when whenever once after unless")
+OTHERS = _set("he she they client clients customer customers user users people said says saying told tells tell asked text label title button caption heading tooltip placeholder api"
+              " bot chatbot readme docs suppose imagine example :")
+ASKS = _set("why who which how what did does is are was were explain compare count translate")
 
 # --- his spelling ------------------------------------------------------------------------------------------------- #
 _NOT_MODELS = {"opts", "opes", "opens", "onus", "ops", "oops", "bonus", "fables", "fabled"}
 _SPELL = {w: k for k, ws in {
     "only": "onky onyl olny onlt onlyy onlly ony", "use": "ues usee uuse utilize utilise yse uze",
-    "using": "suing usign usin uisng usng", "strictly": "striclty strictily stricly strictlly",
+    "using": "suing usign usin uisng usng", "strictly": "striclty strictily stricly strictlly", "should": "shoud shuld shoukd",
     "parallel": "parllel parlllel parellel paralell parrallel parallell parrlel", "agents": "agent subagents subagent agnets agnet",
-    "dont": "don't donot dnt", "effort": "efforts efort eforts effor effrot",
-    "rest": "remaining others", "project": "repo repository codebase", "workers": "worker helper helpers",
+    "dont": "don't donot dnt", "effort": "efforts efort eforts effor effrot", "project": "repo repository codebase",
+    "ok": "okay oke", "so": "soo", "you": "u", "your": "ur", "yourself": "urself",
 }.items() for w in ws.split()}
 # One slip of the finger in these is corrected. The second list holds the real words that are as near.
 _KEYS = ("switch", "change", "normal", "default", "automatic", "selection", "maximum", "medium", "remove", "disable")
@@ -52,191 +86,79 @@ def _word(w: str) -> str:
     return w
 
 
-# --- what a word stands for in its sentence ----------------------------------------------------------------------- #
-_UNIT = (r"(?:(?:day|hour|hr|minute|min|week|month|morning|afternoon|evening|night|weekend)s?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow"
-         r"|sprint|milestone|phase|(?:while|bit|moment|time being|some ?time)\b)")
-_HOW_LONG = r"(?:the|this|a|an|one|two|three|few|some|next|whole|entire|all|rest|of|coming|couple|full|half|my|today|tomorrow|\d+)"
-_TIME = re.compile(rf" (?:(?:for|until|till|upto|up to|during|on|over|within)(?: {_HOW_LONG})*|this|(?:the )?(?:whole|entire)|all)(?: {_UNIT})+"
-                   r"(?= (?:[.,?@]|$|(?:and|so|but|then|also|i|im|we|my|it|its|you|bro|please|ok|only|now|no|not|dont|use|using|because|as|for|with|on|in|until|till|nothing"
-                   r"|agents|everything|all|after|when|if|once|to|the|this|fix|make|do|complete|finish|continue|go)\b))")  # not "for the night shift page"
-_SHORT = re.compile(r" (?:while|bit|moment|time being|some ?time)$")
-# opus is an audio format, too: "the recordings are in opus", "opus, no mp3"
-_FORMAT = re.compile(r" (?:codecs?|mp3|aac|ogg|wav|webm|flac|m4a|bitrates?|kbps|khz|ffmpeg|webrtc) "
-                     r"| (?:audio|sound|voice|microphone|intercom|recordings?|speakers?)(?: \w+){0,3} (?:should|must|is|are|be|has|have|to|in|as|into|only|format)(?: (?:be|in|only|to|as|the))* @opus "
-                     r"| (?:convert|save|record|encode|compress|transcode|store)\w*(?: \w+){1,6} (?:to|in|as|into) (?:only )?@opus ")
-
-
-# `xhigh` as he may say it. Without a model beside it "extra effort" is a wish about the work, not a level.
-_XHIGH = re.compile(r" (?:(?:x|extra|very) high|xhigh)(?= (?:effort|thinking|reasoning) )")
-_BESIDE = re.compile(rf"( {G}(?: (?:agents|only|strictly|always|mode))*)(?: (?:,|with|and|on|at|in|using))*(?: (?:x high|xhigh)(?! (?:effort|thinking|reasoning) )| (?:an? )?extra effort)(?= )")
-
-
-# What he dictates for his page or his docs is no order: "write in the docs that the agents can run on @x", "the hint should say use high effort"
-_DICTATED = re.compile(r"( (?:write|mention|document|explain|add|put|state)(?: [^\s,]+){0,6}? (?:that|saying)(?! (?:you|i|we) )|(?<! you)(?<! i)(?<! we) (?:should|must|will|would) (?:say|read))(?= )"
-                       r".*?(?= [,.?](?: |$)| (?:and|then|but) (?:then )?(?:use|run|do|make|fix|start|take|go|put|set|keep) | ?$)")
-_QUOTED = re.compile(r"\b(says?|saying|reads?|text|label|title|tooltip|placeholder|caption|heading) ?:[^\n.?!]*")
-
-
-def _in_context(sentence: str) -> str:
-    """One sentence of clean(): a stated time becomes `today` ("for the rest of the week") or `for now` ("for a while"); `workers` are agents
-    only beside a model, because his own programs have workers; `@opus` is no model where he writes about sound."""
-    sentence = _DICTATED.sub(r"\1", sentence)
-    if "@opus" in sentence and _FORMAT.search(sentence):
-        sentence = sentence.replace("@opus", "opus")
-    sentence = _XHIGH.sub(" xhigh", sentence)
-    if "@" in sentence:
-        sentence = _BESIDE.sub(r"\1 with xhigh effort", sentence.replace(" workers ", " agents "))
-    return _TIME.sub(lambda m: " for now" if _SHORT.search(m[0]) else " today", sentence)
-
+# --- one form for what he writes in several ------------------------------------------------------------------------- #
+_G = r"@(?:opus|sonnet|haiku|fable)"
+_L = r"(?:max|maximum|highest|xhigh|high|medium|low)"
+_COUNT = r"(?:the|this|a|an|one|two|three|few|some|next|whole|entire|all|rest|of|coming|couple|full|half|my|\d+)"
+_SHORT = r"(?:hours?|hrs?|minutes?|mins?|day|morning|afternoon|evening|night|today|tonight|tomorrow(?: morning)?)"
+_LONG = r"(?:weeks?|months?|days|sprint|milestone|phase|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
+_FOR = r"(?:for|until|till|upto|up to|during|over|within)"
+_THEN = (r"(?= (?:[.,?@]|$|(?:and|so|but|then|also|i|im|we|my|it|its|you|bro|please|ok|only|now|no|not|dont|use|using|because|as|for|with|on|in|until|till|nothing|agents"
+         r"|everything|all|after|when|if|once|to|the|this|fix|make|do|complete|finish|continue|go|max|low|high|medium|effort)\b))")  # not "for the night shift page"
+_WHO = r"(?: agents| models?)?"
+# opus is an audio format, too
+_SOUND = re.compile(r" (?:codecs?|mp3|aac|ogg|wav|webm|flac|m4a|bitrates?|kbps|khz|ffmpeg|webrtc|audio|sound|microphone|intercom|recordings?|speakers?) ")
+_SAME = tuple((re.compile(rx), new) for rx, new in (
+    (r" (?:x|extra|very) high(?= )| extra(?= effort )", " xhigh"),
+    (r" (?:full|maximal|complete)(?= effort )", " max"),
+    (r" (?:remove|clear|delete|drop|lift) (?:(?:the|this|my) )?(?:(?:model|project) )?pin(?= )", " unpin"),
+    (r" make sure(?: (?:that|to|you|u|and))*(?= )| as well(?= )", " also"),
+    (r" (?:from (?:now|today|here|this point)(?: on(?:wards?)?)?|now onwards|here ?after|going forward|permanently|forever"
+     r"|(?:until|till|unless) i (?:say|tell|change|ask|want)(?: (?:it|so|you|stop|no|otherwise|something else))*)(?= )", " hereafter"),
+    (rf"(?: {_FOR}(?: {_COUNT})* {_SHORT}| (?:this|the whole|all) (?:day|morning|afternoon|evening|night)| tonight| today)+{_THEN}", " today"),
+    (rf" (?:{_FOR}(?: {_COUNT})*|(?:this|the)(?: whole| entire)?) {_LONG}{_THEN}", " hereafter"),
+    (r" for (?:a while|a bit|the moment|the time being|some ?time)(?= )", " now"),
+    (r" (?:so )?(?:now )?(?:what|all) (?:you|we|i) (?:\w+ ){1,5}?is(?= )", " ,"),                       # "what you have to do is"
+    (r" what i (?:said|told)(?: you)?(?= )", " thing"),
+    (r" (?:you |we )?dont (?:have|need) to(?: (?:use|run|be))?(?= )", " notneeded"),
+    (r" i (?:dont|do not|never) (?:want|need|like) (?:you|u) to(?= )", " dont"),
+    (r"(^|[.,?]| (?:bro|ok|so|and|then)) (?:can|could|will|would) (?:you|u) (?=(?:use|run|do|switch|go|start|make|put|turn|stop) )", r"\1 please "),
+    (rf" effort [:=,] (?={_L} )", " effort "),
+    (r" i (?:dont|do not|never) (?:want|need|like)(?: to(?: use| see)?)?(?= )", " no"),
+    (r" i (?:want|need|said|say|prefer|would like)(?: you)?(?: to)?(?: that)?(?= )", " want"),
+    (r" (?:has|have|need|needs) to(?= )", " must"),
+    (r" (?:is|are)(?: (?:now|any ?more))? not (?:needed|required|necessary)(?: any ?more)?(?= )| no longer (?:needed|required|necessary)(?= )", " notneeded"),
+    (r" (?:is|are)(?: (?:also|now|again|back))* (?:ok|fine|enough|allowed|good enough|sufficient)(?= )", " isfine"),
+    (r" you (?:can|may|could)(?: also| now)?(?= (?:stop|leave|remove|go|end|drop|turn|switch|shut|choose|decide|pick) )", ""),
+    (r" (?:turn|switch|shut) (?:off|down)(?= )| get rid of(?= )", " off"),
+    (r" no need (?:of|for|to use|to run)(?= )| no longer(?= )| no more(?= )", " no"),
+    (r" (?:the )?models? (?:and|or|,) (?:the )?effort(?: both)?(?= )", " models+effort"),
+    (rf" from (?:the )?(?:{_G}|{_L}){_WHO}(?= (?:back |over )?(?:to|into) (?:the )?(?:{_G}|{_L}))", ""),    # "from @x to @y"
+    (rf" (?:replace|swap|exchange|change|switch|turn) (?:\w+ ){{0,3}}?{_G}{_WHO} (?:with|by|for|to|into) (?={_G})", " use "),
+    (rf" (?:instead of|rather than|in place of) (?:the )?(?:{_G}|{_L}(?: effort)?){_WHO}(?= )", ""),        # "@y instead of @x"
+    (rf"( {_G}(?: (?!not )\w+){{0,3}})(?: ,)?(?: and| but)? not (?:on |in |with )?{_G}{_WHO}(?= (?:[.,?]|and|but|bro|please|ok|now) | $)", r"\1"),  # "@y not @x"
+    (rf" (?:(?:dont|do not|never) (?:use |want |need )?anything|nothing|no (?:other )?(?:models?|agents)|none)(?: else)? (?:but|other than|else than|except|besides|than|apart from) (?={_G})",
+     " use only "),
+    (r"(?: ,)?(?: and)? nothing else(?= )", ""),
+    (rf" pin (?:(?:this|the|my) )?project (?:to|on|with) (?={_G})", " for this project use "),
+    (rf" ({_G}){_WHO} (?:should|must) be used(?= )", r" use \1"),
+    (rf"( {_G})(?: ,)? and (?={_G})", r"\1+"),
+    (rf"( {_G})(?: ,)? or (?={_G})", r"\1|"),
+    (rf"(?<! not)(?<! no)(?<! dont use)( {_G}) , (?=@[a-z+|@]+ (?:[.,?]|$|and |only |smartly |both |together ))", r"\1+"),  # but "not @x, @y"
+))
 
 _NOT_A_NAME = re.compile(r"(?<!\S)/[\w:-]+|\b[a-z0-9]*_\w*|\bclaude-[a-z]+-\d[\w.-]*|\b(?:opus|sonnet|haiku|fable)-[a-z]\w*"
                          r"|\b(?!claude)\w+-(?:opus|sonnet|haiku|fable)\b")  # /commands, model ids, "opus-guard", "non-opus"
 
 
 def clean(text: str) -> str:
-    """His typed words, one space between tokens; ` . `, ` ? ` and ` , ` mark sentence and clause ends."""
-    text = _QUOTED.sub(r"\1 ", _NOT_A_NAME.sub(" ", prompt_text.own_words(text)))
+    """His typed words, one space between tokens. A colon stays a token: what follows it may be a text for his page."""
+    text = _NOT_A_NAME.sub(" ", prompt_text.plain(prompt_text.own_words(text)))
     text = re.sub(r"\betc\.", "etc", re.sub(r"\bsub[ -]agents?\b", "agents", text))
     out: list[str] = []
-    for t in re.findall(r"[a-z0-9']+(?:\.\d+)*|\?|[.!;\n]|[,:&/]", text):
-        t = "." if t in "!;\n" else "," if t in ",:&/" else _word(t)
+    for t in re.findall(r"[a-z0-9']+(?:\.\d+)*|\?|[.!;\n]|[,&/:]", text):
+        t = "." if t in "!;\n" else "," if t in ",&/" else t if t == ":" else _word(t)
         if t.startswith("@") and out and out[-1] == "claude":
             out.pop()
         if re.fullmatch(r"\d(?:\.\d+)?", t) and out and out[-1].startswith("@"):
             continue  # "opus 5.6"
         if not (t in ".,?" and out and out[-1] in ".?"):
             out.append(t)
-    s = (" " + " ".join(out) + " ").replace(" do not ", " dont ")
-    return "".join(map(_in_context, re.split(r"(?<= [.?])(?= )", s)))
-
-
-def around(s: str, a: int, b: int) -> tuple[str, str, bool]:
-    """The rest of the sentence before s[a:b] and after it, and whether the sentence asks."""
-    start = max(s.rfind(" . ", 0, a), s.rfind(" ? ", 0, a))
-    left = s[start + 2 if start >= 0 else 0:a]
-    left = left if len(left) < 300 else " ... " + left[-300:].split(" ", 1)[1]
-    ends = [e for e in (s.find(" . ", b), s.find(" ? ", b)) if e >= 0]
-    end = min(ends) if ends else len(s) - 1
-    return left, s[b:end + 1][:300], s[end:end + 3] == " ? "
-
-
-# --- one form for what he writes in several ----------------------------------------------------------------------- #
-_AGENTS = r"(?: agents| models?)?"
-_RENEWED = tuple((re.compile(rx), new) for rx, new in (
-    (rf" from (?:the )?{G}{_AGENTS}(?= (?:back |over )?(?:to|into) (?:the )?{G})", ""),                       # "from @x to @y"
-    (rf" (?:replace|swap|exchange|change|switch|turn) (?:\w+ ){{0,3}}?{G}{_AGENTS} (?:with|by|for|to|into) (?={G})", " use "),
-    (rf" (?:instead of|rather than|in place of)(?: \w+)?? {G}{_AGENTS}(?= )", ""),                             # "@y instead of @x"
-    (rf" (?:(?:i |we )?(?:dont|do not|never) (?:\w+ ){{0,3}}?anything|nothing|no (?:other )?(?:models?|agents)|none)(?: else)? (?:but|other than|else than|except|besides|than|apart from) (?={G})",
-     " use only "),
-    (rf" pin (?:(?:this|the|my) )?project (?:to|on|with) (?={G})", " for this project use "),
-    (rf" (?:every|all|each)(?: (?:the|my))? agents (?:in|of|for) (?:this|the)(?: whole)? project stays? (?:on|in|with) (?={G})", " for this project use "),
-    (rf" make sure (?:that )?(?=(?:only )?{G}{_AGENTS} (?:is|are|does|do|will) )", " use "),
-    (rf" ({G}){_AGENTS} (?:should|must|has to|have to) be used(?= )", r" use \1"),
-    (rf"(?:^|(?<= [.,])) (?:the|this) project (?:always|only)(?= {G})", " for this project use only")))
-
-
-def renewed(s: str) -> str:
-    """The sentence without the model that he wants replaced, and "nothing but @x" as "only @x"."""
-    for rx, new in _RENEWED:
+    s = (" " + " ".join(out) + " ").replace(" do not ", " dont ").replace(" ok ? ", " . ")
+    s = "".join(x.replace("@opus", "opus") if "@opus" in x and _SOUND.search(x) else x for x in re.split(r"(?<= [.?])(?= )", s))
+    for rx, new in _SAME:
         s = rx.sub(new, s)
-    return s
+    return re.sub(r" {2,}", " ", s)
 
 
-# --- parts of the work, as policy roles --------------------------------------------------------------------------- #
-_PARTS = (
-    ("plan", r"plan\w*|spec\w*|architect\w*|orchestrat\w*|co ?ordinat\w*|cordinat\w*|brainstorm\w*"),
-    ("design", r"design\w*|ui|ux|uiux|creative|mascot|animations?|visuals?|logo"),
-    ("impl", r"imp?l?[aeo]?m[a-z]*t[a-z]*|impl|cod(?:e|ing|er)|build\w*|develop\w*|fix\w*|refactor\w*|frontend|backend"),
-    ("review", r"review\w*|santa|breaker"), ("audit", r"audit\w*"), ("verify", r"verif\w*|test\w*|qa|checking"),
-    ("debug", r"debug\w*"), ("security", r"security|secruity"), ("research", r"research\w*"),
-    ("media", r"videos?|voice|films?|media"), ("release", r"deploy\w*|releases?"), ("default", r"docs?|documentation|clean ?up"),
-)
-_ANY = "|".join(x for _, x in _PARTS)
-_PART_RX = re.compile(r"\b(?:" + "|".join(f"(?P<{n}>{rx})" for n, rx in _PARTS) + r")\b")
-_REST = r"\b(?:rest|everything else|all other|anything else|other(?! tha?en?)|each step|every step)\b"
-_HARD = r"\b(?:(?:very|most|really|super|only) (?:complex|hard|difficult|critical|tough|big|large)|toughest|hardest|complex (?:tasks?|jobs?|work)|hard (?:tasks?|jobs?|work)|if (?:only if )?needed|only if|(?:hard|complex|tough|critical)(?: ones)?(?= [.,]| $)|(?:hard|difficult|critical|important|tricky|complex)(?:est)? (?:parts?|bits?|pieces?|decisions?|things))\b"
-_EASY = r"\b(?:easy|simple|small|basic|normal)(?: and \w+)?(?: (?:tasks?|jobs?|work|ones|things)|(?= [.,]| $))"
-_TAKES = re.compile(rf"^ (?:agents )?(?:(?:can|should|will|to) )?(?:(?:do|does|handles?|takes?|gets?) )?(?:(?:the|all) )*(?:(?P<hard>{_HARD})|{_EASY}|{_REST})")
-_WHEN = re.compile(r"^ (?:only )?(?:when|if|where) (?:\w+ ){0,4}?(?:needed|required|necessary|critical|complex|hard|tough|big|large|important) ")
-_LIST = re.compile(r"^((?: (?:the|all|my|this|every|each|any|only|very|properly|end|to|and|in|,|creating|create|think|about|writing|write|doing"
-                   rf"|frontend|complex|proper|whole|main|a|an|of|your|\d+|{_ANY}))+)(?: |$)")
-_TRAILING = re.compile(rf"((?: (?:the|all|and|part|work|side|checks?|both|,|{_ANY}))+)"
-                       r"(?: (?:should|must|can|could|you|to|also|always|go|goes|give|given|be|is|both|on|in|with|by|using|do|done|keep|use|it|this|that|them|everything))* $")
-_NEXT = re.compile(rf"^ for (?:(?!and |then |but |, )\S+ ){{1,5}}(?:use|using|in|on|with) {G}")  # "... for the rest use @sonnet": that is about sonnet
-_PERSON = re.compile(r"^ (?:implement[eo]rs?|reviewers?|planners?|designers?|coders?|builders?|breakers?|auditors?|testers?|agents) ")
-
-
-def _roles(span: str) -> list[str]:
-    seen: list[str] = []
-    for m in _PART_RX.finditer(span):
-        if m.lastgroup and m.lastgroup not in seen:
-            seen.append(m.lastgroup)
-    return seen
-
-
-def part_of(left: str, right: str, several: bool) -> list[str]:
-    """Policy roles, "*" (the rest) or "critical" that this mention is for; [] when it is for the whole task."""
-    if _WHEN.match(right):
-        return ["critical"]
-    if m := _TAKES.match(right):  # "let @opus handle the difficult things and @sonnet the easy ones"
-        return ["critical"] if m["hard"] else ["*"]
-    does = re.match(r"^ (?:agents )?(?:does|handles|takes|(?:can|should|will|to) (?:do|handle|take)) (.*)$", right) or left.endswith(" let ") and re.match(
-        r"^ (?:agents )?(?:do|handle|take) (.*)$", right)
-    if does and (parts := _ahead(does.group(1))):
-        return parts
-    if re.match(r"^ to (?:understand|think|research)(?: ,)? (?:and|or) plan ", right):
-        return ["plan"]
-    if re.match(r"^ (?:agents )?(?:for|on) (?:all|everything|each)\b(?! other)", right):
-        return []
-    ahead = re.match(r"^ (?:(?:agents|parallel|models?|max|smartly|only|just|but|properly|multiple|\d+|also|from (?:the )?next step) )*"
-                     r"(for|as|to|and|in) (.*)$", right)
-    if ahead and ahead.group(1) in ("for", "as") and not _NEXT.match(right) and (parts := _ahead(ahead.group(2))):
-        return parts
-    if _PERSON.match(right) and (parts := _roles(right.split(" agents ")[0][:20])):
-        return parts
-    before = re.split(rf" [.?] |({G})", left)
-    behind = before[-1]
-    if len(before) > 1 and before[-2] and re.match(r"^ (?:agents )?(?:for|to|on|in|and) ", behind):  # "@opus for the plan, and code with ...": the
-        behind = " " + " , ".join(behind.split(" , ")[1:]) if " , " in behind else behind              # first clause belongs to the model before it
-    at = [m.start() for m in re.finditer(r" for(?=all | )", behind)]
-    near = behind[at[-1]:] if at else ""
-    if near and len(near.split()) <= 14 and (parts := _span(near)):
-        return parts
-    if re.search(_REST + r"(?: \w+){0,4} $", behind):
-        return ["*"]
-    if re.search(_HARD + r"(?: ,)?(?: then)?(?: use)? $", behind):
-        return ["critical"]
-    if re.search(_HARD, behind) and re.search(r" (?:that|this|it|which)(?: one)?(?: \w+){0,3} (?:to|on|with) $", behind):
-        return ["critical"]
-    if several or re.search(rf" (?:all|the) (?:the )?(?:{_ANY}) (?:work|part|side|stuff) (?:\w+ ){{0,5}}$", behind):
-        if (named := _TRAILING.search(behind)) and (parts := _roles(named.group(1) + " ")):
-            return parts
-        if ahead and not ahead.group(2).startswith("for "):
-            return _ahead(ahead.group(2))
-    return []
-
-
-def _span(near: str) -> list[str]:
-    if re.search(_HARD, near):
-        return ["critical"]
-    if re.search(_REST + "|" + _EASY + r"|^ forall", near):
-        return ["*"]
-    return _roles(near)
-
-
-def _ahead(text: str) -> list[str]:
-    """The parts at the start of the words that follow `for` / `as` / `to` / `and`."""
-    stop = re.search(rf" (?:[.?]|{G}|use|using|then)(?: |$)", " " + text)
-    span = (" " + text)[:stop.start() if stop else None] + " "
-    if stop and stop.group(0).startswith(" @") and re.search(r" (?:with|by|on|to|in|is) $", span) and (cut := max(span.rfind(" , "), span.rfind(" and "))) > 0:
-        span = span[:cut] + " "  # "@opus for the plan and code with @sonnet": the last part is the next model's
-    span = span[:90]
-    if re.match(r" (?:this|it|the whole|whole) (?!plan|spec|audit|review|design)", span):
-        return []
-    if re.match(rf" (?:the |all )*(?:{_REST}|{_EASY})", span):
-        return ["*"]
-    listed = _LIST.match(span)
-    parts = _roles(listed.group(1) + " ") if listed else []
-    if re.search(_HARD, span[:50]) and not (parts and " very " not in span[:50]):
-        return ["critical"]
-    return parts
+__all__ = ["MODELS", "clean"]

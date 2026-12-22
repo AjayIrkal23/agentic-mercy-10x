@@ -17,11 +17,13 @@ export type Policy = {
 export type Ban = { model: string; roles: string[]; but?: string[]; since?: number; task?: boolean }
 /**
  * `active` of state/model-modes/sessions/<sid>.json (hooks/lib/model_state.py). Bans alone have the scope `ban` and no model. `since`: in
- * seconds. `tied`: he named the thing it is for, so it is not about agents that run already.
+ * seconds. `parts`: by role, agent type, `critical` or `*` (the rest). `tied`: he named the thing it is for ("for this page"), so it is not about
+ * agents that run already.
  */
 export type Mode = { model?: string | null; scope: string; since?: number; tied?: boolean; parts?: Record<string, string>; among?: string[]; no?: Ban[] }
 export type Run = { role?: string; ok?: boolean | null; why?: string; words?: string[]; files?: string[] }
-export type Known = { asked?: string; tier: string; mode?: Mode; failed?: string; usage: boolean; listed?: boolean }
+/** `kind`: the agent type in lower case. `said`: the models his prompts of this task named and no rule decided; the lead may use them. */
+export type Known = { asked?: string; tier: string; mode?: Mode; failed?: string; usage: boolean; listed?: boolean; kind?: string; said?: readonly string[] }
 /** No model or effort: the agent keeps what its own file says. */
 export type Choice = { model?: string; effort?: string; why: string; role: string; raised: boolean }
 
@@ -108,13 +110,22 @@ export function failedBefore(runs: readonly Run[], role: string, title: string |
 const named = (mode: Mode | undefined): string[] =>
   [mode?.model, ...Object.values(mode?.parts ?? {}), ...(mode?.among ?? [])].filter((m): m is string => !!m)
 
-/** The model his mode gives this role. A model he named and the lead asks for goes before "the rest" (`*`). */
-function hisWord(mode: Mode | undefined, role: string, critical: boolean, want: string | undefined): string | undefined {
+/** What he said about this part of the work: about this agent type, the hard part, or this kind of work. "The rest" (`*`) is not a part. */
+const part = (of: Record<string, string>, role: string, kind: string, critical: boolean): string | undefined =>
+  of[kind] ?? (critical ? of['critical'] : undefined) ?? of[role]
+
+/** The level he set for this agent: `of`, for parts of the work, before `level`, the one for everything. Undefined when he set none (`usual` is none). */
+export const hisLevel = (of: Record<string, string> | undefined, level: string | undefined, role: string, kind: string, critical: boolean): string | undefined =>
+  part(of ?? {}, role, kind, critical) ?? (level === 'usual' ? undefined : level) ?? of?.['*']
+
+/** The model his words give this agent. One that his prompts of this task named without a rule for whom counts when the lead asks for it. */
+function hisWord(k: Known, role: string, critical: boolean, want: string | undefined): string | undefined {
+  if (want !== undefined && k.said?.includes(want)) return want
+  const mode = k.mode
   if (!mode || mode.scope === 'ban') return undefined
   if (mode.scope !== 'part') return mode.model ?? undefined
   const parts = mode.parts ?? {}
-  const exact = (critical ? parts['critical'] : undefined) ?? parts[role]
-  return exact ?? (parts['*'] !== undefined && want !== undefined && named(mode).includes(want) ? want : parts['*'])
+  return part(parts, role, k.kind ?? '', critical) ?? (parts['*'] !== undefined && want !== undefined && named(mode).includes(want) ? want : parts['*'])
 }
 
 /**
@@ -136,22 +147,24 @@ export function choose(policy: Policy, role: string, words: string | undefined, 
   let settled = raised
   let want = family(k.asked)
   const exact = k.asked && want === undefined && k.asked !== 'inherit' ? k.asked : undefined
-  const his = hisWord(k.mode, role, words !== undefined, want)
+  const his = hisWord(k, role, words !== undefined, want)
+  const open = his !== undefined && his === want && k.said?.includes(his) === true
   const here = (roles: string[] | undefined): boolean => (roles ?? []).some(r => r === '*' || r === role || (r === 'critical' && words !== undefined))
-  const no = (k.mode?.no ?? []).filter(b => here(b.roles) && !here(b.but)).map(b => b.model)
+  const no = (k.mode?.no ?? []).filter(b => here(b.roles) && !here(b.but) && !(open && b.model === his)).map(b => b.model)
   const among = k.mode?.among
   if (k.listed === false && !raised && his === undefined && !no.length && !among && want === undefined && exact === undefined)
     return { why: 'its own file', role, raised }
   if (his !== undefined) {
     model = his
-    why = `owner: ${k.mode!.scope} ${his}`
+    why = `owner: ${open ? 'named' : k.mode!.scope} ${his}`
     settled = true
   } else {
     if (exact !== undefined) return { model: exact, effort, why: 'unknown model id kept', role, raised }
     if (want !== undefined) {
+      const onTheCall = want
       if (want === policy.owner_only && !named(k.mode).includes(want)) want = ORDER[rank(want) - 1]!
       model = want
-      why = 'named on the call' + (raised ? ` (${why})` : '')
+      why = (want === onTheCall ? 'named on the call' : `${onTheCall} only when the owner names it`) + (raised ? ` (${why})` : '')
       settled ||= named(k.mode).some((m) => low(m, t.ceiling) === low(want!, t.ceiling))
     }
     if (among?.length) {

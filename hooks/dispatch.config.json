@@ -27,6 +27,7 @@
       {"id": "memory-note", "tools": "Agent|Task|Workflow", "cmd": ["{PY}", "{HOOKS}/memory-note.py"]},
       {"id": "memory-note-shell", "tools": "Bash|PowerShell", "command_re": "\\b(vitest|jest|playwright|tsc|pytest|webpack|turbo|gradlew?|graphify|esbuild|test|build|typecheck)\\b", "cmd": ["{PY}", "{HOOKS}/memory-note.py"]},
       {"id": "opus-guard", "tools": "Agent|Task", "cmd": ["{PY}", "{HOOKS}/opus-guard.py"]},
+      {"id": "model-store", "tools": "Bash|PowerShell", "command_re": "model-mode\\.py", "cmd": ["{PY}", "{HOOKS}/opus-guard.py"], "_note": "only the lead stores what the owner said about models"},
       {"id": "workflow-model-guard", "tools": "Workflow", "cmd": ["{PY}", "{HOOKS}/workflow-model-guard.py"]}
     ],
     "post-tool-use": [

@@ -125,7 +125,29 @@
     {"want": "opus/-", "role": "default", "listed": false, "mode": {"model": "opus", "scope": "only"}},
     {"want": "opus/-", "role": "default", "listed": false, "mode": {"model": null, "scope": "ban", "no": [{"model": "sonnet", "roles": ["*"]}]}},
     {"want": "opus/xhigh", "role": "default", "listed": false, "words": "refund"},
-    {"want": "opus/xhigh", "role": "default", "listed": false, "failed": "said FAIL"}
+    {"want": "opus/xhigh", "role": "default", "listed": false, "failed": "said FAIL"},
+    {"want": "sonnet/xhigh", "role": "impl", "kind": "frontend-implementor-specialist", "mode": {"model": "opus", "scope": "part", "parts": {"backend-implementor-specialist": "opus"}}},
+    {"want": "opus/xhigh", "role": "impl", "kind": "backend-implementor-specialist", "mode": {"model": "opus", "scope": "part", "parts": {"backend-implementor-specialist": "opus", "*": "sonnet"}}},
+    {"want": "sonnet/xhigh", "role": "impl", "kind": "backend-implementor-specialist", "words": "refund", "mode": {"model": "opus", "scope": "part", "parts": {"backend-implementor-specialist": "sonnet", "critical": "opus"}}},
+    {"want": "sonnet/xhigh", "role": "default", "asked": "sonnet", "said": ["sonnet"], "mode": {"model": "opus", "scope": "only"}},
+    {"want": "opus/xhigh", "role": "default", "said": ["sonnet"], "mode": {"model": "opus", "scope": "only"}},
+    {"want": "opus/xhigh", "role": "default", "asked": "haiku", "said": ["sonnet"], "mode": {"model": "opus", "scope": "only"}},
+    {"want": "fable/xhigh", "role": "plan", "asked": "fable", "said": ["fable"], "usage": true},
+    {"want": "opus/medium", "role": "plan", "tier": "pro", "asked": "fable", "said": ["fable"]},
+    {"want": "sonnet/xhigh", "role": "impl", "asked": "sonnet", "said": ["sonnet"], "mode": {"model": null, "scope": "ban", "no": [{"model": "sonnet", "roles": ["*"]}]}},
+    {"want": "opus/xhigh", "role": "impl", "said": ["sonnet"], "mode": {"model": null, "scope": "ban", "no": [{"model": "sonnet", "roles": ["*"]}]}}
+  ],
+  "level": [
+    {"want": null, "role": "impl"},
+    {"want": "max", "role": "impl", "level": "max"},
+    {"want": null, "role": "impl", "level": "usual"},
+    {"want": "low", "role": "explore", "level": "max", "of": {"explore": "low"}},
+    {"want": "max", "role": "impl", "level": "max", "of": {"explore": "low"}},
+    {"want": null, "role": "impl", "of": {"explore": "low"}},
+    {"want": "high", "role": "impl", "of": {"explore": "low", "*": "high"}},
+    {"want": "low", "role": "impl", "kind": "frontend-implementor-specialist", "of": {"frontend-implementor-specialist": "low", "impl": "high"}},
+    {"want": "max", "role": "impl", "critical": true, "of": {"critical": "max", "impl": "high"}},
+    {"want": "high", "role": "impl", "of": {"critical": "max", "impl": "high"}}
   ],
   "effort": [
     {"want": "xhigh", "tier": "ultra", "table": "xhigh"},
@@ -143,6 +165,12 @@
     {"want": null, "tier": "max5"},
     {"want": "xhigh", "tier": "pro", "table": "medium", "pin": "xhigh"},
     {"want": "high", "tier": "api", "table": "high", "pin": "medium"},
-    {"want": "low", "tier": "max5", "table": "medium", "pin": "xhigh", "call": "low"}
+    {"want": "low", "tier": "max5", "table": "medium", "pin": "xhigh", "call": "low"},
+    {"want": "medium", "tier": "ultra", "table": "xhigh", "call": "medium", "said": ["medium"]},
+    {"want": "xhigh", "tier": "ultra", "table": "xhigh", "call": "low", "said": ["medium"]},
+    {"want": "xhigh", "tier": "ultra", "table": "xhigh", "said": ["medium"]},
+    {"want": "low", "tier": "ultra", "table": "xhigh", "his": "low"},
+    {"want": "max", "tier": "ultra", "table": "xhigh", "call": "medium", "his": "max"},
+    {"want": "medium", "tier": "ultra", "table": "xhigh", "call": "medium", "his": "max", "said": ["medium"]}
   ]
 }

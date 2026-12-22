@@ -31,10 +31,12 @@ def _coverage(payload: dict) -> str:
 
 
 def _mode(payload: dict) -> str:
-    from lib import model_intent, model_state
+    from lib import model_lines, model_state
     sid = str(payload.get("session_id") or "")
-    mode, level = model_intent.active(sid, str(payload.get("cwd") or "")), model_state.effort(sid)
-    return " ".join(filter(None, (mode and model_intent.describe(mode), level and level != "usual" and model_intent.describe_effort(level))))
+    mode, stored = model_state.active(sid, str(payload.get("cwd") or "")), model_state.session(sid)
+    his = stored.get("effort") or {}
+    level = his.get("level") not in (None, "usual") and model_lines.describe_effort(his["level"], his.get("until"))
+    return " ".join(filter(None, (mode and model_lines.describe(mode), level, model_lines.describe_levels(stored.get("levels")))))
 
 
 def _problem(_payload: dict) -> tuple:

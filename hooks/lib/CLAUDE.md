@@ -13,7 +13,7 @@ What several hooks need. Standard library only, no work at import time.
 | `live_change.py`, `admin_tools.py`, `databases.py`, `dev_target.py`, `push_target.py`, `run_files.py`, `shell_steps.py` | what a command changes elsewhere, and which level it is; programs that manage a machine or an account, and which of their calls only read; where a database is, by the project's `.env`; whether every target of a deploy is named dev; which branch a push lands on; the script files a line runs; the steps of a line, and where a statement is over |
 | `shell_writes.py`, `scripted_writes.py` | the files that a shell command names itself as the ones it writes, read as its shell reads it; the same for a Python or JavaScript program in it |
 | `critical_words.py`, `agent_hint.py` | an order that is hard to undo; the optional agent line, off by default |
-| `model_*.py`, `effort_words.py`, `task_score.py`, `workflow_script.py` | model and effort: the rule (`model_mode.py`), the stored modes and their way into the session id that comes after `/clear` (`model_carry.py`), what his words say, critical briefs, workflow scripts |
+| `model_*.py`, `task_score.py`, `workflow_script.py` | model and effort: the rule (`model_mode.py`), what is stored (`model_state.py`, `model_pin.py`) and its way into the session id that comes after `/clear` (`model_carry.py`); his words in one form (`model_words.py`) and the orders in them that cannot be misread (`model_orders.py`), noted per prompt (`model_intent.py`); what the lead hears (`model_lines.py`); critical briefs, workflow scripts |
 | `spawn_ledger.py`, `plan_tier.py`, `usage_guard.py` | whose work failed; the plan of this login; is a rate window nearly used up |
 | `turn_evidence.py`, `turn_checks.py`, `turn_types.py`, `turn_links.py`, `turn_env.py`, `task_items.py` | finish check: what the turn changed and ran; the project's own checks; the type check, with the callers of a changed package; who uses a changed file, which tests belong to it, who else is changing files; the room, tools and containment; the open items of a task |
 | `gate_state.py`, `breadcrumb.py`, `hook_telemetry.py` | small files per session; the line about the last session; the log |
@@ -45,6 +45,8 @@ What several hooks need. Standard library only, no work at import time.
   it loads nothing beside the file and text parts of the standard library.
 - `shell_writes.py`: with patterns over the whole text two of three first stops were wrong, because a file that is only read, imported or checked stands beside the one that
   is written, and a scratch folder is made by the same command. So it reads step by step, and what it cannot tell passes.
+- `model_orders.py`: a clause counts only when every word of it is in the lists of `model_words.py`. Do not add a pattern for a sentence that it leaves to the lead: "docs on low effort"
+  once put the whole session on `low`, and a wrong hit costs more than a line. A new word belongs in a list only when it can never be the thing he talks about.
 - The rule in `model_mode.py` exists again in the mod (`modelcaps.ts`): change both, and `../tests/fixtures/model_cases.json`.
 - `gate_state.py` takes no lock, so two calls at one moment may both be "first". What has to be counted goes through `platform.locked_update`.
 - `platform.atomic_write` protects readers from half a file, not from a power cut.

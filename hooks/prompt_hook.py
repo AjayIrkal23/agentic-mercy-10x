@@ -192,8 +192,10 @@ def facts(payload: dict) -> list[str]:
         said.append("mode")
     elif mode.get("scope") in ("only", "project", "part", "ban"):  # set in an earlier session or for the whole repository
         once("mode", model_intent.describe(mode))
-    if level := mode.get("effort") or mode.get("effort_unclear"):
-        out.append(model_intent.describe_effort(level, unclear="effort" not in mode))
+    if mode.get("effort"):
+        out.append(model_intent.describe_effort(mode["effort"], mode.get("effort_until")))
+    if mode.get("open"):  # he names a model or a level, and only the lead can tell what he means
+        out.append(model_intent.describe_open(mode["open"], mode["force"]))
     if critical or step:
         files = payload.get("attachments")
         images = len(files) if isinstance(files, list) else len(re.findall(r"\[Image #\d+\]", text))

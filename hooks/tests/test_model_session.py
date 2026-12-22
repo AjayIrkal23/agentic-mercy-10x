@@ -28,7 +28,7 @@ def say(tmp_path, monkeypatch):
     def _say(text, sid="s1"):
         got = I.note_prompt(sid, str(repo), text)
         now = I.active(sid, str(repo))
-        assert now == ({k: v for k, v in got.items() if k not in ("changed", "effort", "effort_unclear")} if got and got["scope"] not in ("off", None) else None)
+        assert now == ({k: v for k, v in got.items() if k not in ("changed", "effort", "effort_until", "open", "force")} if got and got["scope"] not in ("off", None) else None)
         stored = tmp_path / "state" / "model-modes" / "sessions" / f"{sid}.json"
         assert now == (json.loads(stored.read_text(encoding="utf-8"))["active"] if stored.exists() else None)  # the mod reads only the file
         return got and (got["model"], got["scope"], got["changed"])
@@ -37,6 +37,8 @@ def say(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "time", SimpleNamespace(time=lambda: time.time() + shift[0]))
     _say.later = lambda minutes: shift.append(shift.pop() + 60 * minutes)
     _say.now = lambda sid="s1": I.active(sid, str(repo))
+    _say.lead = lambda want, sid="s1": S.said(sid, str(repo), want, by_lead=True)  # what scripts/model-mode.py stores
+    _say.named = lambda sid="s1": (S.session(sid).get("named") or {}).get("models", [])
     return _say
 
 
@@ -80,7 +82,7 @@ def test_a_project_mode_is_there_in_the_next_session_and_not_in_another_reposito
 
 @pytest.mark.parametrize("text,stays", [
     ("everything back to default", True), ("back to default", True), ("go back to normal and then fix the total row of the depot page, it adds the tax twice", True),  # may be about his page
-    ("make it back to normal", True), ("back to normal", False), ("ok back to normal please", False), ("no more opus only", False), ("agents back to normal", False),
+    ("make it back to normal", True), ("back to normal", False), ("ok back to normal please", False), ("no more sonnet only", True), ("agents back to normal", False),
     ("use default model selection", False), ("back to normal in this project", False), ("everything back to normal for this project please", False), ("unpin this project", False),
     ("the project is back to normal now", True), ("reset the project", True), ("go back to the default project", True), ("make this project normal again", True)])
 def test_the_pin_of_a_project_falls_only_with_clear_words(say, text, stays):
@@ -93,34 +95,39 @@ def test_the_pin_of_a_project_falls_only_with_clear_words(say, text, stays):
 
 def test_a_part_leaves_the_rest_to_the_standing_mode(say):
     say("opus only")
-    say("use fable for the plan")
+    assert say("use fable for the plan") == ("opus", "only", False)  # the words alone change nothing
+    say.lead({"model": "fable", "scope": "part", "parts": {"plan": "fable"}})
     assert say.now()["parts"] == {"*": "opus", "plan": "fable"}
+    say.later(90)
+    say(LONG)
+    assert say.now()["scope"] == "only"
+
+
+def test_the_words_that_end_the_pin_name_its_model(say):
+    say("use opus for this project")
+    say("no more opus only")
+    assert say.now("s2") is None
 
 
 def test_a_model_he_names_unclearly_is_left_to_the_lead(say):
-    assert I.parse("the start page needs taste, maybe fable") is None
-    assert say("the start page needs taste, maybe fable") == ("fable", "part", True)
-    assert "`model` set on a call counts" in I.describe(say.now())
-    run = {"agent_type": "frontend-uiux-designer", "title": "Start page", "mode": say.now()}
-    policy = M.load_policy()
-    assert M.decide(policy, asked="fable", usage=True, **run)["model"] == "fable"  # without his mention this would be opus
-    assert M.decide(policy, **run)["model"] == "opus"
-    say(LONG)
-    assert say.now() is None
+    policy, run = M.load_policy(), {"agent_type": "frontend-uiux-designer", "title": "Start page"}
+    for text in ("the start page needs taste, maybe fable", "can we do this page on fable ?"):
+        assert say(text)[1:] == (None, False) and say.now() is None
+        known = {**run, "mode": say.now(), "said": say.named()}
+        assert M.decide(policy, asked="fable", usage=True, **known)["model"] == "fable"  # without his mention this would be opus
+        assert M.decide(policy, **known)["model"] == "opus"
+        say.later(90)
+        say(LONG)
+        assert say.named() == []  # it was for that task
     say("opus only")
     say("the start page needs taste, maybe fable")
     assert say.now()["scope"] == "only"  # his clear word stays above an unclear one
 
 
-@pytest.mark.parametrize("text", ["why did fable do this ?", "dont use fable", "fix the footer", "i dont see fable in the list"])
-def test_no_unclear_mention(text):
-    assert I.unclear(text) is None
-
-
-def test_a_proposal_in_the_form_of_a_question_lets_the_lead_say_yes(say):
-    assert say("can we do this page on fable ?") == ("fable", "part", True)
-    policy, run = M.load_policy(), {"agent_type": "frontend-uiux-designer", "title": "Start page", "mode": say.now()}
-    assert (M.decide(policy, **run)["model"], M.decide(policy, asked="fable", **run)["model"]) == ("opus", "fable")
+@pytest.mark.parametrize("text", ["why did fable do this ?", "dont use fable", "fix the footer"])
+def test_no_unclear_mention(say, text):
+    say(text)
+    assert say.named() == []
 
 
 def test_a_broken_state_file_is_no_mode(say, tmp_path):
@@ -131,7 +138,7 @@ def test_a_broken_state_file_is_no_mode(say, tmp_path):
 
 
 # --- what the lead reads ---------------------------------------------------------------------------------------------- #
-@pytest.mark.parametrize("text", ["opus only", "use fable for the plan", "use haiku or sonnet", "use opus for this project", "use fable", "dont use haiku", "no fable for the reviews"])
+@pytest.mark.parametrize("text", ["opus only", "use haiku or sonnet", "use opus for this project", "use fable", "dont use haiku", "sonnet only today"])
 def test_every_mode_can_be_said_in_one_sentence(say, text):
     say(text)
     line = I.describe(say.now())

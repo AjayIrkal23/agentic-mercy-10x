@@ -23,8 +23,11 @@ def follow(session_id: str, cwd: object, source: str) -> None:
     if before == session_id:
         return
     if before and source in ("clear", "fork"):
-        old, slots = ms.load(ms._session_file(before)), ("only", "effort", "turn", "heard") if source == "fork" else ("only", "effort")
-        keep = {**{k: old.get(k) for k in slots}, "bans": [b for b in old.get("bans") or [] if source == "fork" or not b["task"]] or None}
+        old = ms.load(ms._session_file(before))
+        keep = {k: old.get(k) for k in ms.SLOTS}
+        if source == "clear":
+            keep = {k: v for k, v in keep.items() if k in ("only", "effort", "levels") and (v or {}).get("until") != "task"}
+            keep["bans"] = [b for b in old.get("bans") or [] if not b["task"]] or None
         if any(keep.values()):
             ms._change(ms._session_file(session_id), ms.repo_key(cwd), lambda d: d.update(keep))
     plat.atomic_write(path, json.dumps({"sid": session_id}) + "\n")

@@ -289,6 +289,35 @@ describe('model-caps at turn.step', () => {
       expect(await all()).toEqual([...runs])
     }
   })
+  test('a model and a level that he named for a part count on the calls of the lead, not in a saved workflow; a stored part reaches only its agents', async ($, on) => {
+    const policy = { ...POLICY, owner_only: 'fable', tiers: { ultra: { ...POLICY.tiers.ultra, least_effort: 'xhigh' } } }
+    const named = { models: ['fable'], levels: ['low'] }
+    const files: Record<string, string> = { ...POLICY_FILE, 'hooks/model-policy.json': JSON.stringify(policy), [WORDS]: JSON.stringify({ active: { model: 'opus', scope: 'only', since: 5 }, named }),
+      'workflows/deep-look.js': "agent('y', { model: 'fable', effort: 'low' })" }
+    const { steps, spawned, pass } = engine(on, files)
+    on('session.cwd', () => ({ value: '/r' }))
+    on('tool.call', () => ({ result: {} }) as never)
+    await $.session.start(START)
+    await $.tool.call({ tool: 'Workflow', tool_use_id: 'w1', script: "agent('x', { model: 'fable', effort: 'low' })" } as never)
+    await $.tool.call({ tool: 'Workflow', tool_use_id: 'w2', name: 'deep-look' } as never)
+    await $.tool.call({ tool: 'Agent', tool_use_id: 'c1', description: 'Add export', prompt: 'do it', model: 'fable', effort: 'low' } as never)
+    const workflow = { runId: 'w', agentIndex: 1 }
+    const agents = [[{ tool_use_id: 'c1' }, 'fable', 'low'], [{ tool_use_id: 'w1', workflow }, 'fable', 'low'], [{ tool_use_id: 'w2', workflow }, 'opus', 'xhigh']] as const
+    for (const [how] of agents) await $.agent.spawn({ ...SPAWN, ...how, model: 'fable' } as never)
+    expect(spawned.map(s => s.model)).toEqual(agents.map(a => a[1]))
+    const all = async (): Promise<unknown[]> => {
+      steps.length = 0
+      for (const i of [1, 2, 3]) await request($.turn.step({ ...STEP, model: `claude-${spawned[i - 1]!.model}-5`, effort: 'low', agentId: `a${i}` }))
+      return steps.map(s => s.effort)
+    }
+    expect(await all()).toEqual(agents.map(a => a[2]))
+    files[WORDS] = JSON.stringify({ active: null, levels: { of: { review: 'max' } } }) // "max effort for the reviews", stored by the lead
+    await pass(10_000)
+    expect(await all()).toEqual(['xhigh', 'xhigh', 'xhigh'])
+    await $.agent.spawn({ ...SPAWN, tool_use_id: 'c4', subagentType: 'santa-reviewer' } as never)
+    await request($.turn.step({ ...STEP, model: 'claude-sonnet-5-6', effort: 'medium', agentId: 'a4' }))
+    expect(steps.at(-1)?.effort).toBe('max')
+  })
   test('on a smaller plan the level in the file of an agent is nobody\'s choice: the table decides', async ($, on) => {
     const max5 = { ceiling: 'fable', roles: { ...POLICY.tiers.ultra.roles, review: 'sonnet/low' }, critical: { review: 'opus/medium' }, retry: {} }
     const files: Record<string, string> = { 'hooks/model-policy.json': JSON.stringify({ ...POLICY, tiers: { ...POLICY.tiers, max5 } }), 'state/plan-tier.json': '{"tier":"max5"}' }

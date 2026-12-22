@@ -59,7 +59,8 @@ class Session:
                                                                   "cwd": str(self.cwd), "tool_use_id": "t", "tool_input": asked})))
         self._capsys.readouterr()
         self.guard.main()
-        got = {**asked, **json.loads(self._capsys.readouterr().out).get("hookSpecificOutput", {}).get("updatedInput", {})}
+        out = json.loads(self._capsys.readouterr().out).get("hookSpecificOutput", {})
+        got, self.told = {**asked, **out.get("updatedInput", {})}, out.get("additionalContext", "")  # `told`: what the lead hears about this call
         return f"{got.get('model', '-')}/{got.get('effort', '-')}"
 
     def statusline(self, level, model="claude-opus-5-6"):
@@ -99,13 +100,12 @@ def he(tmp_path, monkeypatch, capsys):
     ("max5", ["dont use haiku"], {"reader": "sonnet/medium", "builder": "sonnet/medium"}),
     ("ultra", ["never use opus again", LONG], {"designer": "sonnet/xhigh", "refund": "sonnet/xhigh"}),  # down, because nothing he allows is above
     ("ultra", ["opus only", "dont use opus for the readme", LONG], {"builder": "opus/xhigh"}),
-    ("ultra", ["dont use sonnet", "use sonnet for the docs"], {"builder": "opus/xhigh", "docs": "sonnet/xhigh"}),
+    ("ultra", ["dont use sonnet", "use sonnet for the docs"], {"builder": "opus/xhigh", "docs": "opus/xhigh"}),  # a part: test_words_for_a_part.py
     ("ultra", ["opus only", "set the default selection of the dropdown to today"], {"builder": "opus/xhigh"}),
     ("ultra", ["use opus and build the settings page", "the same for the other page too"], {"builder": "opus/xhigh"}),
     # a model for a task: a longer word soon after it is about the same work, and nobody can tell for sure
     ("ultra", ["use opus and build the settings page", LONG], {"builder": "opus/xhigh"}),
     ("ultra", ["use opus and build the settings page", 50, "go on", 50, LONG], {"builder": "opus/xhigh"}),  # he was never away for an hour
-    ("ultra", ["fable for the plan, opus for the rest", 20, LONG], {"builder": "opus/xhigh"}),
     ("ultra", ["use opus and build the settings page", 61, LONG], {"builder": "sonnet/xhigh"}),
     ("ultra", ["use opus and build the settings page", 61, "once all of it is done open the page on a phone and tell me what still looks wrong there"], {"builder": "opus/xhigh"}),
     ("ultra", ["use opus and build the settings page", 61, "what these changes still need is a proper empty state, a loading state and a clear error"], {"builder": "opus/xhigh"}),
@@ -258,8 +258,9 @@ def test_the_pin_of_a_project_on_his_plan(he, words, runs):
 
 
 def test_a_model_for_the_task_and_an_effort_are_told_as_what_they_are(he):
-    told = he.say("use opus with max effort for the header")
+    told = he.say("use opus with max effort")
     assert "at least" not in told and "for this task" in told and "for this session" in told  # the model ends with the task, the effort does not
+    assert he.say("use sonnet and high effort for this").count("for this task") == 2
 
 
 def test_an_effort_on_the_call_survives(he):

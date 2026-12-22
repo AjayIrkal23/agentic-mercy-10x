@@ -38,18 +38,25 @@ def saved_script(call: dict, cwd: str) -> str | None:
     return next((p.read_text(encoding="utf-8") for p in places if p.is_file()), None)
 
 
-def config(policy: dict, known: dict, effort: str | None = None, pin: str | None = None) -> dict:
+NOTHING = {"of": None, "level": None, "pin": None, "said": ()}
+
+
+def config(policy: dict, known: dict, levels: dict = NOTHING, mine: bool = False) -> dict:
     """What the wrapper needs: the role of every agent type, and the answer for every case an agent can meet. A script may take the
-    types from a file at run time, so all of them are there. `effort`: the level he set; `pin`: the one of this project."""
-    answers = {k: v for k, v in known.items() if k != "task"}
-    table = {}
-    for role in sorted({*policy["roles"].values(), "default", ""}):  # "": a type that the policy does not list
-        for asked in ("", *model_mode.MODES):
-            for words in (None, "critical"):
-                got = model_mode.choose(policy, role or "default", words=words, asked=asked or None, listed=bool(role), **answers)
-                table[f"{role}|{asked}|{'!' if words else ''}"] = f"{got['model'] or ''}/{got['effort'] or ''}"
-    return {"roles": policy["roles"], "table": table, "effort": effort, "pin": pin, "least": model_mode.least_effort(policy, known["tier"]),
-            "critical": policy["critical"], "task": bool(known.get("task"))}
+    types from a file at run time, so all of them are there. `levels`: what he set about effort (opus-guard.py). `mine`: the lead wrote the script."""
+    answers, said = {k: v for k, v in known.items() if k not in ("task", "said")}, known.get("said") or ()
+    kinds = {*((known.get("mode") or {}).get("parts") or {}), *(levels["of"] or {})} - {*policy["roles"].values(), "*", "critical"}
+    table, his = {}, {}
+    for key in sorted({*policy["roles"].values(), "default", "", *kinds}):  # "": a type that the policy does not list
+        role, kind = (model_mode.role_of(policy, key), key) if key in kinds else (key or "default", "")
+        for words in (None, "critical"):
+            mark = "!" if words else ""
+            his[f"{key}|{mark}"] = model_mode.his_level(levels["of"], levels["level"], role, kind, bool(words))
+            for asked in ("", *model_mode.MODES):
+                got = model_mode.choose(policy, role, words=words, asked=asked or None, listed=kind in policy["roles"] if kind else bool(key), kind=kind, **answers)
+                table[f"{key}|{asked}|{mark}"] = f"{got['model'] or ''}/{got['effort'] or ''}"
+    return {"roles": policy["roles"], "types": sorted(kinds), "table": table, "his": his, "said": list(levels["said"]), "pin": levels["pin"], "mine": mine,
+            "named": {m: model_mode.choose(policy, "default", asked=m, said=said, **answers)["model"] for m in said}, "least": model_mode.least_effort(policy, known["tier"]), "critical": policy["critical"], "task": bool(known.get("task"))}
 
 
 def workflow(payload: dict) -> dict:
@@ -60,8 +67,8 @@ def workflow(payload: dict) -> dict:
     if not isinstance(script, str):
         return {}
     known = _guard.facts(sid, cwd)
-    wrapped = workflow_script.wrap(script, config(model_mode.load_policy(), known, _guard.his_effort(payload), _guard.pin_effort(payload)),
-                                   lambda name: saved_script({"name": name}, cwd))
+    cfg = config(model_mode.load_policy(), known, _guard.levels(payload), mine=bool(call.get("script")) or workflow_script.is_mine(script))
+    wrapped = workflow_script.wrap(script, cfg, lambda name: saved_script({"name": name}, cwd))
     if wrapped in (None, script):
         return {}
     _guard.log(sid, "asked", tool_use_id=payload.get("tool_use_id"), agent=f"workflow:{call.get('name') or 'inline'}",

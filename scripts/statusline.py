@@ -143,11 +143,12 @@ def _his(d) -> dict:
     """What he set, as lib/model_state stored it."""
     sid = _text(d.get("session_id"), 80)
     his = _load_json(os.path.join(_state_dir(), "model-modes", "sessions", f"{_safe(sid)}.json")) if sid else None
-    return {"mode": _get(his, "active"), "said": _said_effort(sid, _get(his, "effort"), d, _text(_get(d, "effort", "level"), 12)), "least": _text(_get(his, "pin_effort"))}
+    return {"mode": _get(his, "active"), "said": _said_effort(sid, _get(his, "effort"), d, _text(_get(d, "effort", "level"), 12)), "least": _text(_get(his, "pin_effort")),
+            "levels": _get(his, "levels", "of")}
 
 
 def seg_agents(d, c):
-    """What he set for the agents: `opus only`, `opus (project)`, `sonnet` for this task, `fable plan, opus rest`, `no haiku`, `max effort`."""
+    """What he set for the agents: `opus only`, `opus (project)`, `sonnet` for this task, `fable plan, opus rest`, `no haiku`, `max effort`, `max review`."""
     mode = _get(d, "_his", "mode")
     level = _get(d, "_his", "said") or ("max" if _get(d, "effort", "level") == "max" else _get(d, "_his", "least"))
     if not isinstance(mode, dict) or not _text(mode.get("model")) or mode.get("parts") == {}:
@@ -159,7 +160,8 @@ def seg_agents(d, c):
     else:
         what = mode["model"] + {"only": " only", "project": " (project)"}.get(mode.get("scope"), "")
     no = [f"no {b['model']}" + (" (rest)" if b.get("but") else "" if "*" in b["roles"] else f" ({', '.join(b['roles'])})") for b in _get(mode, "no") or []]
-    shown = ", ".join(filter(None, (what and what + _plan_end(what), *no, level and f"{level} effort")))
+    parts = [f"{x} {'rest' if who == '*' else who}" for who, x in (_get(d, "_his", "levels") or {}).items()]
+    shown = ", ".join(filter(None, (what and what + _plan_end(what), *no, level and f"{level} effort", *parts)))
     return (c(YELLOW, f"agents: {shown}"[:60]), True) if shown else None
 
 

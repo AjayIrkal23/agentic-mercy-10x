@@ -23,9 +23,9 @@ Tests of the hooks. Run: `python3 -m pytest hooks/tests -q`. Installer, scripts,
 | `test_push_target.py` | which pushes land on a live branch, which words open them, and that one word answers the question at the end. Real git, no push is run |
 | `test_gate_questions.py` | when a gate asks him instead of refusing, what his click opens and for how long, and what is never a click |
 | `test_commit_gate.py`, `test_secret_text.py` | what never gets into git history; what is a live key and what only looks like one. The values are invented and put together at run time |
-| `test_words_to_agents.py` | from his sentence to the model and effort of the next agent, through the real hooks |
+| `test_words_to_agents.py`, `test_words_for_a_part.py` | from his sentence to the model and effort of the next agent, through the real hooks; what the lead is told and may store when no rule decides |
 | `test_model_cases.py` | one table of cases for the Python rule, the mod and the workflow wrapper |
-| `test_model_intent.py`, `test_effort_words.py`, `test_model_session.py`, `test_model_state.py` | what one sentence means; a whole session; what is stored and for how long |
+| `test_model_intent.py`, `test_model_session.py`, `test_model_state.py` | what one sentence means; a whole session; what is stored and for how long |
 | `test_prompt_generated.py` | what holds for every combination of prompt parts; `PROMPT_CASES=250000 PROMPT_SEED=7` for a big run |
 | `test_index_*.py`, `stand_in_engines.py`, `test_coverage.py` | indexes survive a kill and a power cut and never claim more than they hold; the engines behave as the real ones were seen to |
 | `test_codesearch.py`, `test_importers.py`, `test_jcodemunch_launcher.py`, `test_nearest_config.py` | nothing in use reads as unused: every way to define and to load something, an answer right after an edit, and two apps with the same alias (with the real server where it is installed) |
