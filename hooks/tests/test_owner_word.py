@@ -77,7 +77,7 @@ def test_words_about_a_page_or_a_question_open_nothing(tmp_path, said):
 
 def test_the_word_has_to_name_the_act(tmp_path):
     assert opens(tmp_path, "deploy it to production") == ["release", "change"]  # its settings come along, rows and removals do not
-    assert opens(tmp_path, "take the app down for 5 min") == ["release", "change", "stop"]
+    assert opens(tmp_path, "take the app down for 5 min") == ["release", "stop"]  # and starts it again; no word for the firewall
     assert opens(tmp_path, "check the server and tell me why the page is slow") == []
 
 
@@ -239,7 +239,7 @@ def test_what_he_sends_back_and_what_he_answers_opens_what_it_names(tmp_path):
 
 
 @pytest.mark.parametrize("said, kind", [
-    ("and once done along with the video push it to github", "release"), ("i want one more thing in coolify, if someone opens the old address it should forward them to the new site", "change"),
+    ("and once done along with the video push it to github", "push"), ("i want one more thing in coolify, if someone opens the old address it should forward them to the new site", "change"),
     ("limit the memory of the mongo container", "change"), ("pin the api to 4 cores", "change")])
 def test_his_everyday_words_for_work_on_a_server(tmp_path, said, kind):
     assert asked(transcript(tmp_path, said), kind)
@@ -362,8 +362,8 @@ def test_a_message_sent_while_claude_works_and_a_form_answer_are_his(tmp_path):
 
 
 @pytest.mark.parametrize("question, answer, wanted", [
-    ("Deploy to production now?", "Yes", ["release", "change"]), ("Delete the three old containers on the server?", "Yes, all three", ["change", "rows", "stop", "delete"]),
-    ("What should happen with the old containers on the server?", "Delete all three", ["change", "rows", "stop", "delete"]),
+    ("Deploy to production now?", "Yes", ["release", "change"]), ("Delete the three old containers on the server?", "Yes, all three", ["stop", "delete"]),
+    ("What should happen with the old containers on the server?", "Delete all three", ["stop", "delete"]), ("Delete the 12 test records in the database?", "Yes", ["rows", "stop", "delete"]),
     # Claude wrote the question: what stands in it is no order of his
     ("Next I drop the users table on the production database. Which log level?", "warn", []), ("Next I drop the users table on the production database. Shall I set the level to warn?", "yes", []),
     ("I will delete the old backups on the server afterwards. Blue or green for the button?", "green", []), ("Deploy to production now?", "No, not yet", [])])

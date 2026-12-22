@@ -3,7 +3,7 @@
     finding(command, files, gate, own, cwd) -> (kind, what)
     note(own, command)                      -> what the session has made for itself on other machines, to be kept for the next call
 
-kind is a level of `owner_word.py` ("release", "change", "rows", "stop", "delete"), "money", or "" for what only reads, a dry run and a transaction that is
+kind is a level of `owner_word.py` ("release", "change", "rows", "stop", "delete", "push"), "money", or "" for what only reads, a dry run and a transaction that is
 rolled back. ``files`` are the script files the command runs, as text (`run_files.py`). ``gate`` is dangerous-bash-gate.py: it knows what a line runs behind ssh
 (quotes, heredocs, variables), and data that is lost at once (`rm -rf`, DROP, volumes) is its own part. ``own`` holds the containers this session made, which it
 may remove again, and its tunnels: a port of this machine that leads to another one.
@@ -47,13 +47,14 @@ _AT_A_HOST = (  # a step on this machine that changes a service elsewhere
                r"|wrangler\s+(?:secret\s+put|d1\s+execute\b[^\n]*--remote)\b|supabase\s+(?:db\s+push|secrets\s+set)\b|gh\s+(?:repo\s+(?:archive|unarchive|rename|edit|deploy-key\s+add)|(?:secret|variable)\s+set|workflow\s+(?:disable|enable)|run\s+cancel|(?:ssh|gpg)-key\s+add|ruleset\s+\w*(?:create|edit))\b"
                r"|gh\s+api\s(?![^\n]*(?:\bgraphql\b|(?:-X|--method)[= ]?\s*GET\b))[^\n]*(?:(?:-X|--method)[= ]?\s*(?:PUT|PATCH|POST)\b|\s(?:-f|-F|--field|--raw-field|--input)[= ])|(?:scp|rsync)\s[^\n]*\s\S+:[\"']?(?:/etc/|/data/coolify/|[^\s\"']{0,200}(?:compose[\w.-]*\.ya?ml|Caddyfile|authorized_keys)\b)"),
     ("release", r"helm\s+(?:upgrade|install|rollback)\b|kubectl\s+(?:apply|rollout\s+(?:restart|undo))\b|(?:fly|flyctl)\s+deploy\b|vercel\b[^\n]*\s(?:--prod\b|deploy\b|promote\b|rollback\b)|netlify\s+deploy\b[^\n]*--prod\b"
-                r"|wrangler\s+(?:deploy|publish)\b|railway\s+up\b|firebase\s+deploy\b|supabase\s+functions\s+deploy\b|eas\s+(?:submit|update)\b|gh\s+(?:workflow\s+run|run\s+rerun|pr\s+merge|release\s+(?:create|upload|edit))\b|aws\s+s3\s+sync\b[^\n]*--delete\b"
+                r"|wrangler\s+(?:deploy|publish)\b|railway\s+up\b|firebase\s+deploy\b|supabase\s+functions\s+deploy\b|eas\s+(?:submit|update)\b|gh\s+(?:workflow\s+run|run\s+rerun)\b|aws\s+s3\s+sync\b[^\n]*--delete\b"
                 r"|(?:npm|pnpm|yarn|cargo)\s+publish\b(?![^\n]*--dry-run)|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:deploy|release)(?::\S+)?(?=\s|$)|docker\s+push\b|twine\s+upload\b"
                 r"|rsync(?=[^\n]*\s--delete)(?=[^\n]*\s\S+:)(?![^\n]*\s(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run)\s)\s\S+|coolify\s+(?:deploy|app|service|database)\s[^\n]*\b(?:deploy|start|restart|uuid)\b"),
+    ("push", r"gh\s+(?:pr\s+merge|release\s+(?:create|upload|edit))\b"),
     ("money", r"stripe\s+\S+\s+(?:create|update|capture|cancel)\b"),
 )
 _SERVER_RX, _HOST_RX = ([(kind, re.compile(PATH + r"(?:" + rx + ")", re.I)) for kind, rx in table] for table in (_ON_A_SERVER, _AT_A_HOST))
-_WORST = ("delete", "stop", "rows", "change", "release", "money")  # what is hardest to undo decides which word of his it takes
+_WORST = ("delete", "stop", "rows", "change", "release", "push", "money")  # what is hardest to undo decides which word of his it takes
 
 _PART = r"[^\s\"'<>|;&]{0,200}"
 _SETTINGS = (rf"[\"']?(?:/etc/|/data/coolify/|/usr/local/s?bin/|/var/spool/cron|(?!/tmp/){_PART}/\.env(?:\.\w+)*(?=[\s\"';]|$)|(?!/tmp/){_PART}(?:docker-)?compose[\w.-]*\.ya?ml|{_PART}(?:Caddyfile|authorized_keys))")

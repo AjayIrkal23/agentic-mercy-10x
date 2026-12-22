@@ -23,7 +23,7 @@ def kind(command, made=(), cwd="", tunnels=()):
 @pytest.mark.parametrize("wanted, command", [(k, c) for k, commands in {
     "release": [
         "ssh h 'docker restart api'", "ssh h 'sudo systemctl restart nginx'", "ssh h 'pm2 reload api'", "ssh h 'cd /srv/app && git pull && docker compose up -d --build'", "ssh h sudo reboot",
-        "rsync -az --delete dist/ h:/srv/www/", "kubectl apply -f k8s/", "helm upgrade app ./chart", "npx vercel --prod", "npm publish", "npm run deploy", "gh pr merge 12 --squash", "docker push reg/app:2",
+        "rsync -az --delete dist/ h:/srv/www/", "kubectl apply -f k8s/", "helm upgrade app ./chart", "npx vercel --prod", "npm publish", "npm run deploy", "docker push reg/app:2",
         f"{API}/deploy?uuid=abc", f"{API}/applications/abc/restart", "ssh h 'docker compose down && docker compose up -d'", "ssh h 'pm2 stop api; npm ci; pm2 start api'",
         "ssh h 'docker stop -t 10 web; docker rm web; docker run -d --name web img:2'", "ssh h 'docker image prune -af'"],
     "change": [
@@ -32,6 +32,7 @@ def kind(command, made=(), cwd="", tunnels=()):
         "python3 - <<'E'\nimport requests\nrequests.patch(f'{COOLIFY}/api/v1/applications/abc', json={})\nE", "ssh h \"docker exec coolify-db psql -U coolify -c 'update server_settings set a=1'\""],
     "rows": [f"{PG}'update users set role=1 where id=2'", f"{PG}'insert into plans values (1)'", "ssh h \"docker exec db mongosh app --eval 'db.users.updateOne({a:1},{\\$set:{b:2}})'\"",
              "ssh h 'docker exec redis redis-cli set a 1'"],
+    "push": ["gh pr merge 12 --squash", "gh release create v1.2 --notes x"],
     "stop": [
         "ssh h 'docker stop web'", "ssh h 'sudo -S -p \"\" systemctl stop app'", "ssh h 'timeout 20 docker compose down'", "printf '%s\\n' \"$P\" | ssh h 'sudo -S -p \"\" sh -c \"systemctl disable app\"'",
         "DOCKER_HOST=ssh://root@h docker stop web", "docker --context prod stop web", "ssh h 'for c in a b; do docker rm -f $c; done'", "kubectl scale deploy api --replicas=0", "ssh -p 22 -i k root@h docker stop web",

@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import re
 
-from lib.live_words import DATA, LIVE, OF_A_PAGE, WORK, WORK_KINDS, live, operation, work
+from lib.live_words import ANOTHER_PC, DATA, LIVE, OF_A_PAGE, WORK_KINDS, kept, live, operation, running, works
 from lib.prompt_text import clauses
 from lib.typed_text import unquoted
+from lib.verb_use import is_order, thing, without_faults
 
 _OBJECT = r"(?= (?:up|out|off|down|the|all|every\w*|any|those|these|them|it|old|my|our|this|that|its|cache|logs?|data|db|database|unused|disk|tables?|collections?)\b)"  # not "very clear", "neat and clean"
 _NO_NOTE = r"(?! ?(?:notif\w*|messages?|alerts?)\b)"  # "push notifications"
@@ -24,13 +25,15 @@ _VERBS = {
     "delete": rf"delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|eras(?:e|ed|ing)|purg(?:e|ed|ing)|truncat(?:e|ed|ing)|destroy(?:ed|ing)?|prun(?:e|ed|ing)|retir(?:e|ing)|get rid|clean ?up|wip(?:e|ed|ing)"
               rf"|(?:drop|dropping|clear|clearing|clean|cleaning|reset|resetting|flush|empty){_OBJECT}",
     "stop": r"stop(?:ping)?|shut\w*|kill(?:ed|ing)?|paus(?:e|ed|ing)|disabl(?:e|ed|ing)|(?:turn|switch)\w* (?:\w+ ){0,3}off|(?:take|bring|make|put)\w* (?:\w+ ){0,4}down|downtime|cancel(?:ing)?",
+    # "commit and push" and "push to main" are words for git; "push it to prod" is a deploy. "Migrate to react 19" is work on the code
     "release": r"(?:re)?-?deploy(?!ments?\b)\w*|(?:undo|revert)\w* (?:\w+ ){0,3}(?:deploy\w*|release)|releas(?:e|ing)|publish\w*|launch|roll\w* ?(?:back|out)|cut ?over|go(?:ing)? live|(?:make|take|get|bring|put|push|set|keep)\w* (?:\w+ ){0,4}(?:live|online|public)"
-               rf"|ship(?:ping)?|push(?:ed|ing)?{_NO_NOTE}|merg(?:e|ing)|migrat(?:e|ing)|provision\w*|raise (?:a |the )?(?:pr|pull request)|host(?:ing)? (?:it|this|that|them|everything|the|my)"
+               rf"|ship(?:ping)?|(?:push(?:ed|ing)?{_NO_NOTE}|merg(?:e|ing))(?= (?:[\w']+ ){{0,8}}(?:dev|development|staging|prod|production|live|servers?|coolify|vercel|netlify|cloudflare|vps|{ANOTHER_PC})\b)"
+               r"|migrat(?:e|ing)(?=\W*$| (?:it|now|and|also|please|properly|fast|everything|all|the (?:db|database|data|schema)|(?:in|on|to) (?:prod|production|the (?:new )?server|coolify|supabase))\b)|provision\w*|host(?:ing)? (?:it|this|that|them|everything|the|my)"
                r"|(?:perform|do|run|start|finish|complete|continue)\w* (?:\w+ ){0,4}(?:migrations?|deploy(?:ment)?|release|rollout|cut ?over|upgrade)",
     "restart": r"re-?start(?:ed|ing)?|reboot(?:ed|ing)?|reload(?:ed|ing)?|(?:switch|bring)\w* (?:\w+ ){0,3}(?:back )?(?:on|up|again)|start\w* (?:\w+ ){0,3}(?:back )?(?:up|again)",
     "toggle": r"(?:turn|switch)\w* (?:\w+ ){0,4}(?:on|off)|enable|disable",
     # work on data by its own name; "fix the backfill script" is work on code
-    "data": r"(?:backfill|seed|migrate|dedupe)(?= (?:the|all|it|this|that|these|those|them|my|our|every\w*|old|existing|missing|now|again)\b|$)"
+    "data": r"(?:backfill|seed|migrate(?! (?:(?:the|my|our|this|whole|entire) )*(?:apps?|site|website|project|repo|code\w*|front ?end|back ?end|ui|build|library|packages?)\b)|dedupe)(?= (?:the|all|it|this|that|these|those|them|my|our|every\w*|old|existing|missing|now|again|in|on)\b|$)"
             r"|(?:run|execute|apply|start|do|perform|finish|re-?run)\w* (?:\w+ ){0,4}(?:backfill\w*|seed\w*|migrations?|dedup\w*)",
     "money": r"refund|pay|charg\w*|transfer|captur\w*|settl\w*|subscribe|buy|purchase|rent|(?:create|send|issue|cancel|void) (?:\w+ ){0,3}(?:invoices?|subscriptions?|payments?)",
     "send": r"send(?:ing)?|shar(?:e|ing)|publish\w*|(?:e-?)?mail(?:ing)?|post(?:ing)?|repl(?:y|ying)|forward (?:it|this|that|the)|approve|unsubscri\w*",
@@ -43,11 +46,15 @@ _VERBS = {
             r"|(?:make|take|get|bring|put|set|keep)\w* (?:\w+ ){0,4}(?:live|online|public)|(?:do|run|start|finish|complete)\w* (?:\w+ ){0,4}(?:deploy(?:ment)?|release|rollout|cut ?over)",
     "secret": r"\.?envs?|secrets?|credentials?|passwords?|tokens?|ssh|keys?",
 }
-_OPENED_BY = {"stop": ("stop", "delete"), "release": ("release", "restart", "stop"), "change": ("release", "restart", "toggle", "delete", "stop"), "rows": ("data", "toggle", "delete")}
-_ALONE = frozenset({"release", "data", "toggle", "money", "send", "serve", "commit", "push", "secret"})  # the verb says enough, unless its object is a part of a page
+_OPENED_BY = {"stop": ("stop", "delete"), "release": ("release", "restart", "stop"), "change": ("release", "toggle", "delete", "stop"), "rows": ("data", "toggle", "delete")}
+# "restart the worker" and "delete the old container" are no word for the firewall, and none for the rows of a database
+_ONLY_WITH = {("change", "delete"): re.compile(r"\b(?:envs?|variables?|ports?|firewall|ufw|domains?|dns|ssl|certificates?|proxy|nginx|traefik|cron\w*|rules?|limits?|settings?|config\w*|secrets?|keys?|access|webhooks?)\b"),
+              ("rows", "delete"): re.compile(rf"{DATA.pattern}|\b(?:users?|accounts?|tenants?|compan(?:y|ies)|orders?|invoices?|products?|logs?|backups?|dumps?|restore)\b")}
+_ONLY_WITH |= {("change", "stop"): _ONLY_WITH["change", "delete"], ("rows", "toggle"): _ONLY_WITH["rows", "delete"]}
+_ALONE = frozenset({"release", "data", "money", "send", "serve", "commit", "push", "secret"})  # the verb says enough, unless its object is a part of a page
 _SURE = re.compile(r"(?:re)?-?deploy|go(?:ing)? live|cut ?over|roll|commit|pull request")  # nothing on a page is meant by these
 _CODE = re.compile(r"\b(?:prs?|pull requests?|branch(?:es)?|main|master|dev|prod|production|github|repo|code|changes)\b")  # what is merged when it is no video
-_BAN = re.compile(r"\b(?:no|not|never|nothing|don'?t|without|leave|untouched)\b(?: [\w']+){0,5} (?:prod|production)\b|\b(?:only dev|dev only)\b")  # "from now on only dev"
+_BAN = re.compile(r"(?<!is )(?<!are )(?<!was )(?<!it's )(?<!still )\b(?:no|not|never|nothing|don'?t|without|leave|untouched)\b(?: [\w']+){0,5} (?:prod|production)\b|\b(?:only dev|dev only)\b")  # "from now on only dev"
 # "dont touch main, just push it": then only a clause that names it can still mean it. "It is not in prod, push it" is no ban
 _KEEP_OFF = re.compile(r"\b(?:don'?t|do not|never|nothing|without|leave|untouched|won'?t)\b(?: [\w']+){0,5} (?:main|master|prod|production)\b|\b(?:only dev|dev only)\b")
 DEV, PROD = (re.compile(rf"(?<![a-z])(?:{names})(?![a-z])") for names in ("dev|development|staging|sandbox", "prod|production"))
@@ -60,16 +67,15 @@ _LEADS = re.compile(r"\b(?:forward|redirect|route|point)\w*\b")  # "one more thi
 _CARRIES_OUT = re.compile(r"\b(?:release|apply|approve|update|run|fix|correct|set|merge|import|move)\b")
 _OUTAGE = re.compile(r"\b(?:down|offline|crash\w*|unreachable|bad gateway|50[234]|not (?:opening|loading|reachable|coming up))\b")
 _REPAIR = re.compile(r"\b(?:fix\w*|solve|resolve|restore|repair|bring|asap|urgent\w*|do something)\b")
-_NOT = re.compile(r"\b(?:don'?t|do not|doesn'?t|never|without|no need|not to|must not|should ?n[o']t|won'?t|will not|nothing|not)\s+(?:\w+\s+){0,3}$|\bstop\s+$")  # "stop deploying"; "stop the container and delete it" is two orders
-_HE_DOES = re.compile(r"\b(?:i|we)(?:'ll| will| can| may| might|(?: am|'m) going to)\s+(?:\w+\s+)?$")  # "I will delete the bucket myself"
-_IT_WILL = re.compile(r"\b(?:it|he|she|they|this|that|which|who|app|button|code|system|cron|job|script)(?:'ll| will| would| can| could| may| might| should| must| does| did)\s+(?:\w+\s+)?$")  # "it will delete it"
-_CLEANS_UP = re.compile(r"(?:^|\b(?:please|and|then|also|now|to|you|ok|yes|just|do|run|start|finish)(?: the| a)?)\s*$")  # "do the cleanup", not "pause the repo cleanup"
-_SHOWN_THERE = re.compile(r"\b(?:from|on|in|of) (?:the |my |our |this |that )?(?:[\w-]+ )?(?:web ?site|site|app|application|portal|platform)\b")  # "from my website remove the banner"
-_PASSIVE = re.compile(r"\b(?:be|gets?|is|are|once|when|until|till)\s+(?:\w+\s+){0,3}$")  # "should be deleted", "once it is built and deployed"; "I deleted it" is news and no order
-_ALSO_NOUNS = frozenset("deploy release restart push reload reboot rollback cutover launch".split())
-_A_NOUN = re.compile(r"\b(?:the|an?|our|your|my|last|latest|next|each|every|this|that) (?:\w+ )?$")  # "the deploy failed"; "do the deploy" is another form of the verb
-_EXPLAINS = re.compile(r"\b(?:explain|describe|understand)\b[^.]{0,40}$|\bhow (?:to|does|do|the|it|we|you|i)\b[\w ]{0,30}$")
-_IT_DOES = re.compile(r"\b(?:it|he|she|this|that|which|who|app|button|code|system)\s+(?:\w+\s+)?$")
+# A ban reaches the verb it stands at and what is joined to it: "don't commit and push", not "don't touch the db just restart the api"
+_NOT = re.compile(r"\b(?:don'?t|do not|doesn'?t|never|without|no need|must not|should ?n[o']t|won'?t|will not|nothing|not)\s+(?:(?:\w+ly|even|ever|just|please|you|also|again|now|yet|want|need|have|like|to|try|go|and|start|do|the|an?|any|be|get|let|it|them|this|that"
+                  r"|is|i|we|us|should|must|going|allowed|ready|time|with|in|on|at|for|of)\s+|(?!(?:worry|wait|ask|hesitate|forget)\b)\w+\s+(?:and|or)\s+){0,4}$|\bstop\s+$")  # "stop deploying"; "stop the container and delete it" is two orders
+_NOT_YET = re.compile(r"\b(?:(?:is|are|was|were|has|have|it's)\s+(?:(?:still|also|even)\s+)?not|isn't|aren't|wasn't|hasn't|haven't)\s+(?:(?:yet|been|even)\s+){0,2}$")  # "it is not deployed yet" is news
+_SHOWN_THERE = re.compile(r"\b(?:from|on|in|of) (?:the |my |our |this |that )?(?:[\w-]+ )?(?:web ?site|site|app|application|portal|platform)\b")  # "on my website is a banner remove it"
+_NOT_NEEDED = re.compile(r"\b(?:is|are|was|were)\s+not\s+(?!to\b|be\b)\w+\b|\b(?:isn't|aren't|wasn't)\s+(?!to\b|be\b)\w+\b")  # "it is not needed delete it"
+_SOMETHING_ELSE = re.compile(r"\s+(?!(?:exist|runn|remain)ing\b)\w{3,}ing\b")  # "stop loading all rows at once"
+_VERB_AND_IT = re.compile(r"\b(?:fix|correct|add|update|change|set|insert|import|restore|move|edit|modify) (?:it|them|this|that|these|those)\b")
+_COUNTED = re.compile(r"\b(?:\d[\w.,]*|one|two|three|four|five|exactly|only|duplicates?|duplicated)\b")
 _TOLD = re.compile(r"(?:\b(?:recommend|suggest|advis|propos)\w*|(?<!\bi )(?<!\bwe )\b(?:said|says|told|asked|asks|wrote|writes|mentioned))\b (?:\w+ ){0,4}$")  # "the client asked us to delete .."
 _LATER = re.compile(r"\b(?:once|after|when|then|at the end|finally|tonight|later)\b")
 _GO = re.compile(r"^\W*(?:yes+|yeah|yep|yup|ya+|ok(?:ay)?|sure|go+|do it|do that|do this|do all|proceed|continue|confirm\w*|approved?|haa?n"
@@ -92,17 +98,6 @@ def _found(name: str, text: str):
     return re.finditer(rf"\b(?:{_VERBS[name]})(?![\w-])", text)
 
 
-def _ordered(clause: str, m: re.Match) -> bool:
-    """The verb at ``m`` is an order to Claude: nobody tells what happened, what the program does or what he will do himself."""
-    before, word = clause[:m.start()], m.group()
-    if word.endswith("ed"):
-        return bool(_PASSIVE.search(before))
-    noun = word in _ALSO_NOUNS and _A_NOUN.search(before) and not re.match(r" (?:it|them|this|everything)\b", clause[m.end():])  # "with the video push it to github"
-    if _EXPLAINS.search(before) or noun or word == "cleanup" and not _CLEANS_UP.search(before):
-        return False
-    return not (_HE_DOES.search(before) or _IT_WILL.search(before) or word.endswith("es") and _IT_DOES.search(before))
-
-
 def _left(text: str) -> str:
     """What a sentence holds beside filling words."""
     return _FILLING.sub("", text).strip(" '.,?!:\n-")
@@ -114,42 +109,56 @@ def _bare(sentence: str, m: re.Match) -> bool:
 
 
 def _opens(clause: str, name: str, m: re.Match, context: str, answer: bool) -> bool:
-    rest, bare = clause[m.end():], _bare(clause, m)
+    rest = clause[m.end():]
     if name not in _ALONE:
-        return live(_SHOWN_THERE.sub(" ", clause) if name == "delete" else clause) or (bare or answer) and live(context.lower())
+        what, near = thing(clause, m), clause[max(0, m.start() - 100):m.end() + 140]
+        what = what if _left(_COUNTED.sub(" ", what)) else ""  # "it", "these two", "exactly the 96"
+        if name in ("restart", "stop"):
+            return not (name == "stop" and _SOMETHING_ELSE.match(rest)) and running(what, near, context.lower())
+        if what and not answer:
+            return kept(what, near, clause)
+        return live(_SHOWN_THERE.sub(" ", near) if name == "delete" else near, clause) or live(context.lower()) and (answer or not _left(_COUNTED.sub(" ", clause[:m.start()] + rest)))
     if m.group().startswith("merg"):
-        return bare or bool(_CODE.search(clause))
-    if re.match(r"\s*(?:button|page|screen|tab|modal|dialog|pop ?up|icon|link|section|menu|form|option|toggle|label|message|log)s?\b", rest):
-        return False  # "the deploy button is missing"
+        return _bare(clause, m) or bool(_CODE.search(clause))
     return bool(_SURE.match(m.group())) or not OF_A_PAGE.search(rest) or bool(LIVE.search(rest))
+
+
+def _near(clause: str, m: re.Match) -> str:
+    """What stands in front of a verb, without what he only reports there."""
+    return _NOT_NEEDED.sub(" ", without_faults(clause[max(0, m.start() - 120):m.start()]))
 
 
 def reads(own: str, kind: str, context: str = "", answer: bool = False, target: str = "", given: bool = False) -> str:
     """'yes', 'no' or '' for his own words in one message. ``context`` is what Claude had written before it: it can say what "them" are, never give the order.
     ``target``: "dev" or "prod" when the call names one of them. "Only dev" forbids what does not say that it is dev, and "deploy to dev" opens no production.
     ``given``: somebody else's text, and he said "do this" about it."""
-    keep_off = target == "prod" and _KEEP_OFF.search(own)
-    verdict = "no" if keep_off or kind in (*WORK_KINDS, "stop", "delete") and _BAN.search(own) and target != "dev" else ""
+    sure, agreed = without_faults(own), bool(_DO_SO.search(own))  # "it is not coming in prod" forbids nothing
+    keep_off = target == "prod" and _KEEP_OFF.search(sure)
+    verdict = "no" if keep_off or kind in (*WORK_KINDS, "stop", "delete") and _BAN.search(sure) and target != "dev" else ""
     for clause, question in clauses(re.sub(r"\s[+&]\s", ", ", own)):
         clause = clause[:3000]  # nobody types a longer one, but a log without marks may be one
         wish = " should " in clause and _LEADS.search(clause)  # "if someone opens a, it should forward them to b"
         if question and not wish or target == "prod" and (keep_off or DEV.search(clause)) and not _ALSO_PROD.search(clause):
             continue
         for name in _OPENED_BY.get(kind, (kind,)):
+            only = _ONLY_WITH.get((kind, name))
+            if only and not only.search(clause) and not only.search(context.lower()):
+                continue
             for m in _found(name, clause):
-                if _MEANWHILE.search(clause[:m.start()]):
+                before = _near(clause, m)
+                if _MEANWHILE.search(before) or m.group().endswith("ed") and _NOT_YET.search(before):
                     continue
-                if _NOT.search(clause[:m.start()]):
+                if _NOT.search(before):
                     verdict = verdict or ("no" if name in (kind, "release") else "")
-                elif _ordered(clause, m) and _opens(clause, name, m, context, answer) and (
-                        given or not _TOLD.search(clause[:m.start()]) or _DO_SO.search(own)):  # "the client asked to delete the old rows, do it"
+                elif (name == "secret" or is_order(clause, m, agreed)) and _opens(clause, name, m, context, answer) and (
+                        given or agreed or not _TOLD.search(before)):  # "the client asked to delete the old rows, do it"
                     return "yes"
         whole = kind in (*WORK_KINDS, "stop") and operation(clause)
-        if whole and not any(p.search(clause[:whole.start()]) for p in (_NOT, _HE_DOES, _EXPLAINS)) and (
-                whole.group() == "downtime" or not _TOLD.search(clause[:whole.start()])):  # "I have asked the clients for 30 min of downtime"
+        if whole and not _NOT.search(_near(clause, whole)) and (
+                whole.group() == "downtime" or is_order(clause, whole) and not _TOLD.search(_near(clause, whole))):  # "I have asked the clients for 30 min of downtime"
             return "yes"
-        any_work = work(clause, kind, own if _LEADS.search(clause) else clause)
-        if any_work and not any(p.search(clause[:any_work.start()]) for p in (_NOT, _HE_DOES, _TOLD)):
+        about = own[:2000] if _LEADS.search(clause) or kind == "rows" and not _left(_VERB_AND_IT.sub(" ", clause, count=1)) else clause  # "some entries are missing in production, add them"
+        if any((wish or is_order(clause, m)) and not _NOT.search(before := _near(clause, m)) and not _TOLD.search(before) for m in works(clause, kind, about)):
             return "yes"
     if kind in ("release", "change") and not verdict and not given and len(own.split()) <= 50 and _OUTAGE.search(own) and _REPAIR.search(own) and not OF_A_PAGE.search(own):
         return "yes"  # "the site is down, fix it fast"
@@ -181,12 +190,12 @@ def offers(text: str, kind: str, target: str = "") -> bool:
                 before = sentence
                 continue
             for name in _OPENED_BY.get(kind, (kind,)):
-                for m in _found(name, sentence):
+                only = _ONLY_WITH.get((kind, name))
+                for m in _found(name, sentence) if not only or only.search(before + sentence) else ():
                     if not _NOT.search(sentence[:m.start()]) and (asks_for_it or not _OTHERS_SAY.search(sentence[:m.start()])) and _opens(sentence, name, m, before, False):
                         return True
-            verb = WORK.search(sentence)
-            if verb and not OF_A_PAGE.search(sentence) and (asks_for_it or not _OTHERS_SAY.search(sentence[:verb.start()])) and (
-                    work(sentence, kind, before + sentence if _bare(sentence, verb) else sentence)):
+            verb = next(works(sentence, kind, before + sentence), None) if not OF_A_PAGE.search(sentence) else None
+            if verb and (asks_for_it or not _OTHERS_SAY.search(sentence[:verb.start()])) and (_bare(sentence, verb) or next(works(sentence, kind, sentence), None)):
                 return True
         before = sentence
     return False

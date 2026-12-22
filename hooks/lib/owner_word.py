@@ -5,7 +5,8 @@ newest first: one that asks for the change opens the gate, one that forbids it c
 
 Only what he typed himself is an order (`typed_text.py`). "Yes do it" and "delete them" take their object from what Claude had just written, without what it
 quotes. A pasted text is an offer when his words beside it are nothing but "yes do it" or "do this"; a mail or a chat is not even then. Short copies carry no
-marks, so what he only asks about ("what does he want", and below it a line) orders nothing that has no undo.
+marks, so what he only asks about ("what does he want", and below it a line) orders nothing that has no undo. An order reaches what it names (`order_scope.py`), and
+"1 yes 2 no" is read point by point (`answers.py`).
 
 His word holds for the running task (`prompt_text.moves`): "deploy it" from the morning is no word for the work of the afternoon. For what has no undo, once it
 was carried out, the next order closes it even when it is short. Four orders outlive other work, for a day and until they have been carried out: one that says it
@@ -23,12 +24,15 @@ from functools import lru_cache
 from typing import Iterator
 
 from lib import gate_state, turns
+from lib.answers import pairs
 from lib.live_words import WORK_KINDS, about
+from lib.order_scope import covers, of_the_points
 from lib.order_words import DEV, PROD, asks_him, goes_ahead, offers, reads, refuses, says_do_so, waits
 from lib.prompt_text import clauses, fix_spelling, moves, own_words, plain
 from lib.typed_text import asks_about, split, typed, unquoted
 
 REMARK_WORDS = 25
+FEW = 6  # words: "yes delete them" takes its object from the question
 LOOK_BACK = 80  # messages
 WAITS = timedelta(hours=24)
 NO_UNDO = ("delete", "rows", "stop")
@@ -84,9 +88,15 @@ def _agrees(message: turns.Message, own: str, kind: str, context: str, target: s
     return kind in (*WORK_KINDS, "push") and says_do_so(own) and reads(fix_spelling(unquoted(given)), kind, target=target, given=True) == "yes"
 
 
-def _words(messages: list[turns.Message], kind: str, target: str) -> Iterator[tuple[str, int]]:
-    """("yes" or "no", which message) for each one that says something about this kind of change, the newest first."""
+def _words(messages: list[turns.Message], kind: str, target: str, command: str = "") -> Iterator[tuple[str, int]]:
+    """("yes" or "no", which message) for each one that says something about this kind of change, the newest first. ``command``: what the call runs; an order that names
+    something else is no word for it (`order_scope.py`)."""
     for i, message in enumerate(messages):
+        points, text = ([], message.text) if message.answer else pairs(typed(message.text), message.asked or message.said_before)
+        if points and (verdict := of_the_points(points, kind, target, command)):
+            yield verdict, i
+            continue
+        message = message._replace(text=text) if points else message
         his = _sent_back(message)[0]
         own = own_words(asks_about(his)[0] if kind in NO_UNDO else his)
         context = (message.said_before or "\n".join(f"{typed(m.text)}\n{m.said_before}" for m in messages[i + 1:i + 2]))[-1500:]
@@ -94,7 +104,8 @@ def _words(messages: list[turns.Message], kind: str, target: str) -> Iterator[tu
         if verdict == "no" or not verdict and refuses(own) and offers(question, kind):
             yield "no", i
         elif verdict or _agrees(message, own, kind, question, target):
-            yield "yes", i
+            if not command or covers(own if len(own.split()) > FEW and verdict else f"{own}\n{typed(message.text)}\n{question}", command):
+                yield "yes", i
 
 
 def _next_order(text: str) -> bool:
@@ -120,11 +131,11 @@ def _holds(messages: list[turns.Message], at: int, kind: str, done: float | None
     return bool(lasts and fresh and (done is None or all(task.when.timestamp() < done for task in tasks)))
 
 
-def opened_by(messages: list[turns.Message], kind: str, used: dict | None = None, target: str = "") -> turns.Message | None:
+def opened_by(messages: list[turns.Message], kind: str, used: dict | None = None, target: str = "", command: str = "") -> turns.Message | None:
     """The message whose word opens this kind now: the newest order that still holds, not behind a "no". A remark that reads like an order must not hide the older one
     that he still waits for. ``used``: when a word (by the time of its message) was first acted on; the orders before it are done with it. ``target``: see `target_of`."""
     done = None
-    for said, at in _words(messages, kind, target):
+    for said, at in _words(messages, kind, target, command):
         if said == "no":
             return None
         done = min(filter(None, (done, (used or {}).get(_stamp(messages[at])))), default=None)
@@ -164,11 +175,16 @@ def _stamp(message: turns.Message) -> str:
     return message.when.isoformat() if message.when else ""
 
 
+def _command(payload: dict) -> str:
+    args = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    return str(args.get("command") or args.get("query") or "")
+
+
 def asked(payload: dict, kind: str, target: str | None = None) -> bool:
     session = str(payload.get("session_id") or "")
     notes = gate_state.load(session, "words")
     used = notes.get(kind) if isinstance(notes.get(kind), dict) else {}
-    message = opened_by(_his(payload), kind, used, target_of(payload) if target is None else target)
+    message = opened_by(_his(payload), kind, used, target_of(payload) if target is None else target, _command(payload))
     if message is not None and _stamp(message) not in used:
         gate_state.save(session, "words", {**notes, kind: dict([*used.items(), (_stamp(message), time.time())][-20:])})
     return message is not None

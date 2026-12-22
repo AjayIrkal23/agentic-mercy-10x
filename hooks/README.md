@@ -31,17 +31,20 @@ By hand: `echo '{"tool_name": "Bash", "tool_input": {"command": "ls"}}' | python
 
 `dangerous-bash-gate.py` stops what is lost at once (`rm -rf`, DROP, volumes), `production-gate.py` every other change on another machine, in a database there or at
 a hosting service. Both read the script files a command runs, and look into the project's `.env` for where `$DATABASE_URL` leads; only the host leaves that reader.
-They open when the owner's own words ask for that kind of change (`lib/owner_word.py`):
+They open when the owner's own words ask for that kind of change (`lib/owner_word.py`). The order is the verb he gives to Claude: "delete user option is not coming in
+production" deletes nothing (`lib/verb_use.py`). An order reaches what it names: "restart the worker" is no word for the database (`lib/order_scope.py`). "1 yes 2 no" is
+read point by point (`lib/answers.py`).
 
 | His words | Open |
 |---|---|
-| "deploy it", "release", "restart it" | a deploy and what goes with it: start and stop of that app, settings of the server, the app's `.env` to its own server |
+| "deploy it", "release", "push it to prod" | a deploy and what goes with it: start and stop of that app, settings of the server, the app's `.env` to its own server |
+| "restart the api" | a start or restart of that program |
 | "update the env on the server", "install nginx there" | `change`: settings of a server or a hosting service |
 | "run the backfill", "change it in the db" | `rows`: what stands in a database |
 | "take it down", "stop the worker" | `stop` |
 | "delete the old container", "drop that table" | `delete`, and stopping it |
 | "move everything to the new server", "do the cutover", "I told the clients 30 minutes of downtime" | the whole operation: `release`, `change`, `rows` and `stop`, no deletion |
-| "commit and push", "merge it to main", "deploy it", "go live" | a push that lands on `main`, `master`, `production`, `prod`, `live` or `release` (`commit-gate.py`). "Push to dev" and "commit it" do not |
+| "commit and push", "merge it to main", "deploy it", "go live" | a push that lands on `main`, `master`, `production`, `prod`, `live` or `release` (`commit-gate.py`), and a merge or a release at the code host. "Push to dev" and "commit it" do not. "Push to main" is no word for a deploy on a server |
 
 **While he is there, a gate asks him instead of refusing.** For `release`, `change`, `rows`, `stop` and a push to a live branch he sees one line with what would happen
 and where, and his click counts like his word: for that kind, until his next task (`owner_word.answer`). He is there when his last message is younger than eight minutes

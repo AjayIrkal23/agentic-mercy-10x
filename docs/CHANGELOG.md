@@ -8,6 +8,9 @@
 - New page [SAY.md](SAY.md): what you can say and what happens then.
 - Esc at a usage limit ends the wait, and so does closing the session or its window: nothing goes on until you say so. Before, the task went on five
   minutes after the reset all the same. A session that nobody touched, and one that a crash or a restart of the PC ended, still goes on by itself.
+- What you say opens only what it names. A complaint or the name of a feature ("delete user option is not coming in production") counted as an order and
+  opened deletions on servers. "Restart the api" is no word for the database, "push to main" none for a deploy, and "1 yes 2 no" is read point by point.
+  "Push and release the new version" now also opens the CI run, the tag and the release on GitHub.
 - The check at the end of a turn sees more of what a change breaks: files that were deleted or renamed, other packages that use a changed one, tests that
   import a file but lie elsewhere (`test/`), callers in Go, tests of Python projects, folders with a space in the name, and the first turn in a project. An
   error that another session makes in the same repository is not blamed on this one. What no check could look at is said once in one line, so silence

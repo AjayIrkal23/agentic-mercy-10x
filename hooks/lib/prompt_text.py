@@ -90,7 +90,9 @@ _LINKS = re.compile(
 _COPIED = re.compile(r"[—–→←⇒•●❯⎿│┃├└─✻⏺▎◆✓✔✗✅❌⚠]|\*\*|^\s*(?:[>#|$]|\[\d|(?:npm|npx|pnpm|curl) )")
 _INDENTED = re.compile(r"^(?: {2,}|\t)\S")
 _ANSWER = re.compile(r"[.?!:)\]]\s{0,3}-{1,2}\s{0,3}(?=\w)")      # "... I recommend yes. - yess do it"
-_HIS_TAIL = re.compile(r"[.?!:)]\s+(?=[a-z][^A-Z]*$)")            # a copied line that ends in his lower-case words
+# A copied line that ends in his lower-case words, or in a sentence without a full stop behind others that have one. Of 11,517 marked lines of Claude 94 end like
+# that, and one of them would have been an order.
+_HIS_TAIL = re.compile(r"[.?!:)]\s+(?=[a-z][^A-Z]*$)|[.?!]\s+(?=[A-Z][^.?!:]*$)")
 _CLAUDE = re.compile(r"\b(?:may i|shall i|i(?:'d| would)? recommend|(?:needs?|waits? for|waiting (?:for|on)) your (?:yes|word|ok|answers?|go)|say the word)\b")
 _SENTENCES = re.compile(r"(?<=[?!\n])|(?<=\.)(?=\s)")
 

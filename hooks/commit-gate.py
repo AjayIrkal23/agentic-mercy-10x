@@ -185,7 +185,7 @@ def main() -> int:
     if answer == "no":
         return _deny(f"This push would land on `{live}`. The owner decides when something goes there, and he has not asked for it in the running task. Everything else comes first. "
                      f"Then one question at the end, in one line with what would go live: \"3 commits to {live} in <repository>, say push\". His \"push\", \"yes\" or \"ok\" to it opens "
-                     "this, and so does \"commit and push\" or \"deploy it\". A push to another branch needs no word.")
+                     "this, and so does \"commit and push\" or \"deploy it\".")
     for args, directory in commits:
         root = repo_root(directory) if "--amend" not in args else None
         missing = missing_docs(root, args, bool(adds)) if root else []

@@ -35,6 +35,7 @@ from tool_compat import is_shell_tool  # noqa: E402
 LIVE_SERVER = re.compile(
     r"coolify|supabase|razorpay|stripe|paypal|cashfree|vercel|netlify|cloudflare|railway|render|heroku|fly|aws|gcp|gcloud|azure"
     r"|digitalocean|hetzner|contabo|hostinger|godaddy|namecheap|bigrock|dokploy|portainer|mongodb|atlas|neon|planetscale|upstash|firebase|kubernetes|k8s|github|gitlab", re.I)
+GIT_HOST, GIT_WORK = re.compile(r"github|gitlab", re.I), frozenset("push merge pull commit branch file files release".split())  # opened by "push" and "merge", like the same work with git
 READS = frozenset("get list search find read fetch show describe view check validate help count status logs log explain estimate "
                   "docs overview query lookup resolve preview diff compare history whoami ping test aggregate schema stats indexes size connect "
                   "types export cost".split())
@@ -48,11 +49,13 @@ KINDS = {  # word in the tool name or its `action` -> the kind of change
 }
 OPENS = {  # words of his that open each kind; `tests/test_owner_word.py` tries them
     "release": "deploy it", "change": "change the settings on the server", "rows": "update the records in the database", "stop": "stop the app on the server",
-    "delete": "delete the old container on the server", "money": "refund the payment", "send": "send it", "secret": "show me the secrets", "upload": "deploy it"}
+    "delete": "delete the old container on the server", "push": "merge it", "money": "refund the payment", "send": "send it", "secret": "show me the secrets", "upload": "deploy it"}
 QUESTIONS = {  # and a line of Claude's that his "yes" opens; the same tests try it
     "release": "Deploy the shop to production? Say yes.", "change": "Open port 443 in the firewall of web1? Say yes.", "rows": "Update 12 records in the production database? Say yes.",
-    "stop": "Stop the old worker on web1? Say yes.", "delete": "Delete the old container on web1? Say yes.", "money": "Refund the payment of 40 euros? Say yes.", "send": "Send the invoice to the customer? Say yes."}
-COVERS = {"release": "other deploys and restarts", "change": "other settings of servers and services", "rows": "other changes of records", "stop": "stopping other things"}  # what a click opens
+    "stop": "Stop the old worker on web1? Say yes.", "delete": "Delete the old container on web1? Say yes.", "push": "Merge pull request 12 into main? Say yes.",
+    "money": "Refund the payment of 40 euros? Say yes.", "send": "Send the invoice to the customer? Say yes."}
+COVERS = {"release": "other deploys and restarts", "change": "other settings of servers and services", "rows": "other changes of records", "stop": "stopping other things",
+          "push": "other merges and pushes"}  # what a click opens
 TAKES_AWAY = re.compile(r"(?<![\w-])(?:rm|rmi|remove|delete|destroy|purge|prune|uninstall)(?![\w-])", re.I)  # `docker rm` is a stop by its level, but to him a deletion
 PLACE = re.compile(r"[\w.-]{1,64}@[\w.-]{1,120}|https?://[\w.-]{1,120}")
 OUTSIDE = ("delete", "money", "send", "secret")  # kinds that count on every other server
@@ -114,6 +117,8 @@ def tool_kind(name: str, args: dict) -> tuple[str, bool]:
         return "", live
     if told[0] in READS or told[-1] in ("status", "preview", "cost") or not action and not kind and READS.intersection(words) and not WRITES.intersection(words):
         return "", live
+    if kind in ("", "release") and GIT_HOST.search(server) and GIT_WORK.intersection(words):
+        return "push", live
     if kind:
         return kind, live
     return "change", live or bool({"mutation", "bulk"}.intersection(words))  # a shop's `graphql_mutation`, a mailing tool's `bulk_*`
