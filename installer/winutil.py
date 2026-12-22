@@ -108,8 +108,10 @@ def signature_problem(path, run: Callable, environ, signers=None) -> str | None:
     root = (environ.get("SystemRoot") or environ.get("windir")
             or os.path.join(environ.get("SystemDrive", "C:") + os.sep, "Windows"))
     ps = Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    # an install that was started in PowerShell 7 hands on its PSModulePath, and with it this older one cannot load the module of Get-AuthenticodeSignature
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     cp = run([str(ps), "-NoProfile", "-NonInteractive", "-Command", _SIG_PS], timeout=120, stdin_devnull=True,
-             env={**os.environ, "AM_FILE": str(path)})
+             env={**env, "AM_FILE": str(path)})
     lines = (cp.stdout or "").strip().splitlines() if cp.returncode == 0 else []
     status, who = (lines[0].strip() if lines else ""), (lines[1].strip() if len(lines) > 1 else "")
     ok = (status == "Valid" and (signers is None or who in signers)) or (signers is None and status == "NotSigned")

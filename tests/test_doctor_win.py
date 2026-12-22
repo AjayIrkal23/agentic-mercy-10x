@@ -15,6 +15,20 @@ for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks")):
         sys.path.insert(0, _p)
 
 import doctor_host  # noqa: E402
+import winutil  # noqa: E402
+
+
+def test_a_signature_is_read_also_when_the_install_was_started_in_powershell_7(monkeypatch):
+    """PowerShell 7 hands on its PSModulePath, and the Windows PowerShell that reads the signature then finds a module it cannot load."""
+    monkeypatch.setenv("PSModulePath", "the modules of PowerShell 7")
+
+    def powershell(_cmd, env, **_):
+        broken = any(k.upper() == "PSMODULEPATH" for k in env)
+        return subprocess.CompletedProcess([], int(broken), "" if broken else "Valid\nAnthropic, PBC\n", "")
+
+    assert winutil.signature_problem("claude.exe", powershell, {}, ("Anthropic, PBC",)) is None
+    assert "Anthropic, PBC - refused" in winutil.signature_problem("claude.exe", powershell, {}, ("Somebody Else",))
+
 
 ME = "S-1-5-21-1-2-3-1000"
 OTHER = "S-1-5-21-9-9-9-1004"
