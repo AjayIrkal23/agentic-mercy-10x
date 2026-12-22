@@ -1,5 +1,6 @@
 """commit-gate.py: who may commit, and what never gets into git history. With real repositories; the values are invented."""
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -107,10 +108,61 @@ def test_nothing_hides_behind_the_number_of_files_or_lines(repo):
     assert "data/big.sql:30001" in gate(ALL, repo)[1]
 
 
-def test_what_was_not_read_in_time_is_said_and_the_names_are_always_checked(repo):
+def loaded():
     spec = importlib.util.spec_from_file_location("commit_gate_under_test", HOOKS / "commit-gate.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def agent_commits(tmp_path, monkeypatch, capsys):
+    """Does the commit of an agent pass? Without the free temporary folders, because pytest works in one."""
+    cache, talk = tmp_path / "cache", said(tmp_path, "test the hooks")
+    cache.mkdir()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    module = loaded()
+    monkeypatch.setattr(module, "_scratch", lambda directory: False)
+
+    def passes(command, cwd, transcript=talk):
+        payload = {"session_id": "s", "agent_id": "a", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd), "transcript_path": transcript}
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+        module.main()
+        return '"deny"' not in capsys.readouterr().out
+    return passes
+
+
+def test_an_agent_may_commit_in_a_repository_that_the_session_made_for_itself(agent_commits, tmp_path):
+    """He allowed it on 2026-12-22, after three testers had been stopped in their own test repositories."""
+    mine = tmp_path / "cache/rev/app"
+    put(mine / "a.ts", "export {}\n")
+    assert agent_commits(f"cd {mine} && git init -q && {ALL}", tmp_path) and agent_commits(f"mkdir -p {mine}2 && cd {mine}2 && git init -q && git commit -qm x --allow-empty", tmp_path)
+    git(mine, "init", "-q")
+    assert agent_commits(ALL, mine) and agent_commits(f"git -C {mine} commit -am x", tmp_path)
+    assert not agent_commits("git push origin fix/a", mine)
+    put(mine / "k.ts", f"export const t = '{TOKEN}'\n")
+    assert not agent_commits(ALL, mine)  # a live key is stopped everywhere
+
+
+def test_and_nowhere_that_is_his(agent_commits, repo, tmp_path):
+    cache = tmp_path / "cache"
+    git(repo, "worktree", "add", "-q", str(cache / "tree"))
+    git(tmp_path, "clone", "-q", str(repo), str(cache / "clone"))
+    git(cache, "init", "-q", "older")
+    later = tmp_path / "later.jsonl"
+    later.write_text(json.dumps({"type": "user", "timestamp": "2126-01-01T00:00:00Z", "message": {"content": "go on"}}) + "\n", encoding="utf-8")
+    assert not agent_commits(ALL, repo)
+    assert not agent_commits(ALL, cache / "tree")  # its commits land in his repository
+    assert not agent_commits(ALL, cache / "clone")
+    assert agent_commits(ALL, cache / "older") and not agent_commits(ALL, cache / "older", str(later)) and not agent_commits(ALL, cache / "older", "")
+    assert not agent_commits(f"git --git-dir={repo}/.git --work-tree={repo} commit -am x", cache / "older") and not agent_commits(f"GIT_DIR={repo}/.git git commit -am x", cache / "older")
+    assert not agent_commits(f"git -C {repo} worktree add {cache}/new && cd {cache}/new && {ALL}", tmp_path) and not agent_commits(f"cd {cache}/new && {ALL}", tmp_path)
+    (cache / "link").symlink_to(repo) if os.name == "posix" else None
+    assert not agent_commits(ALL, cache / "link")
+
+
+def test_what_was_not_read_in_time_is_said_and_the_names_are_always_checked(repo):
+    module = loaded()
     put(repo / "a.ts", "const a = 1\n")
     put(repo / "server/.env", "A=1\n")
     hits, cut = module.secrets_added(str(repo), ["-m", "x"], [(["-A"], str(repo))], until=0.0)

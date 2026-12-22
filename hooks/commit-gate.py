@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """commit-gate.py: PreToolUse check on `git commit` and `git push` in a shell command.
 
-- A subagent's commit or push is denied unless the owner's words asked for one: he says when.
+- A subagent's commit or push is denied unless the owner's words asked for one: he says when. Free are temporary folders, and a commit in a repository without a remote that this
+  session made itself in a cache folder.
 - A push that lands on `main` or another live branch needs his word in the running task, from the main session too (`lib/push_target.py`): it can be a deploy.
 - A commit that would add a live credential or a `.env` is denied, and so is a push of commits that hold one and are on no remote yet. A value that only
   looks like a credential, or a `.env.<name>` file (Vite commits those), is denied once: he may be away, and a question would stop the night's work.
@@ -14,6 +15,7 @@ What git itself cannot answer lets the commit through.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -28,7 +30,7 @@ if str(HOOKS) not in sys.path:
     sys.path.insert(0, str(HOOKS))
 
 from commit_docs_check import _all_flag, _git, git_adds, git_calls, git_commits, git_pushes, missing_docs, repo_root  # noqa: E402
-from lib import gate_state, safe_git, secret_text  # noqa: E402
+from lib import gate_state, safe_git, secret_text, turns  # noqa: E402
 from lib.push_target import lands_on  # noqa: E402
 
 SECRETS_NAME = re.compile(r"(?i)^(?:\.env|\.credentials\.json|\.pgpass|\.netrc|\.git-credentials|id_(?:rsa|ed25519|ecdsa))$")
@@ -40,6 +42,9 @@ SETTINGS_FILE = re.compile(r"(?i)env|config|secret|credential|\.(?:ya?ml|json|to
 READ_FOR_S = 8.0  # the whole event has 20 seconds
 MAX_HITS = 10
 SECRETS_FILE, ENV_VARIANT = "secrets file", ".env.<name> file"
+CACHES = (os.environ.get("XDG_CACHE_HOME"), "~/.cache", "~/Library/Caches")
+ELSEWHERE = re.compile(r"--git-dir|--work-tree|\bGIT_\w+\s*=")  # the commit may land in another repository than the folder says
+TIMESTAMP = re.compile(rb'"timestamp"\s*:\s*"([^"]{10,40})"')
 
 
 class OutOfTime(Exception):
@@ -147,6 +152,32 @@ def _scratch(directory: str) -> bool:
     return any(folder.startswith(os.path.realpath(t) + os.sep) for t in {tempfile.gettempdir(), "/tmp", "/var/tmp"} if os.path.isdir(t))
 
 
+def _session_began(payload: dict) -> float:
+    try:
+        with open(str(payload.get("transcript_path") or ""), "rb") as fh:
+            when = next(filter(None, (turns.to_aware(m[1].decode()) for line in itertools.islice(fh, 50) if (m := TIMESTAMP.search(line)))), None)
+    except OSError:
+        when = None
+    return when.timestamp() if when else time.time()  # unknown: then nothing is older than now, and nothing counts as made by it
+
+
+def _made_here(directory: str, command: str, cwd: str, payload: dict) -> bool:
+    """A commit there touches no history of his (his answer of 2026-12-22): a repository in a cache folder, without a remote, younger than this session or made on this line. In a linked
+    worktree and a submodule `.git` is a file, and the commits land in the repository that they belong to."""
+    folder = os.path.realpath(directory)
+    cache = next((c for c in (os.path.realpath(os.path.expanduser(c)) + os.sep for c in CACHES if c) if folder.startswith(c)), "")
+    if not cache or ELSEWHERE.search(command):
+        return False
+    root = repo_root(directory) if os.path.isdir(folder) else None
+    if root is None:
+        did = {sub for sub, _, _ in git_calls(command, cwd)}
+        return "init" in did and not did & {"worktree", "clone", "submodule"}
+    inside = os.path.join(os.path.realpath(root), ".git")
+    if not inside.startswith(cache) or not os.path.isdir(inside) or _git(root, "remote"):
+        return False
+    return min(os.stat(os.path.join(inside, name)).st_mtime for name in ("HEAD", "config", "description") if os.path.exists(os.path.join(inside, name))) > _session_began(payload)
+
+
 def _deny(reason: str, decision: str = "deny") -> int:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason}}))
     return 0
@@ -158,7 +189,7 @@ def main() -> int:
     cwd, session = str(payload.get("cwd") or os.getcwd()), str(payload.get("session_id") or "")
     commits, pushes = git_commits(command, cwd), git_pushes(command, cwd)
     from lib import owner_word
-    if payload.get("agent_id") and not all(_scratch(d) for _, d in commits + pushes):
+    if payload.get("agent_id") and not (all(_scratch(d) for _, d in pushes) and all(_scratch(d) or _made_here(d, command, cwd, payload) for _, d in commits)):
         if not owner_word.asked(payload, "commit"):
             return _deny("This would commit or push from a subagent. The owner decides when work is committed, and he has not "
                          "asked for it in this task. The finished files can stay uncommitted; the main conversation reports them.")

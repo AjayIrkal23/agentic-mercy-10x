@@ -6,6 +6,10 @@
   repositories with many commands no session ever read one. Nothing that was noted is lost.
 - jcodemunch follows the packages of a workspace too (`@shop/shared`). In an app with 3,955 such imports it missed 489, now 6; in another one 176, now none.
   An open session gets it after a restart.
+- `timeout 60 git push origin main` went past the lock for pushes and past the search for keys, and so did git behind `sudo`, `A=b`, `flock`, `then` and
+  `do`. Both look behind these words now.
+- A compose file into which Coolify wrote the values of an app is no longer printed. An agent may commit in a throwaway repository without a remote that this
+  session made itself.
 - The finish check starts the programs of a project without the start files for shells (`BASH_ENV`, `ENV`) of your login. Another tool had put itself there,
   and right work was reported as failing.
 

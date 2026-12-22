@@ -2,8 +2,8 @@
 
 git_calls(command, cwd)  [(subcommand, args after it, directory), ...] in order. The line is tokenised, so quoted text never
     looks like a command or a flag. A newline, `{` and `}` end a command like `;`. `git.exe` and a quoted path to it are git;
-    `cd` / `Set-Location` / `sl` / `pushd` move the directory; what `powershell -c`, `bash -c`, `cmd /c`, `iex` or `eval` runs
-    is read too (two levels). Backtick-newline continues a line. Not resolved: `git -C $var`, UNC paths.
+    `cd` / `Set-Location` / `sl` / `pushd` move the directory; what `powershell -c`, `bash -c`, `cmd /c`, `iex` or `eval` runs is read too (two levels), and what
+    stands behind `A=b`, `sudo`, `timeout` or `then` (`lib/unwrap.py`). Backtick-newline continues a line. Not resolved: `git -C $var`, UNC paths.
 git_commits, git_adds, git_pushes  the calls of one kind.
 missing_docs(root, commit_args, add_seen)  the doc trees beside the committed code that the commit does not touch.
 
@@ -26,6 +26,7 @@ try:
     from lib import platform as plat
 except Exception:  # noqa: BLE001 - the doc gate stays fail-open without the foundation lib
     plat = type("plat", (), {"IS_WINDOWS": False})
+from lib.unwrap import unwrapped  # noqa: E402
 
 _PUNCT = ";()<>|&{}\n"  # shlex splits these out of words; a token made only of _SEP_CHARS ends a command
 _SEP_CHARS = frozenset(";()&|{}\n")
@@ -137,6 +138,7 @@ def _scan(command: str, here: str, depth: int) -> list:
 
 def _scan_segment(seg: list, here: str, depth: int) -> tuple:
     """(git calls, the directory after this segment)."""
+    seg = unwrapped(seg) or [""]
     head, args = _program(seg[0]), seg[1:]
     if head in _DIR_COMMANDS:
         target = _dir_arg(args)

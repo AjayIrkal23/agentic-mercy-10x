@@ -5,18 +5,13 @@ A call is denied when it would, without the owner having asked for that kind of 
 
 - change something through the MCP server of a hosting, cloud, database or payment service (reads pass);
 - delete, send, publish or refund through any other outside server (creating and generating pass);
-- restart, change, stop or remove something on another machine, in a database there or at a hosting service from a shell command (`lib/live_change`,
-  `lib/databases`), also from a script file that the command runs (`lib/run_files`);
-- print a secrets file or upload it from a shell command. Loading one (`. .env`, `ssh -i key`), reading its variable names
-  and checking that it exists pass.
+- restart, change, stop or remove something on another machine, in a database there or at a hosting service from a shell command or a script file it runs (`lib/live_change`, `lib/databases`);
+- print or upload a secrets file, or print a compose file into which Coolify wrote the values. Loading one (`. .env`, `ssh -i key`), its variable names and whether it exists pass.
 
-Containers that this session made itself it may also remove. One start or restart of something whose own name says dev or staging needs no word (`lib/dev_target`),
-unless he said no.
-
-While he is there (his last message is younger than eight minutes) it asks him, for deploys, settings, rows and stops: one click, and the click counts like his word
-for the running task. When he is away, and for agents and `claude -p`, it denies: a question would stop the work until he sits at the machine again, also in a session
-that bypasses permissions. After a deny Claude goes on with the rest and puts one question at the end. A deletion is never a click. Data that is lost at once on another machine (`rm -rf`, DROP, volumes) is
-`dangerous-bash-gate.py`'s part.
+Containers that this session made itself it may also remove. One start or restart of something whose own name says dev or staging needs no word (`lib/dev_target`), unless he said no.
+While he is there (his last message is younger than eight minutes) it asks him, for deploys, settings, rows and stops: one click, and it counts like his word for the running task. When
+he is away, and for agents and `claude -p`, it denies: a question would stop the work until he is back, also in a session that bypasses permissions. After a deny Claude goes on with the
+rest and puts one question at the end. A deletion is never a click. Data that is lost at once on another machine (`rm -rf`, DROP, volumes) is the part of `dangerous-bash-gate.py`.
 """
 from __future__ import annotations
 
@@ -91,6 +86,8 @@ SKIP_WORDS = re.compile(r"sudo$|time$|nohup$|command$|env$|-\w$|\w+=")
 # filters after which no value is left: names only, a count, a hash, a file
 NO_VALUES = re.compile(r"\bcut\b[^|]*-f\s*1\b|\bwc\b|\b(?:sha|md5)\w*sum\b|\bgrep\s+-\w*[cqlo]\w*\b|\bsed\b[^|]*(?:=|\s-\w*i)|\bawk\b[^|]*\$1\b"
                        r"|(?<![0-9&])>\s*(?!&)\S")
+# Coolify writes the value of every variable into these
+HOSTED, PRINTS = re.compile(r"/data/coolify/(?:databases|applications|services)/[^\s\"';|&]+\.ya?ml"), re.compile(r"(?<![\w./-])(?:cat|bat|less|more|head|tail|nl|sed|strings)\s")
 
 
 def tool_kind(name: str, args: dict) -> tuple[str, bool]:
@@ -153,6 +150,9 @@ def _secret_finding(command: str) -> tuple[str, str]:
         for head, body in gate._heredoc_bodies(command):
             if not gate._HEREDOC_EXEC_RE.search(gate._strip_quoted(head)):
                 command = command.replace(body, "")
+    for line in command.split("\n") if "/data/coolify/" in command else ():
+        if (file := HOSTED.search(line)) and (printer := PRINTS.search(line[:file.start()])) and not NO_VALUES.search(re.sub(r"<[\w ]*>", "", line[printer.start():file.end()] + re.split(r";|&&", line[file.end():])[0])):
+            return "secret", f"the contents of `{file[0][:120]}`"
     for line in re.split(r"&&|\|\||;|\n", command):
         if ".env" not in line and not re.search(r"credentials|\.ssh/|id_|\.pem|\.pgpass|\.netrc", line):
             continue

@@ -48,6 +48,10 @@ def _one(cmd: str, cwd: str = "/cwd"):
     "cmd /c git commit -m x",
     "iex 'git commit -m x'",
     "bash -c 'git commit -m x'",
+    # something in front of git: each of these passed the gate unseen, a push to `main` too
+    "A=1 git commit -m x", "GIT_AUTHOR_DATE='2026-01-01 10:00' GIT_COMMITTER_DATE=now git commit -m x", "env -u A B=1 git commit -m x", "sudo -u me git commit -m x", "timeout -k 5 30 git commit -m x",
+    "flock -w 5 /run/x.lock git commit -m x", "flock /run/x.lock -c 'git commit -m x'", "if true; then git commit -m x; fi", "for a in 1 2; do git commit -m x; done", "while ! git commit -m x; do sleep 1; done",
+    "nohup nice -n 5 ionice -c 3 git commit -m x &", "time git commit -m x", "bash -c 'A=1 git commit -m x'", "command git commit -m x",
 ])
 def test_commit_is_seen_in_every_spelling(cmd):
     (args, _), _ = _one(cmd)
@@ -113,6 +117,7 @@ def test_a_multi_line_message_stays_one_argument():
     "# git commit\ngit status",
     "Set-Location /repo; git status",
     'powershell -Command "git status"',
+    "A='git commit -m x'", "A=1", "timeout 5 echo git commit", "sudo -u git commit -m x", "env", "timeout", "flock /run/x.lock", "flock /run/x.lock -c", "xargs -n 1 echo git commit", "sudo " * 20_000 + "git status",
 ])
 def test_no_commit_where_none_runs(cmd):
     assert cdc.git_commits(cmd, "/cwd") == [], cmd
