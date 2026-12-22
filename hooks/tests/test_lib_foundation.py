@@ -149,10 +149,14 @@ def test_keys_do_not_reach_a_log(text, kept):
 
 
 def test_cleaning_a_flood_takes_no_longer_than_its_length():
-    began = time.monotonic()
-    for piece in ("token ", "a" * 50 + "_", "password=", "-----BEGIN ", "://a:b"):
-        scrub(piece * 20_000)
-    assert time.monotonic() - began < 5
+    def cost(times: int) -> float:
+        began = time.perf_counter()
+        for piece in ("token ", "a" * 50 + "_", "password=", "-----BEGIN ", "://a:b"):
+            scrub(piece * times)
+        return time.perf_counter() - began
+
+    # four times the text takes about four times as long, on a slow machine too; a pattern that reads backwards takes sixteen times
+    assert cost(20_000) < 10 * cost(5_000) + 0.5
 
 
 def test_a_row_is_logged_whatever_it_holds(tmp_path, monkeypatch):
