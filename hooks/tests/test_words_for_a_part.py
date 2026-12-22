@@ -82,6 +82,14 @@ def test_the_lead_stores_what_he_meant_and_nothing_else(he):  # noqa: F811
     assert he.agent("builder") == "sonnet/xhigh" and "agents:" not in he.statusline("medium")
 
 
+@pytest.mark.parametrize("until,says", [("task", "for this task"), ("session", "for this session"), ("today", "until five in the morning")])
+def test_the_script_says_for_how_long(he, until, says):  # noqa: F811
+    he.say("opus only, but the reviews can be on sonnet with max effort")
+    for what in ("reviews=sonnet", "rest=opus reviews=sonnet", "all=opus", "reviews=max", "all=max"):
+        got = lead(he, "set", *what.split(), "--until", until).stdout
+        assert says in got.replace("Max effort.", "Max effort for this session."), (what, got)
+
+
 def test_a_level_for_a_part(he):  # noqa: F811
     he.say("max effort for the reviews")
     assert lead(he, "set", "reviews=max").returncode == 0

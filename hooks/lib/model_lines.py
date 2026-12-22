@@ -36,7 +36,7 @@ def describe(mode: dict | None) -> str:
 
 
 def _chosen(mode: dict) -> str:
-    lasts = _lasts(mode.get("until"), str(mode.get("scope")))
+    lasts = _lasts(mode.get("until"), "only" if mode.get("lasts") else str(mode.get("scope")))
     if mode.get("parts"):
         return f"The owner chose the subagent models {lasts}: {', '.join(f'{runs_on(m)} for {_work([r])}' for r, m in mode['parts'].items())}."
     if mode.get("among"):

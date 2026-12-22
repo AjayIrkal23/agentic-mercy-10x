@@ -180,7 +180,7 @@ def said(session_id: str, cwd: object, want: dict | None = None, *, new_task: bo
                 if "*" in b["roles"] and named(d.get(slot)) == {b["model"]}:
                     d[slot] = None  # it named nothing else
         if scope in ("only", "turn", "part"):
-            rec = {**{k: v for k, v in want.items() if k not in ("no", "day", "ends", "lasts")}, "since": now, "source": "prompt", **day}  # type: ignore[union-attr]
+            rec = {**{k: v for k, v in want.items() if k not in ("no", "day", "ends")}, "since": now, "source": "prompt", **day}  # type: ignore[union-attr]
             slot = "only" if scope == "only" or want.get("lasts") else "turn"  # type: ignore[union-attr]
             d[slot] = _joined(d.get(slot), rec) if scope == "part" else rec
         if scope in ("only", "turn", "project", "off") and not by_lead:
