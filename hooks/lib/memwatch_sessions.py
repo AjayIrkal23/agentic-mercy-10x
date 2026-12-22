@@ -11,7 +11,7 @@ from pathlib import Path
 
 from lib import platform as plat
 from lib.memwatch_sample import chain
-from lib.turns import to_aware
+from lib.transcript_file import to_aware
 
 _spec = importlib.util.spec_from_file_location("session_ledger", Path(__file__).resolve().parents[1] / "session-ledger.py")
 ledger = importlib.util.module_from_spec(_spec)

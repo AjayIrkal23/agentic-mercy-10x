@@ -21,7 +21,7 @@ NO_MANAGER = "SKIP: no systemd user manager"
 HOOK_TIMEOUT = 5.0
 # what the service reads: a file newer than the running process means that it still runs the old code
 CODE = ("hooks/tools/memwatch.py", "hooks/memwatch.config.json", "hooks/lib/memwatch_*.py", "hooks/lib/oomguard_config.py", "hooks/lib/limit_resume.py",
-        "hooks/lib/turns.py", "hooks/lib/prompt_text.py", "hooks/lib/typed_text.py", "hooks/session-ledger.py", "hooks/lib/platform.py", "hooks/lib/hook_telemetry.py")
+        "hooks/lib/transcript_file.py", "hooks/lib/gate_state.py", "hooks/session-ledger.py", "hooks/lib/platform.py", "hooks/lib/hook_telemetry.py")
 
 
 def verb(run, *args, timeout: float = 30) -> tuple[int, str]:

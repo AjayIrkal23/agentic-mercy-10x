@@ -174,7 +174,9 @@ def facts(payload: dict) -> list[str]:
         if looked:
             _save(path, {**old, "wake": wake})
         return []
-    from lib import critical_words, model_intent
+    from lib import critical_words, model_intent, transcript_wait
+    if not dry:
+        _quietly(lambda: transcript_wait.heard(payload))
     busy = bool(transcript) and _quietly(lambda: _at_work(str(transcript)), False)
     mode = _quietly(lambda: model_intent.active(sid, cwd) if dry else model_intent.note_prompt(sid, cwd, text, busy)) or {}
     own = prompt_text.plain(prompt_text.own_words(text))

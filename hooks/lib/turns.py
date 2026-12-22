@@ -4,28 +4,25 @@ The only reader of "his latest message". A turn starts at his last prompt. Messa
 and his answers to a question Claude asked are his words too. Tool results, task notifications, hook feedback,
 skill bodies and messages of other sessions are not, and neither is the question he answered: Claude wrote it.
 
-Transcripts reach hundreds of megabytes, so everything reads backwards from the end and stops as soon as it can.
-Nothing here raises: an unreadable transcript is an empty one.
+The rows come from `transcript_file.py`. What he said is found through an index of them (`transcript_index.py`), so that a gate costs the same in the tenth
+hour of a session as in the first. Nothing here raises: an unreadable transcript is an empty one.
 """
 from __future__ import annotations
 
-import json
 import os
-import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Iterator, NamedTuple
+from typing import Callable, Iterator, NamedTuple, TypeVar
 
+from lib import transcript_index, transcript_wait
 from lib.prompt_text import is_machine_text
+from lib.transcript_file import BLOCK, MAX_BYTES, SMALL, blocks_of, lines_back, row_of, to_aware, tool_rows, was_run, went_well
 
-BLOCK = 1 << 20
-MAX_BYTES = 96 << 20
+T = TypeVar("T")
 LATE_S = 2.0
 THERE_S = 8 * 60  # 30 days: up to here he writes again within ten minutes in most cases, later every fourth question stands for more than an hour
-_REFUSED = re.compile(r"doesn't want to (?:proceed|take)|was rejected|interrupted by user|hook error|has been denied|requires approval", re.I)
-_UNSURE = re.compile(r"already in use|\bconflict\b|error response from|running in background", re.I)
 
 
 class Message(NamedTuple):
@@ -35,34 +32,6 @@ class Message(NamedTuple):
     answer: bool = False  # he answered a question Claude asked with a form; each question of a form is a message of its own
     aside: bool = False  # said while Claude was at work, or after he had interrupted it
     asked: str = ""  # with `asks`: the last text of Claude before it that asked him something
-
-
-def to_aware(value) -> datetime | None:
-    """ISO 8601 text as an aware datetime (UTC when it names no zone)."""
-    try:
-        when = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-
-
-def lines_back(path) -> Iterator[bytes]:
-    """The raw lines of a file, last one first."""
-    try:
-        with open(Path(str(path)), "rb") as fh:
-            pos, rest = fh.seek(0, 2), b""
-            stop = max(0, pos - MAX_BYTES)
-            while pos > stop:
-                step = min(BLOCK, pos - stop)
-                pos -= step
-                fh.seek(pos)
-                first, *lines = (fh.read(step) + rest).split(b"\n")
-                rest = first
-                yield from (line for line in reversed(lines) if line.strip())
-            if pos == 0 and rest.strip():
-                yield rest
-    except (OSError, ValueError):
-        return
 
 
 @lru_cache(maxsize=8)
@@ -81,28 +50,15 @@ def _wait_for(path: str, call: str) -> None:
 
 
 def transcript(payload: dict):
-    """The transcript for a gate that asks what he said. Claude Code writes the file a moment after the hook has started (0.07 s, longer on a busy disk), and in
-    order: once the call that is judged stands there, his newest word does too. The call of an agent stands in another file, and his word is long there by then."""
+    """The transcript for a gate that asks what he said, once his newest word is written: Claude Code writes the file a moment after the hook has started. The call of
+    an agent stands in another file, and his word is long there by then. A version that does not tell the id of the prompt leaves only the call itself as a sign."""
     path, call = payload.get("transcript_path"), payload.get("tool_use_id")
     if path and call and not payload.get("agent_id"):
-        _wait_for(str(path), str(call))
+        if payload.get("prompt_id"):
+            transcript_wait.until_written(str(path), str(payload.get("session_id") or ""), str(payload["prompt_id"]))
+        else:
+            _wait_for(str(path), str(call))
     return path
-
-
-def _row(line: bytes) -> dict:
-    try:
-        row = json.loads(line)
-        return row if isinstance(row, dict) else {}
-    except ValueError:
-        return {}
-
-
-def _blocks(row: dict) -> list[dict]:
-    message = row.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if isinstance(content, str):
-        return [{"type": "text", "text": content}]
-    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
 def _prompt(row: dict) -> str:
@@ -112,7 +68,7 @@ def _prompt(row: dict) -> str:
     origin = row.get("origin")
     if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
         return ""
-    blocks = _blocks(row)
+    blocks = blocks_of(row)
     if any(b.get("type") == "tool_result" for b in blocks):
         return ""
     text = "\n".join(str(b.get("text") or "") for b in blocks if b.get("type") == "text").strip()
@@ -138,6 +94,13 @@ def _answers(row: dict) -> list[tuple[str, str]]:
     return [(str(answer), str(question)) for question, answer in answers.items()] if isinstance(answers, dict) else []
 
 
+def _said(row: dict) -> str:
+    """The words of Claude in a row of the conversation."""
+    if row.get("type") != "assistant" or row.get("isSidechain"):
+        return ""
+    return "\n".join(str(b.get("text") or "") for b in blocks_of(row) if b.get("type") == "text")
+
+
 def _may_be_his(line: bytes) -> bool:
     # a quoted key inside a string has escaped quotes, so these match real keys only
     if b'"type":"user"' in line or b'"type": "user"' in line:
@@ -150,19 +113,50 @@ def _order_of_claude(row: dict) -> bool:
     return row.get("promptSource") == "sdk" and not row.get("origin") and bool(os.environ.get("AGENTIC_MERCY_STARTED_BY_CLAUDE"))
 
 
+def _kind(line: bytes) -> str:
+    """For the index: what a row is to `_messages` and `_turn`, "" when it changes nothing for them on their way back. Of the ends of turns only those count that ask him
+    something, which `asks_him` decides: hundreds of others can stand between two words of his."""
+    if b'"assistant"' in line and b'"text"' in line and (text := _said(row_of(line))):
+        from lib.order_words import asks_him
+        return "asks" if b'"end_turn"' in line and asks_him(text) else "said"
+    if not _may_be_his(line):
+        return ""
+    row = row_of(line)
+    return "his" if _prompt(row) or _aside(row) or _answers(row) or b'"[Request interrupted' in line else ""
+
+
+@lru_cache(maxsize=1)
+def _code() -> str:
+    """Another one after every change of the package, and with it another index: what `_kind` answers hangs on half a dozen modules."""
+    stats = [entry.stat() for entry in os.scandir(Path(__file__).parent) if entry.name.endswith(".py")]
+    return f"{max(s.st_mtime_ns for s in stats)}.{sum(s.st_size for s in stats)}"
+
+
+def _back(path, use: Callable[[Iterator[bytes]], T], asks: Callable | None = None) -> T:
+    """`use` with the rows that can matter to it, newest first. In a small file, for another `asks`, and when the index turns out wrong on the way, that is every row."""
+    try:
+        if os.path.getsize(path) > SMALL and (asks is None or asks.__module__ == "lib.order_words" and asks.__name__ == "asks_him"):
+            return use(transcript_index.rows_back(str(path), _kind, MAX_BYTES, _code()))
+    except (OSError, TypeError, ValueError, transcript_index.Moved):
+        pass
+    return use(lines_back(path) if path else iter(()))
+
+
 def messages(path, limit: int = 4, asks: Callable[[str], bool] | None = None) -> list[Message]:
     """His last messages, newest first. ``asks`` tells whether a text asks him for something, for `Message.asked`: when an agent reports after Claude had put its
     question, another text stands behind it, and his "yes" in the morning still means the question. That was so for every sixth "yes" of 30 days."""
+    return _back(path, lambda lines: _messages(lines, limit, asks), asks)
+
+
+def _messages(lines: Iterator[bytes], limit: int, asks: Callable[[str], bool] | None) -> list[Message]:
     found: list[list] = []
-    for line in lines_back(path) if path else ():
+    for line in lines:
         if found and b'"assistant"' in line and (not found[-1][2] or asks and not found[-1][5] and b'"end_turn"' in line):
-            row = _row(line)
-            if row.get("type") == "assistant" and not row.get("isSidechain"):
-                text = "\n".join(str(b.get("text") or "") for b in _blocks(row) if b.get("type") == "text")
+            if text := _said(row_of(line)):
                 found[-1][2] = found[-1][2] or text
                 found[-1][5] = text if asks and asks(text) else ""
         elif _may_be_his(line):
-            row = _row(line)
+            row = row_of(line)
             when, prompt = to_aware(row.get("timestamp")), "" if _order_of_claude(row) else _prompt(row)
             text = prompt or _aside(row)
             new = [[when, text, "", False, not prompt, ""]] if text else [[when, answer, question, True, False, question] for answer, question in _answers(row)]
@@ -178,10 +172,14 @@ def messages(path, limit: int = 4, asks: Callable[[str], bool] | None = None) ->
 
 def current_turn(path) -> tuple[str, list[str]]:
     """(timestamp of the prompt that started this turn, everything he said since, oldest first). ("", []) without a prompt."""
+    return _back(path, _turn)
+
+
+def _turn(lines: Iterator[bytes]) -> tuple[str, list[str]]:
     said: list[str] = []
-    for line in lines_back(path) if path else ():
+    for line in lines:
         if _may_be_his(line):
-            row = _row(line)
+            row = row_of(line)
             prompt = _prompt(row)
             said += [text for text in (prompt or _aside(row), *(answer for answer, _ in _answers(row))) if text]
             if prompt:
@@ -196,51 +194,6 @@ def is_there(payload: dict) -> bool:
         return False
     last = messages(transcript(payload), 1)
     return bool(last and last[0].when and time.time() - last[0].when.timestamp() < THERE_S)
-
-
-def _result(path, call: str) -> dict | None:
-    for line in lines_back(path) if path and call else ():
-        if call.encode() in line:
-            blocks = _blocks(_row(line))
-            found = next((b for b in blocks if b.get("tool_use_id") == call), None)
-            if found or any(b.get("id") == call for b in blocks):  # the call itself: no result yet. A note of a hook may name it too
-                return found
-    return None
-
-
-def was_run(path, call: str) -> bool:
-    """This tool call has a result, and it is no refusal: neither his in the dialogue nor that of a hook."""
-    found = _result(path, call)
-    return found is not None and not (found.get("is_error") and _REFUSED.search(json.dumps(found.get("content"))))
-
-
-def went_well(payload: dict, call: str, agent: str = "") -> bool:
-    """An earlier call of this session, or of its agent ``agent``, came back without an error, also none that a longer line swallowed: "the name is already in use"."""
-    main = Path(str(payload.get("transcript_path") or ""))
-    files = main.with_suffix("").glob(f"subagents/**/agent-{agent}.jsonl") if re.fullmatch(r"[\w-]+", agent) else [main]
-    found = next(filter(None, (_result(file, call) for file in files)), None)
-    return found is not None and not found.get("is_error") and not _UNSURE.search(json.dumps(found.get("content")))
-
-
-def tool_rows(path, since: str) -> Iterator[dict]:
-    """The tool calls and results after `since` in the conversation and in every agent that worked for it, newest first per file."""
-    main = Path(str(path))
-    agents = main.with_suffix("") / "subagents"
-    start = to_aware(since)
-    files = [main]
-    for file in agents.rglob("*.jsonl") if start and agents.is_dir() else ():
-        try:
-            if file.stat().st_mtime >= start.timestamp():
-                files.append(file)
-        except OSError:
-            continue
-    for file in files:
-        for line in lines_back(file):
-            if b'"tool_use' in line or b'"bashEditDiff"' in line:
-                row = _row(line)
-                if str(row.get("timestamp") or since) < since:
-                    break
-                yield row
 
 
 __all__ = ["Message", "to_aware", "lines_back", "transcript", "messages", "current_turn", "is_there", "was_run", "went_well", "tool_rows"]

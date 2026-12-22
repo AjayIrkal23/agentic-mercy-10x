@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
-from lib.turns import lines_back, to_aware
+from lib.transcript_file import lines_back, to_aware
 
 GRACE_S = 90
 JUST_NOW = timedelta(minutes=10)  # "resets 7am" can arrive some seconds after seven: that is now, not tomorrow

@@ -7,7 +7,7 @@ What several hooks need. Standard library only, no work at import time.
 | `platform.py` | everything that differs between systems: folders, processes, file writes, locks, memory, notifications |
 | `repo_context.py`, `code_files.py` | the repository of a path; what counts as code, and which folders are never indexed |
 | `safe_git.py` | how our own code starts git: none of the programs that a repository's own settings name |
-| `turns.py` | the owner's messages and the current turn, from the transcript |
+| `turns.py`, `transcript_file.py`, `transcript_index.py`, `transcript_wait.py` | the owner's messages and the current turn, from the transcript; its rows from the end and what came of a call; where his words stand in it, so that only what is new is read; until his newest word is written |
 | `typed_text.py`, `prompt_text.py` | what he typed and what he only pasted; his own words in normal spelling, without quotes and lines of Claude |
 | `live_words.py`, `verb_use.py`, `order_words.py`, `answers.py`, `order_scope.py`, `owner_word.py` | is a sentence about something that runs or keeps data, or about a page; is its verb an order, or part of a complaint or a feature's name; what it orders; "1 yes 2 no" point by point; does the order reach what the call works on; did he order this kind of change for the running task, with his words or a click. Together they open the gates |
 | `live_change.py`, `admin_tools.py`, `databases.py`, `dev_target.py`, `push_target.py`, `run_files.py`, `shell_steps.py`, `unwrap.py` | what a command changes elsewhere, and which level it is; programs that manage a machine or an account, and which of their calls only read; where a database is, by the project's `.env`; whether every target of a deploy is named dev; which branch a push lands on; the script files a line runs; the steps of a line, and where a statement is over; the words of a step without what stands in front of its program (`A=b sudo timeout 30 git push`) |
@@ -39,7 +39,10 @@ What several hooks need. Standard library only, no work at import time.
 - `typed_text.py`: a gate that asks what he said reads this, never the raw message: a mail he pasted opened a deletion on production. The two tags of a paste carry the
   same random id, so only that closing tag ends it.
 - `turns.py`: Claude Code writes the transcript a moment after a hook has started. A gate that asks what he said takes `turns.transcript(payload)`, not the path in the payload: with
-  the real program and a fast answer his "deploy it" was missing, and so was his "don't deploy it yet".
+  the real program and a fast answer his "deploy it" was missing, and so was his "don't deploy it yet". The call that is judged is written only after the hook, so waiting for it
+  always takes the whole two seconds.
+- `transcript_index.py`: what `turns._kind` leaves out must change nothing for `_messages` and `_turn`. After a change to one of the three run `INDEX_SESSIONS=5000` with
+  `../tests/test_transcript_index.py`. A reader with another question reads the file itself (`lines_back`).
 - `live_change.py`: what looks like a command may be a text, and the other way round (`ssh h 'bash -s' < x.sh`). `sudo`, `timeout`, `docker exec` and the like stand in front of the
   program, which is why it works on steps. A `python3 - <<'E'` that rewrites a source file may hold any statement as a text: `run_files.without_edits` takes it out, but only when
   it loads nothing beside the file and text parts of the standard library.
