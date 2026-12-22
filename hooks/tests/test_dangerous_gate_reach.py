@@ -145,6 +145,13 @@ def test_a_main_folder_of_a_project_is_no_clean_up(gate, monkeypatch):
     assert gate("rm -r /srv/u/shop/server/old-export")[0] == gate("rm -r /srv/u/scratch/run-1")[0] == "allow"
 
 
+def test_everything_in_a_temporary_folder_that_all_sessions_share_is_stopped_once(gate):
+    for cmd in ("rm -rf /tmp/*", "rm -rf /tmp/claude-1000/*", "rm -rf /tmp/claude-1000/x/y/scratchpad/*.py", "rm -rf /var/tmp/*/x"):
+        assert [gate(cmd, sid="t")[0], gate(cmd, sid="t")[0]] == ["deny", "allow"], cmd
+    for cmd in ("rm -rf /tmp/claude-1000/x/y/scratchpad/shots/*", "rm -rf /tmp/part-*", "rm -rf /tmp/mine"):
+        assert gate(cmd)[0] == "allow", cmd
+
+
 @pytest.mark.parametrize("cmd", [
     # scratch and build output
     "cd /repo && S=/tmp/x && rm -rf $S/a", "cd /repo && S=/tmp/x && rm -rf $S/a && mkdir -p $S/a",

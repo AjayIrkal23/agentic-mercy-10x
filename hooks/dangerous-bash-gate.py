@@ -267,8 +267,13 @@ def _is_build_output(arg: str) -> bool:
     return any(p in _BUILD_DIRS for p in parts) or parts[-1] in _LOCKFILES
 
 
+# Everything, or everything of one kind, in a temporary folder that all sessions or all agents of one use: `/tmp/*`, `<scratchpad>/*.py`. A name in front (`part-*`) is somebody's own.
+_SHARED_ALL = re.compile(r"(?:/private)?(?:/var)?/tmp/(?:claude-\d+/)?[*?.\[][^/]*(?:/|$)|/tmp/claude-\d+/.*/scratchpad/[*?.\[][^/]*(?:/|$)")
+
+
 def _spared(arg: str, remote: bool) -> bool:
-    return ".." not in arg and (arg.startswith(_SAFE_RM_PREFIXES) or (not remote and _is_build_output(arg)))
+    shared = "*" in arg and _SHARED_ALL.match(arg)
+    return ".." not in arg and not shared and (arg.startswith(_SAFE_RM_PREFIXES) or (not remote and _is_build_output(arg)))
 
 
 _CD_STEP = re.compile(r"cd\s+(\"[^\"\n]*\"|'[^'\n]*'|[^\s'\"()&]+)")
