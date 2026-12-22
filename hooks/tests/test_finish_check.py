@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ from lib import spawn_ledger, turn_checks, turn_env, turn_evidence, turns  # noq
 START = datetime.now(timezone.utc) - timedelta(minutes=30)
 FAILED = " Test Files  1 failed (1)\n      Tests  2 failed | 3 passed (5)"
 posix = pytest.mark.skipif(os.name == "nt", reason="the stand-in tools are shell scripts")
+needs_rg = pytest.mark.skipif(not shutil.which("rg"), reason="the search for users needs ripgrep")
 
 
 def iso(when):
@@ -278,6 +280,7 @@ def test_a_tool_that_gives_no_result_is_no_failure_and_he_hears_why(repo, name, 
 
 
 @posix
+@needs_rg
 def test_a_new_type_error_in_an_importer_is_reported_and_an_old_one_never(repo):
     old = "src/use.ts(1,1): error TS1: old\nsrc/far.ts(1,1): error TS1: old"
     tool(repo, "tsc", old, 2)
@@ -522,6 +525,7 @@ def test_three_blocks_for_one_prompt_are_the_most(repo, session, stop, tasks):
 
 
 @posix
+@needs_rg
 def test_nothing_runs_when_it_passed_after_the_last_change(repo, session, stop):
     session.edit(repo / "src/total.ts")
     for command, output in (("npx eslint src", ""), ("npx tsc --noEmit", ""), ("npx vitest run", " Tests  5 passed (5)")):
