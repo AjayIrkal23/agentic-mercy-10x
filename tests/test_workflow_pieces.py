@@ -104,6 +104,7 @@ def test_a_repository_of_somebody_else_is_refused_and_the_reason_named(repo, mon
     put(repo, {"P.json": '[{"id": "a", "owned_paths": ["src"]}]'})
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")  # the machines of GitHub trust every repository in the settings of the system
     for command in (["tree"], ["diff"], ["packages", "--file", "P.json"]):
         error = run(repo, *command, "--run", "r")["error"]
         assert "belongs to another user" in error and "git config --global --add safe.directory" in error, error

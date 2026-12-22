@@ -100,8 +100,10 @@ def test_one_holder_per_lock_file(tmp_path):
 
 def test_what_most_hooks_never_use_is_not_loaded():
     """Every tool call pays for the imports: subprocess, shutil and tempfile were a fifth of it."""
-    code = "import sys; sys.path.insert(0, sys.argv[1]); from lib import platform, gate_state, repo_context, hook_telemetry\n" \
-           "import types; print([n for n in ('subprocess', 'shutil', 'tempfile', 'inspect', 'urllib.parse') if type(sys.modules.get(n)) is types.ModuleType])"
+    code = "import sys, pathlib; its = set(sys.modules)\n" \
+           "sys.path.insert(0, sys.argv[1]); from lib import platform, gate_state, repo_context, hook_telemetry\n" \
+           "import types; print([n for n in ('subprocess', 'shutil', 'tempfile', 'inspect', 'urllib.parse')\n" \
+           "                     if n not in its and type(sys.modules.get(n)) is types.ModuleType])"  # up to 3.12 pathlib itself loads urllib.parse
     done = subprocess.run([sys.executable, "-I", "-c", code, str(HOOKS)], capture_output=True, text=True, timeout=30)
     assert done.stdout.strip() == "[]", done.stderr
 
