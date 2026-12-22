@@ -197,7 +197,7 @@ Every memory line follows MemTotal. Two rules:
 | warn `mem_available_mb` | 15 % | 2347 | 4600 |
 | crit `mem_available_mb` | 8 % | 1252 | 2453 |
 | `kill_policy.emergency_mb` | 4 % | 626 | 1226 |
-| subagents and workflow agents, each | ⌊MemTotal / 3800⌋ in 2..12 | 4 | 8 |
+| subagents and workflow agents, each | one per 3800 MB of memory and per two processor threads, whichever is fewer, in 2..32 | 4 | 8 |
 | start of an index build | free: 300 MB + 0.045 MB per code file + 1 GB | the same | the same |
 
 `"memory_high": "12G"` in `oomguard.local.json` and `env.CLAUDE_CODE_TOOL_MEMORY_LIMIT` in `settings.user.json` pin other values. A

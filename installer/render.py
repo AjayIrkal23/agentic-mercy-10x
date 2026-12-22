@@ -77,13 +77,14 @@ def _fill(value, subs: dict[str, str]):
     return value
 
 
-def machine_limits(total_mb: int) -> dict[str, str]:
+def machine_limits(total_mb: int, cores: int = 0) -> dict[str, str]:
     """Shell commands of all sessions share one cap (Linux): a third of the memory, at least 4 GB, never more than half.
-    With 85 percent, a 30 GB computer crashed on 2026-12-22. Agents cost memory through what they start: one per 3.7 GB."""
+    With 85 percent, a 30 GB computer crashed on 2026-12-22. Agents cost what they start: one per 3.7 GB and per two processor
+    threads (0: unknown), and never more than 32, which is where the rate limits of an account come first."""
     if total_mb <= 0:
         return {}
     cap = max(total_mb // 3, min(4096, total_mb // 2))  # bin/claude and bin/claude-tmux repeat this rule per session
-    agents = min(12, max(2, total_mb // 3800))
+    agents = max(2, min(32, total_mb // 3800, cores // 2 if cores else 32))
     limit = {"CLAUDE_CODE_TOOL_MEMORY_LIMIT": f"{cap}M"} if detect.os_name() == "linux" else {}
     return {**limit, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": str(agents), "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": str(agents)}
 
@@ -112,7 +113,7 @@ def build(template: Path, user: Path | None, subs: dict[str, str] | None = None)
     data = _fill(read_json(template), subs)
     data.update(plugins.settings_keys(read_json(template.resolve().parent / "installer" / "manifest.json")))
     env = data.setdefault("env", {})
-    env.update({**machine_limits(detect.memory_mb()), **temp})
+    env.update({**machine_limits(detect.memory_mb(), os.cpu_count() or 0), **temp})
     if plat.IS_WINDOWS:
         env.pop("EIO_BACKEND", None)  # semgrep has no posix backend there
     if not env.get("CLAUDE_CODE_PLUGIN_DIRS"):

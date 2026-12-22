@@ -1,5 +1,10 @@
 # Changelog
 
+## v6.0.3 2026-12-23 Limits that follow the processor too
+
+- How many agents may work at once follows the processor as well as the memory: one per 3.7 GB and per two processor threads, whichever is fewer. The ceiling
+  is 32 instead of 12, so a server with 64 threads and 125 GB gets 32. A PC with much memory and few cores gets fewer than before.
+
 ## v6.0.2 2026-12-23 Notes that arrive, and fewer false alarms
 
 - What Claude notes about a repository with `remember` reaches every later session there. The notes stood behind the list of commands and were cut off, so in

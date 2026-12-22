@@ -216,6 +216,9 @@ def test_limits_follow_the_memory(machine, monkeypatch):
     assert big["CLAUDE_CODE_TOOL_MEMORY_LIMIT"] == "10223M" and big["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] == "8"
     assert render.machine_limits(8000) == {"CLAUDE_CODE_TOOL_MEMORY_LIMIT": "4000M", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "2",
                                            "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"}
+    # the processor counts too: a server with 125 GB and 64 threads, the same memory with 8, much memory and one core
+    assert [render.machine_limits(mb, cores)["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] for mb, cores in
+            ((128900, 64), (128900, 8), (64000, 1), (15650, 12), (900000, 256))] == ["32", "4", "2", "4", "32"]
     monkeypatch.setattr(detect, "os_name", lambda: "darwin")
     assert "CLAUDE_CODE_TOOL_MEMORY_LIMIT" not in render.machine_limits(16384)
     assert render.claude_tmp().startswith("/tmp/claude-") if hasattr(__import__("os"), "getuid") else True
