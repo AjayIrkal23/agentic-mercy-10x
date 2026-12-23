@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.0.5 2026-12-23 "Do not deploy it" means no
+
+- **Please update.** "Do not deploy it", "dont deploy" and "do NOT delete the database" could open the gate in front of a deploy or a deletion, because the "do" was read as
+  the order. What you forbid now opens nothing, in every spelling, and "stop", "wait" or "hold on" hold an older order until you give it again or say "continue".
+- A deploy, a push or a commit no longer waits two seconds at the gates, and a session of many hours is as fast there as a new one.
+
 ## v6.0.4 2026-12-23 An install on an Intel Mac that ends
 
 - On a Mac with an Intel processor the installer stood still for half an hour, because Homebrew has no ready-made tmux for it any more and compiled one. Now it
