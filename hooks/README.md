@@ -60,7 +60,8 @@ waits until six in the evening, and said at night it is now.
 a word a push to dev and a commit of the main session need none. "Dont commit the env file" is about a file.
 
 **While he is there, a gate asks him instead of refusing.** For `release`, `change`, `rows`, `stop` and a push to a live branch he sees one line with what would happen
-and where, and his click counts like his word: for that kind, until his next task (`owner_word.answer`). He is there when his last message is younger than eight minutes
+and where, and his click counts like his word: for that kind, until his next task (`owner_word.answer`). What he adds while Claude is still at it does not end it, except for a call that
+names production. The line names the step that changes the live system, and the script that holds it (`lib/gate_words.py`). He is there when his last message is younger than eight minutes
 (`turns.is_there`) and does not say that he leaves. When he is away, and for an agent or a `claude -p`, it is a refusal, or the work would stand still until he is back.
 Deletions, also `docker rm`, secrets, money and messages are never a click: only his own words open them. After a "don't deploy yet" nobody asks him either.
 
@@ -71,9 +72,10 @@ Only what he typed counts (`lib/typed_text.py`). A pasted text, a mail, a select
 an offer that he pasted does, and so does an option of Claude's that he sends back with "do this". His answer to a form opens what the question and the option name.
 The order in a `claude -p '..'` that Claude itself starts is no word of his either: `bin/claude` leaves a mark for it (`lib/turns.py`).
 
-The words hold for the running task: "deploy it" from the morning is no word for the work of the afternoon. A question, "here, done" or "I am away, finish it" in
-between ends nothing, except for deletions and secrets, which any longer message closes. Once a deletion, a stop or a change of rows was carried
-out, his next order closes it, a short one too. Until it was carried out, an order outlives other work for a day when it says that it waits ("deploy it when you are
+**His word holds until it is done.** Once it was carried out, his next order of other work closes it, a short one too: after "deploy it" and "make the button blue" the next deploy needs a new
+word. How to work ("use 5 agents"), "check" and "give me the list" are no other work, except behind a deletion, a stop or a change of rows. Until it was carried out it holds for the running
+task: "deploy it" from the morning is no word for the work of the afternoon. A question, "here, done" or "I am away, finish it" in
+between ends nothing, except for deletions and secrets, which any longer message closes. An order outlives other work for a day when it says that it waits ("deploy it when you are
 done"), when the call names dev, and when it is about a push to `main`. "Deploy to dev" opens nothing that names production. A dry run, a read and everything on this
 machine need no words. A session may remove the containers it made itself, when the transcript shows that their `docker run` went well.
 

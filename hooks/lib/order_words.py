@@ -16,7 +16,7 @@ import re
 from typing import Iterator
 
 from lib.bans import A_RUN, KEEP_OFF, OF_PROD, SPARED, ban_at, first_free, free_part, hands_off, keeps_secret, near, one_spelling, suggested, takes_back
-from lib.live_words import DATA, LIVE, OF_A_PAGE, WORK_KINDS, kept, live, operation, running, works
+from lib.live_words import DATA, LIVE, OF_A_PAGE, WORK_KINDS, kept, live, named_there, operation, running, works
 from lib.on_hold import WITHOUT_ME, another_day, not_yet, puts_off, refuses, taken_back
 from lib.order_verbs import VERBS
 from lib.places import A_PLACE, ALSO_PROD, DEV, ONLY_WHERE, PROD, meant, only_prod
@@ -86,7 +86,7 @@ def _opens(clause: str, name: str, m: re.Match, context: str, answer: bool) -> b
         what, near = thing(clause, m), clause[max(0, m.start() - 100):m.end() + 140]
         what = what if _left(_COUNTED.sub(" ", what)) else ""  # "it", "these two", "exactly the 96"
         if name in ("restart", "stop"):
-            return not (name == "stop" and _SOMETHING_ELSE.match(rest)) and running(what, near, context.lower())
+            return not (name == "stop" and _SOMETHING_ELSE.match(rest)) and running(what, near, context.lower()) or name == "restart" and named_there(what, near)
         if what and not answer:
             return kept(what, near, clause)
         return live(_SHOWN_THERE.sub(" ", near) if name == "delete" else near, clause) or live(context.lower()) and (answer or not _left(_COUNTED.sub(" ", clause[:m.start()] + rest)))

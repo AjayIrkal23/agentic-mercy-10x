@@ -23,7 +23,8 @@ VERBS = {
     "data": r"(?:backfill|seed|migrate(?! (?:(?:the|my|our|this|whole|entire) )*(?:apps?|site|website|project|repo|code\w*|front ?end|back ?end|ui|build|library|packages?)\b)|dedupe)(?= (?:the|all|it|this|that|these|those|them|my|our|every\w*|old|existing|missing|now|again|in|on)\b|$)|seed(?= data\b(?! (?:is|are|was|has|from)\b))"
             rf"|(?:{_DO}|(?:execute|apply|re-?run|deploy)\w*) (?:\w+ ){{0,4}}(?:backfill\w*|seed\w*|migrations?|dedup\w*)",
     "money": r"refund|pay|charg\w*|transfer|captur\w*|settl\w*|subscribe|buy|purchase|rent|(?:create|send|issue|cancel|void) (?:\w+ ){0,3}(?:invoices?|subscriptions?|payments?)",
-    "send": r"send(?:ing)?|shar(?:e|ing)|publish\w*|(?:e-?)?mail(?:ing)?|post(?:ing)?|repl(?:y|ying)|forward (?:it|this|that|the)|approve|unsubscri\w*",
+    # not "the reminder mail template"
+    "send": r"send(?:ing)?|shar(?:e|ing)|publish\w*|(?:(?:e-?)?mail|post)(?= (?:it|this|that|these|those|them|him|her|the|all|my|our|to|me|us|every\w*|clients?|customers?|users?|on|in)\b|\W*$)|mailing|posting|repl(?:y|ying)|forward (?:it|this|that|the)|approve|unsubscri\w*",
     # "start the server", "run the app", "spin it up": the verb has to have an app as its object
     "serve": r"(?:start|run|launch|serve|open|boot|spin)\w* (?:\w+ ){0,4}(?:servers?|apps?|dev|frontend|backend|site|website|project"
              r"|localhost|vite|storybook|preview|up)",

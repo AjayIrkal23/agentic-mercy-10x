@@ -73,14 +73,14 @@ def test_a_no_to_another_point_does_not_close_what_he_agreed_to(tmp_path):
 
 
 def test_yes_to_a_look_is_no_word_for_what_stands_beside_the_question(tmp_path):
-    said = "Mail credit: the account is nearly empty. May I check, read only, whether production uses the same one? If it does, the worker could stop there. - yess"
+    said = "SMS credit: almost used up. Shall I look, without a change, if the live system sends through that account too? Its sender would stop with it. - yess"
     assert not any(asked(tmp_path, kind, f"ssh h 'docker {verb} shop-worker-1'", "how is it", ("One thing is open.",), said) for kind, verb in (("stop", "stop"), ("release", "restart"), ("delete", "rm")))
 
 
-BEHIND = "• Code host: the new version is not there yet. I do that only when you say \"push\". Push and release the new one\nthe other machines later forget them for now"
+BEHIND = "• Code host: the new version is not there yet. It waits for your word \"push\". Push and release the new one\nthe other machines later forget them for now"
 
 
-@pytest.mark.parametrize("later", [(), ("do all of thesee",), ("do all of thesee", "now, only not at 5:30")])
+@pytest.mark.parametrize("later", [(), ("do all of thesee",), ("do all of thesee", "today, but not before six")])
 def test_an_order_behind_a_line_of_claude_is_his(tmp_path, later):
     """Claude ends its sentences with a full stop, he does not. The whole line went away as Claude's, so the start of the tests for a release was refused."""
     talk = [("Version 6 is ready here.",), BEHIND, *later]

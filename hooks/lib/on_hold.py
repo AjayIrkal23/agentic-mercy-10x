@@ -9,7 +9,8 @@ sentences by lot, 75 still opened a gate (2026-12-23). The older order does not 
     goes_on(text)            "ok continue": what he had put on hold may go on
     not_yet(clause, m, ..)   the verb at ``m`` waits for his word, for a word of the client, for another day, or for the evening
     puts_off(text)           the same for a "yes" without a verb: "yes, but tomorrow"
-    IS_AWAY, GO_ON_ALONE     he goes to sleep; "whatever is left, do it yourself"
+    is_away(text)            he goes to sleep, or wants no questions
+    GO_ON_ALONE              the same and "whatever is left, do it yourself"
 """
 from __future__ import annotations
 
@@ -63,14 +64,20 @@ def goes_on(text: str) -> bool:
 
 
 # --- he leaves, and the work goes on ----------------------------------------------------------------------------------- #
-IS_AWAY = re.compile(r"\b(?:i am|i'm|im|i will be|i'll be) (?:not (?:in front|at (?:the|my)|here|near|home|available)|away|out\b(?! of)|off(?:line)?\b|leaving|sleeping|asleep|afk|driving|travel\w*|going (?:home|out|offline|to (?:bed|sleep)))\b"
-                     r"|\bgo(?:ing)? ?to (?:sleep|bed)\b|\b(?:want|need) to sleep\b|\bgood ?night\b|\bdone by you\b|\b(?:don'?t|do not|no need to) (?:ask|wait)\b")
-GO_ON_ALONE = re.compile(IS_AWAY.pattern + r"|\bwhatever (?:has|have|needs?|is|you|it)\b|\b(?:by|on) your ?(?:self|own)\b|\b(?:don'?t|do not) stop\b|\bkeep (?:going|working)\b")
+_NO_QUESTIONS = r"\b(?:don'?t|do not|no need to) (?:ask|wait)\b"
+_IS_AWAY = (r"\b(?:i am|i'm|im|i will be|i'll be) (?:not (?:in front|at (?:the|my)|here|near|home|available)|away|out\b(?! of)|off(?:line)?\b|leaving|sleeping|asleep|afk|driving|travel\w*|going (?:home|out|offline|to (?:bed|sleep)))\b"
+            r"|\bgo(?:ing)? ?to (?:sleep|bed)\b|\b(?:want|need) to sleep\b|\bgood ?night\b|\bdone by you\b")
+_AWAY = re.compile(rf"{_IS_AWAY}|{_NO_QUESTIONS}(?!.*\bask me\b)", re.S)  # "don't ask me. Or yes, ask me within ten minutes": he dictates, and takes it back
+GO_ON_ALONE = re.compile(rf"{_IS_AWAY}|{_NO_QUESTIONS}" + r"|\bwhatever (?:has|have|needs?|is|you|it)\b|\b(?:by|on) your ?(?:self|own)\b|\b(?:don'?t|do not) stop\b|\bkeep (?:going|working)\b")
+
+
+def is_away(text: str) -> bool:
+    return bool(_AWAY.search(text[:5000]))
 
 
 # --- his word first ------------------------------------------------------------------------------------------------- #
 _WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
-_OK =r"(?:ok(?:ay)?|yes|go|word|permission|approval|consent|confirmation|signal|review|reply|answer|sign ?off|green light|decision)"
+_OK = r"(?:ok(?:ay)?|yes|go|word|permission|approval|consent|confirmation|signal|review|reply|answer|sign ?off|green light|decision)"
 _APPROVES = (r"(?:ok\w*|approv\w*|ask|say|says|said|tell|tells|told|confirm\w*|agree\w*|allow\w*|check\w*|see|sees|seen|saw|review\w*|test\w*|verif\w*|look\w*|give|gives|given|gave|permit\w*|accept\w*|sign\w*|repl(?:y|ies|ied)|answer\w*|decid\w*"
              r"|finali[sz]\w*|writ\w*|type|send|ping|text|call|return|finish\w*|(?:come|am|get|wake) (?:\w+ )?(?:back|done|ready|free|there|home|online|awake|up))")
 _PEOPLE = r"(?:(?:the |my |our )?(?:client|customer|boss|manager|owner|team|lead|partner|ceo|cto)|he|she|they)"
@@ -157,4 +164,4 @@ def puts_off(text: str) -> bool:
     return bool(_NOT_NOW.search(head)) or any(not _OWN_STATEMENT.search(_LINK.sub("", head[:m.start()])) for rx in (_DAY, _CONDITION) for m in rx.finditer(head))
 
 
-__all__ = ["GO_ON_ALONE", "IS_AWAY", "WAITS_FOR", "WITHOUT_ME", "another_day", "goes_on", "halts", "not_yet", "puts_off", "refuses", "taken_back"]
+__all__ = ["GO_ON_ALONE", "WAITS_FOR", "WITHOUT_ME", "another_day", "goes_on", "halts", "is_away", "not_yet", "puts_off", "refuses", "taken_back"]

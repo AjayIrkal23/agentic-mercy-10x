@@ -11,8 +11,9 @@ sys.path.insert(0, str(HOOKS))
 spec = importlib.util.spec_from_file_location("production_gate_under_test", HOOKS / "production-gate.py")
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
+from lib import gate_words  # noqa: E402
 
-PG = "psql -h db.acme.example -U app -c "
+PG ="psql -h db.acme.example -U app -c "
 API = "curl -s -H \"Authorization: Bearer $T\" https://cloud.acme.example/api/v1"
 
 
@@ -25,7 +26,13 @@ def kind(command, made=(), cwd="", tunnels=()):
         "ssh h 'docker restart api'", "ssh h 'sudo systemctl restart nginx'", "ssh h 'pm2 reload api'", "ssh h 'cd /srv/app && git pull && docker compose up -d --build'", "ssh h sudo reboot",
         "rsync -az --delete dist/ h:/srv/www/", "kubectl apply -f k8s/", "helm upgrade app ./chart", "npx vercel --prod", "npm publish", "npm run deploy", "docker push reg/app:2",
         f"{API}/deploy?uuid=abc", f"{API}/applications/abc/restart", "ssh h 'docker compose down && docker compose up -d'", "ssh h 'pm2 stop api; npm ci; pm2 start api'",
-        "ssh h 'docker stop -t 10 web; docker rm web; docker run -d --name web img:2'", "ssh h 'docker image prune -af'"],
+        "ssh h 'docker stop -t 10 web; docker rm web; docker run -d --name web img:2'", "ssh h 'docker image prune -af'",
+        # through variables, and by where a copy goes: the last word, below /tmp it is nobody's
+        "A=$URL/api/v1; H='Authorization: x'; curl -s -X POST -H \"$H\" \"$A/applications/abc/restart\"", "D=/srv/www; rsync -a --delete dist/ \"h:$D/\"", "rsync -a --delete -e 'ssh -p 22' $(pwd)/ h:/srv/x/", "rsync -a --delete x/ h:/tmp/",
+        "rsync -a --delete x/ h:/tmp/../srv/", "ssh h 'cd /srv/app && git remote set-url origin y'", "ssh h 'git clone x app; cd app; git checkout dev'", "ssh h 'git clone x ~/app && cd /srv/app && git checkout dev'",
+        "ssh h 'git clone x ~/app && cd ~/app && git push origin main'", "ssh h 'git config --global user.name X'", "ssh h 'git config --unset user.name'",
+        "python3 - <<'E'\nimport urllib.request\nbase = open('/x/coolify').read()\ndef call(method, path): ...\ncall('POST', '/services/abc/start')\nE"],
+    "send": ["curl -s \"https://bot.acme.example/bot$T/sendMessage\" -d chat_id=1", "node scripts/send-reminders.js --all --live", "curl -X POST https://hooks.slack.com/services/a/b -d x"], "money": ["node scripts/refund-all.js --apply"],
     "change": [
         "ssh h 'sudo ufw allow 443'", "ssh h 'apt-get install -y nginx'", "ssh h \"sed -i 's/a/b/' /etc/nginx/nginx.conf\"", "ssh h 'echo A=1 >> /srv/app/.env'", "ssh h 'docker update --cpus 6 api'",
         "scp app.conf root@h:/etc/nginx/conf.d/", f"{API}/applications/abc -X PATCH -d '{{}}'", "terraform apply -auto-approve", "ssh h 'crontab /tmp/c'",
@@ -41,7 +48,7 @@ def kind(command, made=(), cwd="", tunnels=()):
         f"{PG}'delete from users where id > 0'", f"{PG}'alter table users drop column email'", "ssh h \"docker exec db mongosh app --eval 'db.users.deleteOne({a:1})'\"", "ssh h 'mongorestore --drop /b'",
         "pg_restore -c -h db.acme.example -d app x.dump", "ssh h 'docker exec db dropdb -U a app'", f"{API}/applications/abc -X DELETE", "git push origin --delete dev", "git push origin :dev",
         "aws s3 rm s3://b/x --recursive", "ssh h 'rm /srv/app/data/app.sqlite'", "gh repo delete me/app --yes", "ssh h 'docker volume rm pg'", "git push --mirror backup",
-        "kubectl delete deployment api -n prod", f"{PG}'delete from users where id=3' # no rollback possible"]}.items() for c in commands])
+        "kubectl delete deployment api -n prod", f"{PG}'delete from users where id=3' # no rollback possible", "ssh h 'docker exec api node dist/reindex.js --drop --all'"]}.items() for c in commands])
 def test_every_form_has_its_kind(wanted, command):
     assert kind(command) == wanted
 
@@ -50,15 +57,22 @@ def test_every_form_has_its_kind(wanted, command):
     # reads, dry runs and what is rolled back
     "ssh h 'docker ps; docker logs --tail 50 web; systemctl status app; df -h; crontab -l; ufw status'", "ssh h 'apt-get -s upgrade; apt list --upgradable; apt-get upgrade --dry-run'", "ssh h 'grep -rn \"docker stop\\|docker rm\" /srv'", "ssh h 'sudo -S -p \"\" journalctl -u app -n 50'",
     f"{PG}'select * from users where deleted_at is null'", f"{PG}'begin; delete from users; rollback;'", "ssh h 'mongodump --archive | gzip' > b.gz", "ssh h 'mongorestore --dryRun /b'",
+    "ssh h 'git config --global user.name'", "ssh h 'git config --global --get-all user.name 2>/dev/null'", "ssh h 'git clone -q -b main /tmp/a.bundle ~/app && cd ~/app && git remote set-url origin https://x.example/y && git log -1'",
+    "rsync -a --delete bot/ h:/tmp/bot-next/", "T=/tmp/bot; rsync -a --delete bot/ \"h:$T/\"", "scp -q root@h:/etc/nginx/nginx.conf /tmp/x/", "rsync -a --delete h:/srv/www/ ./www/", "rsync -a --delete evals/ ${TO:-./out}/", "kubectl apply -f k8s/ --dry-run=client -o name",
+    "kubectl --context kind-shop apply -f k8s/", "helm upgrade a ./c --kube-context kind-shop", "vercel ls shop --prod", "node scripts/send-reminders.js --all --dry-run", "ssh h 'docker exec api node dist/reindex.js --drop --dry-run'",
     f"{API}/applications", "kubectl get pods -A", "helm list", "rsync -azn --delete dist/ h:/srv/www/", "npm publish --dry-run", "gh pr view 12", "aws s3 ls s3://b", "terraform plan", "ansible-playbook site.yml --check",
     # this machine and its test databases
     "docker stop web", "docker compose down -v", "systemctl --user restart app", "curl -X DELETE http://localhost:3000/api/users/1", "psql \"$DATABASE_URL\" -c 'delete from users where id=1'",
     "mongorestore --drop /tmp/b", "redis-cli set a 1", "npx prisma migrate reset --force", "docker exec db psql -c 'update t set a=1'", "sudo apt install jq",
     # words in a text
     "git commit -m 'docker stop web on ssh h; systemctl restart'", "echo \"ssh h 'docker stop web'\" >> notes.md", "grep -rn 'kubectl delete' docs", "cat > d.md <<'E'\nssh h 'docker stop web'\nE",
+    # `sys.path.insert(0, ..)` was read as an insert, six times in fifteen days; and a search for a statement is none
+    "python3 - <<'E'\nimport sys\nsys.path.insert(0, '/x')\nimport pymongo\nprint(pymongo.MongoClient('mongodb+srv://u:p@c0.acme.example/app').app.users.count_documents({}))\nE",
+    "grep -n \"psql -h db.acme.example -c 'delete from users where id=1'\" docs/x.md | cut -c1-60", "grep -rn 'psql \"$DATABASE_URL\" -c \"delete from users\"' docs", "rg -n \"mongosh.*deleteMany\" server | head",
     "git push origin feature", "git push -u origin dev", "curl -X POST https://api.acme.example/orders -d a=1"])
 def test_reads_own_machines_and_texts_are_none(command):
-    assert kind(command) == ""
+    found, fact = gate.shell_finding(command, {}, "")
+    assert found == "" or gate_words.UNKNOWN in fact  # `$DATABASE_URL`: he is asked while he is there, nobody else
 
 
 @pytest.mark.parametrize("wanted, command", [
@@ -177,10 +191,16 @@ IN_THE_PROJECT = {
     "cd server && npx tsx scripts/backfill-stamps.ts --apply": "rows", "cd server && node scripts/fix.js": "rows", "cd server && npx tsx scripts/backfill-stamps.ts --dry-run && npx tsx scripts/backfill-stamps.ts --apply": "rows"}
 
 
+def certain(command, cwd="/nowhere"):
+    """The kind, or "" when the gate only says that it does not know whose database that is."""
+    found, fact = gate.shell_finding(command, {}, str(cwd))
+    return "" if gate_words.UNKNOWN in fact else found
+
+
 @pytest.mark.parametrize("command", IN_THE_PROJECT)
 def test_the_env_file_says_whose_database_it_is(project, command):
     assert kind(command, cwd=project(FAR_ENV)) == IN_THE_PROJECT[command]
-    assert kind(command, cwd=project(NEAR_ENV)) == "" and kind(command, cwd="/nowhere") == ""
+    assert certain(command, project(NEAR_ENV)) == certain(command) == ""
 
 
 @pytest.mark.parametrize("command", [
@@ -190,6 +210,18 @@ def test_the_env_file_says_whose_database_it_is(project, command):
     "cat > server/src/a.test.ts <<'E'\nawait User.insertMany([{}])\nE\ncd server && npx vitest run src/a.test.ts"])
 def test_reads_dry_runs_and_databases_of_the_test_itself_stay_free(project, command):
     assert kind(command, cwd=project(FAR_ENV)) == ""
+
+
+@pytest.mark.parametrize("command, wanted", [
+    ("DATABASE_URL=\"$PROD_DATABASE_URL\" npx prisma migrate deploy", "change"), ("mongosh \"$LIVE_MONGO_URI\" --eval 'db.a.updateOne({}, {$set: {b: 1}})'", "rows"), ("npx dotenv -e .env.production -- npx prisma db push --accept-data-loss", "delete"),
+    ("env $(grep -v '^#' .env.production | xargs) npx tsx src/scripts/backfill-stamps.ts --apply", "rows"), ("python3 - <<'E'\nimport os\nfrom pymongo import MongoClient\nMongoClient(os.environ['PROD_MONGO_URI'])['a'].b.update_one({}, {})\nE", "rows"),
+    ("mongoexport --uri \"$DEV_MONGO_URI\" -c s -o /tmp/s && mongoimport --uri \"$PROD_MONGO_URI\" -c s --file /tmp/s", "rows"), ("mongoimport --host db.acme.example -d app -c s --file /tmp/s.json", "rows"), ("pg_restore --file out.sql app.dump", ""),
+    # a name that says nothing, one of the tests, and the step that works here
+    ("psql \"$DATABASE_URL\" -c 'update t set a=1'", ""), ("TEST_DATABASE_URL=\"$TEST_DATABASE_URL\" npx prisma migrate reset --force", ""), ("mongodump --uri \"$PROD_MONGO_URI\" --archive | mongorestore --uri mongodb://localhost/copy --archive", ""),
+    ("env $(cat .env.production | xargs) npx tsx src/scripts/audit-stamps.ts", "")])
+def test_a_variable_or_a_file_whose_name_says_production_leads_away(command, wanted):
+    """Nobody can read `$PROD_MONGO_URI` here, but its name says where it goes."""
+    assert certain(command) == wanted
 
 
 def test_a_tunnel_leads_to_another_machine():
@@ -202,7 +234,8 @@ def test_a_tunnel_leads_to_another_machine():
 
 
 @pytest.mark.parametrize("flood", ["ssh h 'docker stop ", "sudo -u a ", "docker compose ", "xargs -n 1 ", "curl -X ", "update a set ", "a=b ", "ssh h < x ", "requests.post(", "&& ", "mongo('", "/api/v1/deploy ", "' \" ",
-                                   "prisma $DATABASE_URL ", "a/", "mongo a/.env/", "npm run seed", "mongoose .remove (", "node a.ts ", "pg \n", "ssh -L ", "mongo env.", "psql --apply "])
+                                   "prisma $DATABASE_URL ", "a/", "mongo a/.env/", "npm run seed", "mongoose .remove (", "node a.ts ", "pg \n", "ssh -L ", "mongo env.", "psql --apply ",
+                                   "node -r a ", "ssh h 'netsh a ", "ssh h 'uv run ", "ssh h 'manage.py shell ", "docker exec a env ", "kubectl get secret ", ".Config.Env ", "$(env) ", "mvn a ", "docker build a "])
 def test_the_time_grows_with_the_text(flood, tmp_path):
     def cost(text):
         began = time.perf_counter()

@@ -3,7 +3,7 @@
 git_calls(command, cwd)  [(subcommand, args after it, directory), ...] in order. The line is tokenised, so quoted text never
     looks like a command or a flag. A newline, `{` and `}` end a command like `;`. `git.exe` and a quoted path to it are git;
     `cd` / `Set-Location` / `sl` / `pushd` move the directory; what `powershell -c`, `bash -c`, `cmd /c`, `iex` or `eval` runs is read too (two levels), and what
-    stands behind `A=b`, `sudo`, `timeout` or `then` (`lib/unwrap.py`). Backtick-newline continues a line. Not resolved: `git -C $var`, UNC paths.
+    stands behind `A=b`, `sudo`, `timeout` or `then` (`lib/shell_steps.py`). Backtick-newline continues a line. Not resolved: `git -C $var`, UNC paths.
 git_commits, git_adds, git_pushes  the calls of one kind.
 missing_docs(root, commit_args, add_seen)  the doc trees beside the committed code that the commit does not touch.
 
@@ -26,7 +26,7 @@ try:
     from lib import platform as plat
 except Exception:  # noqa: BLE001 - the doc gate stays fail-open without the foundation lib
     plat = type("plat", (), {"IS_WINDOWS": False})
-from lib.unwrap import unwrapped  # noqa: E402
+from lib.shell_steps import SHELL_WORDS, bare  # noqa: E402
 
 _PUNCT = ";()<>|&{}\n"  # shlex splits these out of words; a token made only of _SEP_CHARS ends a command
 _SEP_CHARS = frozenset(";()&|{}\n")
@@ -68,7 +68,7 @@ def _segments(command: str) -> list:
     command = (_CONTINUATION if plat.IS_WINDOWS else _CONTINUATION_POSIX).sub(" ", command)
     if plat.IS_WINDOWS:  # POSIX shlex eats the backslashes of D:\Projects\x (A4-07); `x\ ` = tab completion
         command = re.sub(r"(?<![\\\"'])\\(?=[\w.\s-]|$)", "/", command)
-    lex = shlex.shlex(command, posix=True, punctuation_chars=_PUNCT)
+    lex = shlex.shlex(bare(command), posix=True, punctuation_chars=_PUNCT)
     lex.whitespace_split = True
     lex.whitespace = " \t\r"  # a newline is punctuation: it ends a command
     lex.commenters = ""  # a `#` must not swallow the newline (and the next command) behind it
@@ -138,7 +138,7 @@ def _scan(command: str, here: str, depth: int) -> list:
 
 def _scan_segment(seg: list, here: str, depth: int) -> tuple:
     """(git calls, the directory after this segment)."""
-    seg = unwrapped(seg) or [""]
+    seg = seg[next((i for i, word in enumerate(seg) if word not in SHELL_WORDS), 0):]  # `then git push`
     head, args = _program(seg[0]), seg[1:]
     if head in _DIR_COMMANDS:
         target = _dir_arg(args)

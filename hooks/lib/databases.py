@@ -1,12 +1,9 @@
-"""databases.py: does a command change data in a database of another machine?
+"""databases.py: does a command change data in a database of another machine? Whose database it is: `db_address.py`.
 
-`psql "$DATABASE_URL"`, `prisma migrate reset` and a script that connects with `process.env` do not say where they go; the `.env` of the project does. Only the
-name of a variable, the kind of database and the host leave the part that reads it, never a user or a password.
-
-    elsewhere(folders, files)                      {variable: (kind, host)} for every address that is not this machine's
-    statement(text)                                (kind, what) of the first statement in ``text`` that changes rows, keys or tables
+    statement(text)                               (kind, what) of the first statement in ``text`` that changes rows, keys or tables
     loads(text, known)                             the same for a dump or a file with statements that goes into a database
     findings(command, files, gate, cwd, tunnels)   [(kind, what)] for a command, and for the script files it runs (`run_files.py`)
+    of_the_app(there, raw)                         (kind, what) for the tools and the shell of an app on a server
 
 A data script that wants `--apply` is a dry run without it. Databases of this machine, a compose service and an address nobody can explain are no finding; the total
 losses there are the part of dangerous-bash-gate.py.
@@ -18,13 +15,8 @@ import re
 from pathlib import Path
 
 from lib import run_files
-from lib.shell_steps import PATH, segments, steps
-
-ENV_FILES = (".env", ".env.local", ".env.test", ".env.test.local", ".env.development")  # what a test setup or a development tool loads
-_PLACES = ("", "server", "backend", "api", "apps/server", "apps/api", "packages/db")
-_ADDRESS = re.compile(r"^[ \t]*(?:export[ \t]+)?(\w+)[ \t]*=[ \t]*[\"']?(mongodb|postgres(?:ql)?|mysql|mariadb|rediss?|amqps?|mssql|sqlserver)(?:\+\w+)?://(?:[^@/\s\"']*@)?([^\s/:\"'?,]+)", re.I | re.M)
-_HOST_NAME = re.compile(r"^[ \t]*(?:export[ \t]+)?((?:DB|DATABASE|PG|POSTGRES|MYSQL|MONGO|REDIS)_?HOST(?:NAME)?)[ \t]*=[ \t]*[\"']?([\w.-]+)", re.M)
-_ENV_NAMED = re.compile(r"(?<![\w-])((?:[\w.~$/-]{0,200}/)?\.env(?!\.(?:example|sample|template))(?:\.[\w-]+){0,4})(?![\w/-])")
+from lib.db_address import DRIVER, PROGRAM, UNKNOWN, _read, by_tunnel, elsewhere, leads_away, without_ours
+from lib.shell_steps import PATH, pieces, pipelines, segments, shown, steps, to_the_verb
 
 # The verbs of SQL and the write methods of the mongo shell are closed lists in their manuals, so these want to be complete.
 _THING = (r"(?:table|database|schema|index|view|role|user|group|trigger|function|procedure|routine|aggregate|column|constraint|type|domain|policy|materialized|extension|sequence|system|rule|event|default|owned|publication|subscription"
@@ -37,7 +29,7 @@ _WRITE = re.compile(
     rf"\b(?:insert|replace|merge)\s+(?:(?:ignore|low_priority|high_priority|delayed|overwrite)\s+)*into\s|\brename\s+(?:table|user)\s|\bupdate\s+(?:only\s+)?[\w.\"`\[\]\\]+(?:\s+(?:as\s+)?\w+)?\s+set\s|\b(?:alter|create)\s+{_THING}\b|\b(?:grant|revoke)\s+[\w ,]{{1,80}}\s(?:on|to|from)\b"
     r"|\b(?:reindex|cluster|vacuum|analyze|optimize|repair)\s+(?:\(|full\b|table\b|database\b|system\b|verbose\b)|\bcomment\s+on\s|\bcopy\s+[\w.\"]+\s*(?:\([^)]{0,500}\)\s*)?from\b|\bload\s+data\b|\brefresh\s+materialized\b|\breassign\s+owned\b"
     r"|\bset\s+(?:global|persist)\b|\bdo\s+\$\w*\$|\bcall\s+[\w.]+\s*\(|\b(?:pg_(?:terminate_backend|cancel_backend|reload_conf|rotate_logfile|switch_wal|promote|drop_\w+|create_\w+)|setval|lo_unlink|dblink_exec)\s*\("
-    r"|\.(?:insert_?(?:One|Many)?|update_?(?:One|Many|User|Role|SearchIndex)|replace_?One|bulk_?Write|find_?One_?And_?(?:Update|Replace)|find_?And_?Modify|create_?(?:Index(?:es)?|SearchIndex(?:es)?|User|Role|Collection|View)"
+    r"|\.(?:insert_?(?:One|Many)|insert(?!\s*\(\s*(?:-?\d|len\b))|update_?(?:One|Many|User|Role|SearchIndex)|replace_?One|bulk_?Write|find_?One_?And_?(?:Update|Replace)|find_?And_?Modify|create_?(?:Index(?:es)?|SearchIndex(?:es)?|User|Role|Collection|View)"
     r"|renameCollection|reIndex|(?:un)?hideIndex|convertToCapped|(?:grant|revoke)\w+|changeUserPassword|shutdownServer|fsyncLock|killOp|setProfilingLevel)\s*\(|\b(?:sh|rs)\.(?!status|conf|printS\w+|help|hello|isMaster)\w+\s*\("
     r"|[\"'{,\s]\$(?:out|merge)\b[\"'\\]*\s*:|\b(?:run|admin)Command\s*\(\s*\\?\{\s*[\"'\\]*(?!drop|delete|ping|serverStatus|buildInfo|list\w+|\w+Stats|currentOp|hello|is[Mm]aster|replSetGet\w+|get\w+|explain|count|find|aggregate|distinct"
     r"|connectionStatus|\w+Info|getLog|top|getCmdLineOpts|features|profile|validate)\w+|->(?:save|update|insert|forceFill|sync|attach|detach)\s*\(|::(?:create|updateOrCreate|insert)\s*\(", re.I)
@@ -51,22 +43,17 @@ _CLIENT = r"(?:psql|pgcli|mysql|mycli|mariadb|mongosh?|sqlcmd|cqlsh|clickhouse-c
 # statements that stand in a file or come out of a pipe
 _FROM_A_FILE = re.compile(rf"\b{_CLIENT}\b[^\n;|&]{{0,300}}?\s(?:-f\s*|--file[= ]\s*|<(?!<)\s*)[\"']?([^\s\"'<>;|&]+)|\bmongosh?\b[^\n;|&]{{0,300}}?\s[\"']?([\w./~-]+\.js)\b")
 _FROM_A_PIPE = re.compile(rf"\b(?:cat\s+(?!<<|-\s)([^\s\"'<>;|&]+)|pg_dump|mysqldump|zcat|gunzip|gzip\s+-\w*d|xzcat|curl|wget)[^\n;&|]{{0,300}}(?:\|[^\n;&|]{{0,200}}?)?\|\s*[^\n;|&]{{0,200}}?\b{_CLIENT}\b")
-_LOADS = re.compile(PATH + r"(?:mongorestore|mongoimport|pg_restore|createdb|createuser|dropuser|dropdb|mysqladmin|mysqlimport|reindexdb|vacuumdb)\b(?![^\n]*(?:--dryRun|--version|--help|--list\b|--file\b|\s(?:status|ping|processlist|variables)\b|\s-(?:l|f|V)(?:\s|$)))", re.I)
+_LOADS = re.compile(PATH + r"(?:pg_restore\b(?![^\n]*(?:--list\b|--file\b|\s-[lf](?:\s|$)))|(?:mongorestore|mongoimport|createdb|createuser|dropuser|dropdb|mysqladmin|mysqlimport|reindexdb|vacuumdb)\b)"
+                    r"(?![^\n]*(?:--dryRun|--version|--help|\s(?:status|ping|processlist|variables)\b|\s-V(?:\s|$)))", re.I)  # `pg_restore --file` writes a script, `mongoimport --file` reads one
 _READ_ONLY = re.compile(r"\bdefault_transaction_read_only\s*=\s*[\"'\\]*(?:on|true|1)\b|\bclickhouse-client\b[^\n;|]*--readonly[= ]\s*1\b", re.I)
 _WRITES_AGAIN = re.compile(r"read_only\s*(?:=|to)\s*[\"'\\]*(?:off|false|0)\b|\bread\s+write\b", re.I)
 _SENT_IN = re.compile(r"(?<![<\w&])<(?![<(&])\s*[\"']?([^\s\"'<>;|&()]+)|\bcat\s+([^\s\"'<>;|&()-][^\s\"'<>;|&()]*)\s*\|")
 _A_SETTING = re.compile(r"\bset(?:Parameter|DefaultRWConcern|ProfilingLevel|FeatureCompatibilityVersion)\b|\bset\s+(?:global|persist)\b|coolify", re.I)
 _ROLLED_BACK, _COMMITS = (re.compile(rf"(?:^|[;\"'])[ \t]*{word}[ \t]*(?:;|[\"']|$)", re.I | re.M) for word in ("rollback", "commit"))  # as a statement, not in a comment
 
-DRIVER = re.compile(r"\bmongoose\b|\bMongoClient\b|\bpymongo\b|\bpsycopg|\brequire\(\\?['\"]pg\\?['\"]\)|\bfrom\s+['\"]pg['\"]|\bprisma\b|\bcreateConnection\(|\bartisan\s+tinker\b|\bredis-cli\b")
 _CONNECTS = re.compile(
     r"\b(?:psql|pgcli|mysql\w*|mycli|mariadb|sqlcmd|cqlsh|clickhouse-client|mongo\w*|redis-cli|MongoClient|pymongo|motor|psycopg\w*|asyncpg|prisma|sequelize\S*|typeorm\S*|knex|drizzle\S*|alembic|artisan|manage\.py|sqlalchemy|pg|ioredis"
-    r"|pg_restore|(?:create|drop|reindex|vacuum)db|(?:create|drop)user)\b|(?:rails|rake)\s+db:|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S*(?:db|data|seed|migrat|sql|backfill)", re.I)
-_PROGRAM = re.compile(r"(?<![\w./-])(?:psql|pgcli|mysql\w*|mycli|mariadb|sqlcmd|cqlsh|clickhouse-client|mongo(?:sh|restore|import|dump|export)?|redis-cli|pg_restore|(?:create|drop|reindex|vacuum)db|(?:create|drop)user)(?![\w./-])", re.I)
-_HOST_OPTION = re.compile(r"\s(?:-h\s*|--host[= ]\s*|-S\s+(?=\S*\.))['\"]?([^\s'\"]+)|\bhost=([\w.-]+)|(?<=cqlsh)\s+([\w-]+(?:\.[\w-]+)+)|(?<=mongosh)\s+[\"']?([\w-]+(?:\.[\w-]+)+(?=[:/]))")
-_VARIABLE = re.compile(r"(?:\$\{?|\benv(?:iron)?(?:\.get|\.|\[|\(|\s)[\s(\[\"'\\]*|\bgetenv\([\s\"'\\]*)([A-Za-z_]\w*)")
-_AN_ADDRESS = re.compile(r"(?=\w*(?:DB|DATA|PG|POSTGRES|SQL|MONGO|REDIS))\w*(?:UR[LI]|DSN|HOST|CONN\w*)$")
-_OF_THE_TEST = re.compile(r"MongoMemoryServer|MongoMemoryReplSet|mongodb-memory-server|testcontainers|pg-mem|ioredis-mock")  # brings its own database
+    r"|pg_restore|(?:create|drop|reindex|vacuum)db|(?:create|drop)user)\b|(?:rails|rake)\s+db:|(?:npm|pnpm|yarn|bun)\s+(?:[^\n;|&]{0,80}?\s)?\S*(?:db|data|seed|migrat|sql|backfill)", re.I)
 _INTERPRETER = re.compile(r"(?<![\w./-])(?:python[\d.]*|node|bun|deno|ruby|php|tsx)(?:\s|$)")
 
 _TOOLS = [(kind, re.compile(PATH + r"(?:" + rx + ")", re.I)) for kind, rx in (  # programs that take the address from the `.env`
@@ -78,80 +65,25 @@ _TOOLS = [(kind, re.compile(PATH + r"(?:" + rx + ")", re.I)) for kind, rx in (  
                r"|(?:rails|rake)\s+db:migrate\b|python[\d.]*\s+\S*manage\.py\s+migrate\b|alembic\s+upgrade\b|php\s+artisan\s+migrate\b|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S*migrat"),
     ("rows", r"prisma\s+(?:migrate\s+dev|db\s+(?:push|seed|execute))\b|sequelize(?:-cli)?\s+db:seed|knex\s+seed:run\b|(?:rails|rake)\s+db:seed\b|python[\d.]*\s+\S*manage\.py\s+loaddata\b"
              r"|php\s+artisan\s+db:seed\b|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S*(?:seed|backfill)"))]
+_TEXT_TOOL = re.compile(r"\s*(?:\S*/)?(?:[ef]?grep|rg|ag|ack|echo|printf|git\s+(?:log|grep|commit|show|diff)|sed|awk|cut|head|tail|sort|uniq|wc|tr|cat|jq|column)\b|\s*$")
+_ANOTHER_ONE = re.compile(r"(?:, a file with statements for| in| on) (?:a|the) database (?:on|of) another machine.*$", re.S)
+_APP_SHELL = re.compile(PATH + r"(?:python[\d.]*\s+\S*manage\.py\s+shell|(?:bundle\s+exec\s+)?(?:\S*/)?rails\s+(?:runner|console|r|c)\b|php\s+artisan\s+tinker\b|flask\s+shell\b|mix\s+run\b)")
+_ORM = (("delete", re.compile(r"(?:\.|->)(?:delete|destroy|truncate|force_?delete)(?:_\w+)?!?\s*\(", re.I)),
+        ("rows", re.compile(r"(?:\.|->|::)(?:update|save|create|insert|upsert|bulk_|get_or_create|updateOrCreate|firstOrCreate|increment|decrement|toggle|touch)\w*!?\s*(?:\(|$|[\"';])", re.I)))
 _CODE_FILE = re.compile(r"[\w.$~/-]{1,200}\.(?:[cm]?[jt]s|py|rb)(?![\w.])")
 # `backfill-x.ts --apply`: often the statements stand in a module that it imports, so its name has to say what it does
 _TAKES_AWAY, _CHANGES = (re.compile(rf"(?:^|[-_./])(?:{names})(?:[-_.]|$)", re.I) for names in (
     r"dedup\w*|prune|purge|clean\w*|reset|delete\w*|remove\w*|drop\w*|wipe|truncate", r"backfill\w*|migrat\w*|seed\w*|import\w*|restore|repair|convert|apply|renam\w*|merge|update\w*"))
 _APPLY = re.compile(r"--(?:apply|execute|commit|write|confirm|yes|force|live|no-dry-?run)\b|\b(?:APPLY|EXECUTE|CONFIRM|COMMIT|WRITE)=(?:1|true|yes)\b|\bDRY_?RUN=(?:0|false|no)\b")
+# `npx tsx src/scripts/backfill-company.ts --apply`: it says itself that it writes, also when nobody here can read it
+_DATA_SCRIPT = re.compile(r"[\w.$~/-]{0,200}(?:backfill|migrat|seed|import|restor|repair|dedup|purge|prune|clean|reset|delet|remov|drop|updat|merg)[\w-]{0,60}\.(?:[cm]?[jt]s|py|rb)\b[^\n;|&]{0,300}?\s--(?:apply|execute|commit|write|confirm|live|no-dry-?run)\b", re.I)
 _DRY = re.compile(r"--dry-?run\b|\bDRY_?RUN=(?:1|true|yes)\b|\b(?:APPLY|EXECUTE|CONFIRM|COMMIT|WRITE)=(?:0|false|no)\b", re.I)
 _KNOWS_APPLY = re.compile(r"[\"'`]--(?:apply|execute|commit|write|confirm|yes)\b|\b(?:env|environ|getenv)\b[.\[(\"'get ]{0,8}(?:APPLY|EXECUTE|CONFIRM|COMMIT)\b")
 
 
-def is_here(host: str) -> bool:
-    """This machine, or a one-word name: a service of a local compose file. `/var/run/postgresql` is a socket."""
-    return "." not in host or host.startswith(("127.", "0.0.0.0", "/", "host.docker.")) or host.endswith((".localhost", ".test"))
-
-
-def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")[:200_000] if path.is_file() else ""
-    except OSError:
-        return ""
-
-
-def _addresses(folders, files, environment: bool) -> dict[str, tuple[str, str]]:
-    texts = [f"{k}={v}" for k, v in os.environ.items() if "://" in v] if environment else []
-    found = "\n".join(texts + [_read(Path(folder) / name) for folder in dict.fromkeys(folders) for name in files])
-    pairs = [(name, ("host", host)) for name, host in _HOST_NAME.findall(found)] + [(name, (kind.lower(), host)) for name, kind, host in _ADDRESS.findall(found)]
-    return dict(sorted(pairs, key=lambda pair: not is_here(pair[1][1])))  # the same name twice: the one that leads away counts
-
-
-def elsewhere(folders, files=ENV_FILES, environment: bool = True) -> dict[str, tuple[str, str]]:
-    return {name: at for name, at in _addresses(folders, files, environment).items() if not is_here(at[1])}
-
-
-def _of_command(text: str, cwd: str) -> dict[str, tuple[str, str]]:
-    """The addresses in the `.env` files this line names, else in the usual ones where it runs."""
-    named = [Path(p) for m in list(_ENV_NAMED.finditer(text))[:8] if (p := run_files.path(m[1], text[:m.start()], cwd)) and os.path.isfile(p)]
-    if named:
-        return _addresses([p.parent for p in named], {p.name for p in named}, False)
-    here = run_files.path(".", text, cwd) or cwd or "."
-    return _addresses([Path(here) / place for place in _PLACES], (".env", ".env.local", ".env.development"), True)
-
-
-def by_tunnel(text: str, tunnels) -> bool:
-    """It uses a port of this machine that leads to another one (`ssh -L`)."""
-    return any(re.search(rf"(?:localhost|127\.0\.0\.1|\[::1\]):{port}\b|\s(?:--port|-p|-P)[= ]?{port}\b", text) for port in tunnels)
-
-
-def _leads_away(text: str, gate, cwd: str, tunnels) -> bool:
-    """The database this line works in is another machine's: by the address on the line, by a tunnel, or by what the `.env` says about the variable."""
-    if by_tunnel(text, tunnels):
-        return True
-    hosts = gate._DB_URL_HOST.findall(text) + [next(filter(None, m.groups())) for s in segments(text) if (p := _PROGRAM.search(s)) for m in _HOST_OPTION.finditer(s, p.end())]
-    if any("." in h and "$" not in h and not is_here(h) for h in hosts):
-        return True
-    if _OF_THE_TEST.search(text):
-        return False
-    known = _of_command(text, cwd)
-    away = {name: at for name, at in known.items() if not is_here(at[1]) and not re.search(rf"\b{name}=", text)}
-    named = set(_VARIABLE.findall(text))
-    if named.intersection(away):
-        return True
-    if named.intersection(known) or hosts and all("$" not in h for h in hosts):
-        return False
-    if any(map(_AN_ADDRESS.match, named)):  # a variable that no `.env` explains: only what loses everything counts, or a name that says where it leads
-        return bool(re.search(r"\s--(?:drop|clean)\b", text) or gate._db_elsewhere(text) and re.search(r"prod|live|staging|remote", text, re.I))
-    if _PROGRAM.search(text) and not DRIVER.search(text):
-        return False  # `psql app`: a client without an address works here
-    kinds = {"mongo": ("mongodb",), "redis": ("redis", "rediss")}
-    wanted = next((kinds[word] for word in kinds if word in text.lower()), ("postgres", "postgresql", "mysql", "mariadb", "mssql", "sqlserver", "host"))
-    return any(kind in wanted for kind, _ in away.values())
-
-
 def only_reads(text: str) -> bool:
     """One client, and its session is set to read only."""
-    return bool(_READ_ONLY.search(text)) and not _WRITES_AGAIN.search(text) and len(_PROGRAM.findall(text)) == 1
+    return bool(_READ_ONLY.search(text)) and not _WRITES_AGAIN.search(text) and len(PROGRAM.findall(text)) == 1
 
 
 def statement(text: str) -> tuple[str, str]:
@@ -204,6 +136,18 @@ def loads(text: str, known: dict, command: str = "") -> tuple[str, str]:
     return "", ""
 
 
+def of_the_app(there: list[str], raw: str) -> tuple[str, str]:
+    """`manage.py migrate` on a server, and code in the shell of the app that runs there: the address is the app's own, so it is production's. ``there``: the steps."""
+    for step in map(to_the_verb, there):
+        for kind, rx in _TOOLS:
+            if rx.match(step) and not _is_dry(step):
+                return kind, f"{shown(step)} on another machine"
+        code = _APP_SHELL.match(step) and next(((kind, m) for kind, rx in _ORM if (m := rx.search(raw))), None)
+        if code:
+            return ("change" if "coolify" in raw else code[0]), f"`{code[1][0].strip('.(! ')}` in the shell of the app on another machine"
+    return "", ""
+
+
 def _in_code(code: str) -> tuple[str, str]:
     kind, what = statement(code)
     model = _MODEL.search(code) if not kind and DRIVER.search(code) else None
@@ -216,15 +160,24 @@ def _is_dry(run: str, code: str = "") -> bool:
 
 def says_dry(run: str) -> bool:
     """A program of his own is told to change nothing: `APPLY=no node -`, `node x.js --dry-run`. A client of a database knows no such word."""
-    return not _APPLY.search(run) and bool(_DRY.search(run) and _INTERPRETER.search(run)) and not _PROGRAM.search(run)
+    return not _APPLY.search(run) and bool(_DRY.search(run) and _INTERPRETER.search(run)) and not PROGRAM.search(run)
+
+
+def _without_texts(command: str) -> str:
+    """Without the pipelines that only search for a statement or write one down: `grep -rn "psql .. 'delete from x'" docs | head`."""
+    parts = pipelines(command) if "<<" not in command else [command]
+    kept = [part for part in parts if "$(" in part or "`" in part or not all(map(_TEXT_TOOL.match, pieces(part)))]
+    return "\n".join(kept) if len(kept) < len(parts) else command
 
 
 def findings(command: str, files: str, gate, cwd: str = "", tunnels=(), scripts: dict | None = None) -> list[tuple[str, str]]:
-    if not _CONNECTS.search(command + files) and not gate._DB_URL_HOST.search(command + files):
+    if not _CONNECTS.search(command + files) and not gate._DB_URL_HOST.search(command + files) and not _DATA_SCRIPT.search(command):
         return []
-    command = run_files.without_edits(command, gate)
+    command = _without_texts(command)
+    command = without_ours(run_files.without_edits(command, gate), gate, tunnels)
     text = command + files
-    if not _leads_away(text, gate, cwd, tunnels):
+    away = leads_away(text, gate, cwd, tunnels)
+    if not away:
         return []
     bare = gate._strip_quoted(command)
     if says_dry(command) and len(segments(bare)) == 1:
@@ -234,15 +187,16 @@ def findings(command: str, files: str, gate, cwd: str = "", tunnels=(), scripts:
     lines = [body for head, _, body in docs if gate._HEREDOC_EXEC_RE.search(head)] + gate._quoted_bodies(gate._strip_heredocs(text)) + [gate._strip_quoted(text)]
     code = [body for head, raw, body in docs if run_files.END not in raw and _INTERPRETER.search(head)] + (gate._quoted_bodies(gate._strip_heredocs(command)) if _INTERPRETER.search(bare) else [])
     out = [statement("\n".join(lines)), _in_code("\n".join(code)), loads(bare, scripts or {}, command)]
-    for run in (s for s in segments(bare) if from_files and _CODE_FILE.search(s) and not _is_dry(s, from_files)):
+    for run in (s for s in segments(bare) if _CODE_FILE.search(s) and not _is_dry(s, from_files)):
         name = _CODE_FILE.search(run)[0].rsplit("/", 1)[-1]
         by_name = "delete" if _TAKES_AWAY.search(name) else "rows" if _CHANGES.search(name) else ""
         out.append(_in_code(from_files))
-        if by_name and DRIVER.search(from_files):
+        if by_name and (DRIVER.search(from_files) or _DATA_SCRIPT.search(run)):
             out.append((by_name, f"`{name[:80]}` on a database of another machine"))
     out += [(kind, f"`{' '.join(run.split())[:80]}` in the database of another machine that the `.env` names")
-            for run in segments(bare) if not _is_dry(run) for step in steps(run) for kind, rx in _TOOLS if rx.match(step)]
-    return [found for found in out if found[0]]
+            for run in segments(lines[-1]) if not _is_dry(run) for step in map(to_the_verb, steps(run)) for kind, rx in _TOOLS if rx.match(step)]  # also in a shell script, or a script of package.json, that it runs
+    found = [f for f in out if f[0]]
+    return found if away is True else [("rows", _ANOTHER_ONE.sub("", what) + f" in {away}") for _, what in found]
 
 
-__all__ = ["DRIVER", "ENV_FILES", "by_tunnel", "elsewhere", "findings", "is_here", "loads", "of_script", "says_dry", "sent", "statement"]
+__all__ = ["DRIVER", "PROGRAM", "UNKNOWN", "by_tunnel", "elsewhere", "findings", "loads", "of_script", "of_the_app", "says_dry", "sent", "statement"]

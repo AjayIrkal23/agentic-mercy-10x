@@ -51,7 +51,7 @@ REMOTE_OR_DB = [
     # the program in a variable or a function, the statement in a variable, `'"'"'`, heredocs
     "SSH=\"ssh -i k u@h\"; $SSH 'rm -rf /srv/x'", "r() { ssh h \"$@\"; }; r 'docker volume rm pg'",
     "Q='drop table users'; ssh h \"psql -c \\\"$Q\\\"\"", "ssh h 'psql -c '\"'\"'DROP TABLE users'\"'\"''",
-    "ssh h bash -s <<'EOF'\nrm -rf /srv/x\nEOF", "ssh h <<'EOF'\npsql <<SQL\nDROP TABLE users;\nSQL\nEOF",
+    "ssh h 'ls -t /backup/*.gz | tail -n +3 | xargs rm -f'", "ssh h 'sudo zfs destroy tank/shop'", "ssh h bash -s <<'EOF'\nrm -rf /srv/x\nEOF","ssh h <<'EOF'\npsql <<SQL\nDROP TABLE users;\nSQL\nEOF",
     "S=/srv/x; ssh h \"rm -rf $S\"", "echo ok && ssh h 'rm -rf /srv/x' | tail -1",
     # a database on another host, or behind a URL nobody can read here
     "psql -h db.acme.in -c 'DROP TABLE users'", "psql \"$DATABASE_URL\" -c 'DELETE FROM users'",
@@ -94,7 +94,7 @@ def test_the_owners_own_words_reopen_the_retry(gate):
 
 
 def test_a_long_brief_that_merely_mentions_removing_does_not_open_it(gate):
-    brief = "Improve the workflow. If you want to remove a skill then you are free to remove it. " + "Do it well. " * 60
+    brief = "Improve the workflow. A skill that nobody needs may be removed, just remove it. " + "Do it well. " * 60
     cmd = "ssh host 'rm -rf /data'"
     assert [gate(cmd, sid="b", said=brief)[0] for _ in range(2)] == ["deny", "deny"]
     asked = brief + "Then delete the old volume on the server."
@@ -121,6 +121,13 @@ def test_a_long_brief_that_merely_mentions_removing_does_not_open_it(gate):
     # this machine itself: its disks, its power, the memory guard, everybody's rights
     "sudo wipefs -a /dev/sdb", "cat x.img > /dev/sdb", "sudo parted /dev/sdb mklabel gpt", "shutdown now", "npm run build && sudo reboot", "systemctl suspend", "systemctl --user stop claude-memwatch",
     "crontab -r", "sudo userdel -r dev", "sudo chown -R root ~", "chmod -R 777 /",
+    # lists that another program makes, dropped commits, the disk of a virtual machine, a backup, double files, the phone
+    "find ~/Videos -name '*.mp4' -print0 | xargs -0 rm -f", "ls -t ~/backups/*.gz | tail -n +3 | xargs -r rm", "git branch | grep -v main | xargs git branch -D; ls", "git reflog expire --expire=now --all; git gc -q --prune=now",
+    "virsh destroy win11 && virsh undefine win11 --remove-all-storage", "VBoxManage unregistervm win --delete", "restic -r /mnt/b forget --keep-last 1 --prune", "sudo lvremove -f vg0/data", "fdupes -rdN ~/Pictures",
+    "adb shell pm clear com.whatsapp", "adb -s R58M uninstall com.acme.shop; adb logcat -c",
+    # the same losses in other words, a whole local database, and the port of an app that he runs himself
+    "git fetch -q && git reset -q --hard origin/dev && git status", "git checkout HEAD~1 -- .", "git checkout main .; ls", "git switch -f main",
+    "cd server && npx prisma migrate reset --force --skip-seed", "npx prisma migrate reset --force && npm test", "bash -c 'npx prisma migrate reset --force'", "mongorestore --drop --gzip --archive=/srv/b.gz", "dropdb shop", "kill -9 $(lsof -t -i:3000 -i:5173)", "fuser -k 3000/tcp", "npx kill-port 5173",
 ])
 def test_local_data_loss_is_denied_once(gate, cmd):
     assert gate(cmd, sid="one")[0] == "deny", cmd
@@ -177,6 +184,12 @@ def test_everything_in_a_temporary_folder_that_all_sessions_share_is_stopped_onc
     "git commit -m 'ssh host rm -rf /data; DROP TABLE x; git restore .'",
     "echo 'DELETE FROM users'", "python3 -c \"print('rmtree')\"",
     "systemctl --user status claude-memwatch", "grep -rn reboot docs", "lsblk; wipefs /dev/sdb", "crontab -l", "chown -R me src", "echo 'shutdown now' >> notes.md", "journalctl --list-boots | tail -3; last reboot | head -2",
+    "find /tmp/x -name '*.log' | xargs rm -f", "ls -t /tmp/x/*.gz | tail -n +3 | xargs -r rm", "docker ps -aq | xargs docker inspect", "git reflog -5; git gc --auto", "virsh list --all; restic -r /mnt/b forget --keep-last 1 --dry-run", "adb devices; adb install app.apk",
+    "adb uninstall com.acme.shop >/dev/null; adb install app/build/app-debug.apk | tail -1", "adb shell pm clear com.acme.shop; adb shell am start -n com.acme.shop/.MainActivity", "adb -s emulator-5554 uninstall com.acme.shop",
+    "grep -n \"psql -h db.acme.in -c 'DROP TABLE users'\" docs/x.md | cut -c1-60", "git reset -q HEAD~1", "git checkout main && git pull -q --ff-only", "git switch -c fix/x", "git worktree remove --force ../shop-hotfix",
+    "DATABASE_URL=postgresql://postgres:x@localhost:55432/shop_test npx prisma migrate reset --force", "mongorestore --drop --nsFrom 'a.*' --nsTo 'scratch.*' b.gz", "npx prisma migrate dev --name x", "npx supabase db reset", "dropdb --if-exists shop_test",
+    "npx playwright test --config e2e.ts; PORT=5199 node dist/x.js & sleep 2; curl -s localhost:5199; kill $(lsof -ti:5199)", "kill 1234", "lsof -i :3000", "sudo apt-get -s purge rustdesk","timeout 60 git -c core.hooksPath=/dev/null clone -q --depth 1 https://x.example/a.git",  # tries only; keeps a stranger's hooks out
+    "ssh h 'crontab /tmp/cron'", "ssh h bash -s <<'E'\nsudo reboot\nE", "ssh h 'cat >> ~/.ssh/authorized_keys' < k.pub",  # not this machine: production-gate.py asks
 ])
 def test_ordinary_work_passes(gate, cmd):
     assert gate(cmd)[0] == "allow", cmd
@@ -220,7 +233,11 @@ def test_a_secrets_file_that_a_shell_command_replaces_needs_a_copy_or_a_second_t
     (tmp_path / ".env").write_text("A=1\n", encoding="utf-8")
     for cmd in ("echo A=2 > .env", "cp .env.example .env", "mv new.env .env", "rm -f .env", "printf 'A=2' | tee .env", "cat > .env <<'E'\nA=2\nE"):
         assert [gate(cmd, sid=cmd, cwd=tmp_path)[0] for _ in range(2)] == ["deny", "allow"], cmd
-    for cmd in ("echo B=2 >> .env", "cp .env .env.bak && cp .env.example .env", "cp .env /srv/keep/.env", "echo A=2 > .env.example", "cd sub && cp .env.example .env", "cat .env.example > other.txt"):
+    for name in ("app.sqlite", "id_ed25519", "shop.dump", "unit-test.db"):
+        (tmp_path / name).write_text("x\n", encoding="utf-8")
+    for cmd in ("rm -f app.sqlite && npm run migrate", "> app.sqlite", "mv new.dump shop.dump", "ssh-keygen -t ed25519 -N '' -f id_ed25519 <<< y"):
+        assert [gate(cmd, sid=cmd, cwd=tmp_path)[0] for _ in range(2)] == ["deny", "allow"], cmd
+    for cmd in ("rm -f unit-test.db", "rm -f gone.sqlite", "ssh-keygen -lf id_ed25519", "sqlite3 app.sqlite .schema", "cp app.sqlite app.bak && rm app.sqlite", "echo B=2 >> .env", "git rm -q --cached .env", "cp .env .env.bak && cp .env.example .env", "cp .env /srv/keep/.env", "echo A=2 > .env.example", "cd sub && cp .env.example .env", "cat .env.example > other.txt"):
         assert gate(cmd, cwd=tmp_path)[0] == "allow", cmd
 
 
@@ -242,6 +259,7 @@ def test_monitor_is_a_shell_too(gate):
     "docker compose down ", "git checkout -- ", "ssh h 'x' ", "delete from x ", "find a -exec ", "rm -", "update a set ",
     "S=/tmp/x && ", "rmtree('", "ssh h \"\\\"", "db.a.deleteMany({", "a() { ssh ", "a='ssh h'; $a ", "''", "ssh ''",
     "psql -h ", "psql $A", "postgres://", "ssh h <<A\nx\nA\n", "\0" "1\0", "ssh $a ",
+    "find a | xargs ", "ls a | xargs rm ", "virsh undefine ", "restic -r a ", "borg a ", "adb -s a ", "fdupes -r ", "apt -y ", "git reflog expire ", "git gc ", "git -c core.hooksPath=a clone ",
 ])
 def test_the_new_matchers_stay_linear(gate, flood):
     """A gate that times out decides nothing: 50 KB of any shape stays near a benign 50 KB."""

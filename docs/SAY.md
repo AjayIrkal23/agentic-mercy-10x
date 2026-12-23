@@ -32,7 +32,7 @@ The status line shows what holds: `agents: opus only, max effort`. The model you
 
 ## Live servers, live data and `main`
 
-Claude commits, pushes and changes something live only on your word. Your word holds for the running task; the next task needs a new one.
+Claude commits, pushes and changes something live only on your word. Your word holds until it is done; after that, the next piece of work needs a new one.
 
 | You say | What it opens |
 |---|---|

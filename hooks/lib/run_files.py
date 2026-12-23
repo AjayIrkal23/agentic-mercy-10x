@@ -5,6 +5,7 @@ a gate that reads only the command line saw none of what they did. A file that t
 this machine only.
 
     text(command, cwd, known)            what stands in those files, each behind the program that runs it
+    blocks(command, cwd, known)          the same, file by file, with the name of each
     placed(command, cwd)                 what stands in the script files a line leaves for a later one
     path(name, before, cwd, known)       where a file name on the line leads, after the `cd` steps before it
     without_edits(command, gate)         the line without the programs in it that only rewrite files here
@@ -12,10 +13,13 @@ this machine only.
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import warnings
-from itertools import islice
+from itertools import chain, islice
+
+from lib import shell_steps
 
 MAX_BYTES = 256 * 1024
 MAX_FILES, MAX_TRIES = 4, 20
@@ -24,8 +28,8 @@ _CD = re.compile(r"(?:^|[;&|\n(])[ \t]*cd\s+[\"']?([^\s\"';&|()]+)")
 _INTO = re.compile(r"(?<![<0-9])<\s*([\"']?)([^\s\"'<>&|;()]+)\1")  # `< file`, no heredoc and no `<(...)`
 _COPIED = re.compile(r"(?:^|[;&|\n\"'])[ \t]*(?:scp|rsync|docker\s+cp)\s([^;&|\n]*)")
 _FED = re.compile(r"(?<![\w./-])(?:(psql|mysql|mariadb|sqlcmd|mongosh?)\b[^\n;|&]{0,300}?\s(?:-f\s*|--file[= ]\s*|<(?!<)\s*)[\"']?([^\s\"'<>;|&]+)|(mongosh?)\b[^\n;|&]{0,300}?\s[\"']?([\w./~$-]+\.js)\b)")
-_RUN = re.compile(r"(?:^|[;&|\n(])\s*(?:\w+=\S*\s+|(?:sudo|exec|time|nohup)\s+|timeout\s+(?:-\S+\s+)*\S+\s+|(?:npx|bunx|pnpx|(?:pnpm|yarn|bun)\s+(?:exec|dlx|x))\s+(?:-\S+\s+)*)*"
-                  r"(?:(?P<by>(?:[\w.~$/-]{0,200}/)?(?:bash|sh|zsh|dash|source|\.|python[\d.]*|node|bun|deno|tsx|ruby))\s+(?:-(?!c\b|e\b|m\b|-eval)\S+\s+|run\s+)*)?"
+_RUN = re.compile(r"(?:^|[;&|\n({])\s*(?:(?:then|do|else|if|elif|while|until|!|(?:npx|bunx|pnpx|(?:pnpm|yarn|bun)\s+(?:exec|dlx|x))(?:\s+-\S+)*)\s+)*"
+                  r"(?:(?P<by>(?:[\w.~$/-]{0,200}/)?(?:bash|sh|zsh|dash|source|\.|python[\d.]*|node|bun|deno|tsx|ruby))\s+(?:-(?!c\b|e\b|m\b|n\b|-eval)\S+\s+|run\s+)*)?"  # `bash -n` only checks
                   r"(?P<q>[\"']?)(?P<file>[^\s\"'<>&|;()-][^\s\"'<>&|;()]*)(?P=q)(?=[\s;&|)]|$)")
 _FAR = re.compile(r"(?<![\w./-])(?:ssh|sshpass|plink)(?![\w./-])")
 _READS_IT = re.compile(r"(?<![\w.-])(?:(?:ba|z|da)?sh|python[\d.]*|node|psql|mysql|mariadb|mongosh?)\b")
@@ -42,6 +46,10 @@ _PY_STARTS = re.compile(r"(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startf
 _JS_LOADS = re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)|\b(?:require\(|import\(|import\b|from\b)\s*([\"'`])(?:node:)?([^\"'`\n]{1,200})\1"
                        r"|\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|(?P<open>[\"'`])", re.S)  # a comment, a module, a text that may hold anything, a quote without an end
 _JS_STARTS = re.compile(r"\b(?:require|import|fetch|eval|exec\w*|spawn\w*|Function|WebSocket)\s*\(")
+_CALLED = re.compile(r"(?:^|[;&|\n({])[ \t]*(?:(?:then|do|else)\s+)?(?P<by>npm|pnpm|yarn|bun|make)\s+(?P<options>(?:(?:(?:--prefix|--dir|--cwd|-C)[= ]\S+|-\S+)\s+)*)(?:run(?:-script)?\s+(?:-\S+\s+)*)?(?P<name>[\w:.-]+)")
+_FOLDER, _WITH_AN_INSTALL = re.compile(r"(?:--prefix|--dir|--cwd|-C)[= ](\S+)"), ("preinstall", "install", "postinstall", "prepare")
+_RECIPE = re.compile(r"^([\w.-]+)\s*:(?!=)[^\n]*\n((?:\t[^\n]*\n?|\n)+)", re.M)
+_PRINTED, _TEXTS = re.compile(r"(?:^|[;&|\n({])[ \t]*(?:printf|echo)[ \t]+([^\n>]{1,4000})>>?\s*[\"']?([^\s\"'<>|;&]+)"), re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
 _HEREDOC, _TARGET = re.compile(r"<<-?\s*[\"']?(\w+)"), re.compile(r"(?:(?<![0-9&])>|\btee\s)\s*[\"']?([^\s\"'<>|;&]+)")
 
 
@@ -70,7 +78,30 @@ def _written(command: str) -> dict:
             if target:
                 out[target[1]] = "\n".join(lines[start:i])
             i += 1
+    out.update({m[2]: "\n".join(q[1:-1] for q in _TEXTS.findall(m[1])) for m in _PRINTED.finditer(command) if ">" in command})
     return out
+
+
+def _by_name(command: str, cwd: str, known: dict):
+    """(how it is called, text) for the scripts of a package.json and the targets of a Makefile, whose name does not say what they do: `npm run setup`, `make check`. Two levels deep."""
+    todo = [(command, cwd)]
+    for line, folder in todo:  # grows while it runs
+        for m in islice(_CALLED.finditer(shell_steps.bare(line)), MAX_FILES):
+            where = path((_FOLDER.search(m["options"] or "") or " .")[1], line[:m.start()], folder, known)
+            if m["by"] == "make":
+                bodies = dict(_RECIPE.findall(_read("Makefile", "", where, {}, {}))) if where else {}
+            else:
+                try:
+                    bodies = json.loads(_read("package.json", "", where, {}, {}) or "{}").get("scripts") if where else {}
+                except (ValueError, AttributeError):
+                    bodies = {}
+            called = m["name"] if isinstance(bodies, dict) else ""
+            for name in (f"pre{called}", called, f"post{called}") if called and called in bodies else _WITH_AN_INSTALL if called in ("i", "ci", "install") else ():
+                body = bodies.get(name)
+                if isinstance(body, str) and body.strip():
+                    body = re.sub(r"(?m)^\t?[@-]*", "", body)
+                    todo += [(body, where)] if len(todo) < 4 and line is command else []
+                    yield f"{m['by']} {name}", body
 
 
 def _read(name: str, before: str, cwd: str, known: dict, written: dict) -> str:
@@ -88,6 +119,7 @@ def _read(name: str, before: str, cwd: str, known: dict, written: dict) -> str:
 
 def _names(command: str):
     """(program, file, where it stands on the line) of every script file that is run."""
+    command = shell_steps.bare(command)
     if _FAR.search(command):
         for line in re.finditer(r"[^\n]+", command):  # the file goes into the program of its own line
             far = _FAR.search(line[0])
@@ -124,19 +156,23 @@ def placed(command: str, cwd: str = "") -> dict:
     return {name: body for name, body in out.items() if body and any(rx.search(name) for rx, _ in _RUN_THERE)}
 
 
-def text(command: str, cwd: str = "", known: dict | None = None) -> str:
-    if len(command) > MAX_BYTES or not re.search(r"<|\.(?:sh|bash|zsh|py|m?js|cjs|m?ts|rb|sql)\b|\b(?:ba|z|da)?sh\s|\s-f\s*\S", command):
-        return ""
-    written, out = _written(command), []
-    for program, name, at in islice(_names(command), MAX_TRIES):
-        body = _read(name, command[:at], cwd, known or {}, written).rstrip()
-        head = f"# {name.rsplit('/', 1)[-1]}\n"  # says which file could be read
-        block = f"\n{program} <<'{END}'\n{head}{body}\n{END}\n" if program else f"\n{head}{body}\n"
-        if body and block not in out:
-            out.append(block)
+def blocks(command: str, cwd: str = "", known: dict | None = None) -> dict[str, str]:
+    """{what stands in the file, behind the program that runs it: the file as the line names it}"""
+    if len(command) > MAX_BYTES or not re.search(r"<|\.(?:sh|bash|zsh|py|m?js|cjs|m?ts|rb|sql)\b|\b(?:ba|z|da)?sh\s|\s-f\s*\S|\b(?:npm|pnpm|yarn|bun|make)\s", command):
+        return {}
+    written, out = _written(command), {}
+    by_name = [("", name, name, body) for name, body in _by_name(command, cwd, known or {})]
+    files = ((program, name, name.rsplit("/", 1)[-1], _read(name, command[:at], cwd, known or {}, written).rstrip()) for program, name, at in islice(_names(command), MAX_TRIES))
+    for program, name, head, body in chain(by_name, files):  # the head says which file could be read
+        if body:
+            out.setdefault(f"\n{program} <<'{END}'\n# {head}\n{body}\n{END}\n" if program else f"\n# {head}\n{body}\n", name)
         if len(out) == MAX_FILES:
             break
-    return "".join(out)
+    return out
+
+
+def text(command: str, cwd: str = "", known: dict | None = None) -> str:
+    return "".join(blocks(command, cwd, known))
 
 
 def _stays_here(program: str, code: str) -> bool:
@@ -170,4 +206,4 @@ def without_edits(command: str, gate) -> str:
     return command
 
 
-__all__ = ["END", "text", "path", "placed", "without_edits"]
+__all__ = ["END", "blocks", "text", "path", "placed", "without_edits"]

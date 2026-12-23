@@ -72,7 +72,8 @@ def test_who_cannot_answer_is_not_asked(session):
 
 @pytest.mark.parametrize("text, decision", [
     ("i am going to check it now", "ask"), ("keep going", "ask"), ("i am out of ideas for this page", "ask"),
-    ("dont wait for me", "deny"), ("im out now, finish it", "deny"), ("then ill go to sleep", "deny"), ("good night", "deny")])
+    ("dont wait for me", "deny"), ("im out now, finish it", "deny"), ("then ill go to sleep", "deny"), ("good night", "deny"), ("dont ask me anything, finish it", "deny"),
+    ("when something is unclear dont ask me. or no, do ask me, but in the next ten minutes", "ask")])
 def test_what_he_says_when_he_leaves(session, text, decision):
     assert session.he("check why the page is slow").claude().he(text, minutes=0).call(RESTART)[0] == decision
 
@@ -90,6 +91,38 @@ def test_a_click_counts_for_the_running_task_and_for_its_kind(session):
     assert [session.call(c)[0] for c in (RESTART, "ssh root@web1 'docker compose up -d'", ROWS, REMOVE)] == ["allow", "allow", "ask", "deny"]
     assert session.call(RESTART, agent_id="a1")[0] == "allow"  # like his word
     session.claude("It is up.").he(NEXT, minutes=0)
+    assert session.call(RESTART)[0] == "ask"
+
+
+def test_what_he_adds_while_claude_is_at_it_does_not_end_a_click(session):
+    """He sets up a machine and says what else belongs to it in one message after the other. Each of them closed the click before, and he was asked again five times in half an hour."""
+    def adds(text):
+        session._row(0, type="attachment", attachment={"type": "queued_command", "origin": {"kind": "human"}, "prompt": text})
+    live = "ssh root@prod-web1 'docker restart api'"
+    session.he("check why the page is slow")
+    assert session.call(RESTART)[0] == "ask" and session.result() and session.claude("It is up, I look at the rest.")
+    adds("have a careful look at how the second project is set up as well, no package may be missing there and the whole chain has to run from start to finish without an error")
+    assert session.call(RESTART)[0] == "allow" and session.call(REMOVE)[0] == "deny"
+    assert session.call(live)[0] == "ask"  # not for a call that names production
+    session.claude("All there.").he(NEXT, minutes=0)
+    assert session.call(RESTART)[0] == "ask"
+
+
+def test_a_database_that_nobody_can_place_is_asked_about_and_never_refused(session, tmp_path):
+    """`psql "$DATABASE_URL"` where no `.env` says where that leads: most often a test database, and an agent has nobody to ask."""
+    change = "psql \"$DATABASE_URL\" -c 'delete from carts where id = 3'"
+    session.he("check why the page is slow")
+    decision, reason = session.call(change, cwd=tmp_path)
+    assert decision == "ask" and "nothing here explains" in reason and "$DATABASE_URL" in reason
+    assert session.call(change, cwd=tmp_path, agent_id="a1")[0] == "allow"
+    assert session.call(change + " && " + RESTART, cwd=tmp_path, agent_id="a1")[0] == "deny"  # what is certain counts first
+    session.claude().he("dont change anything in the database", minutes=0)
+    assert session.call(change, cwd=tmp_path)[0] == "deny"
+
+
+def test_a_short_order_of_other_work_ends_a_click(session):
+    session.he("check why the page is slow").call(RESTART)
+    session.result().claude("It is up.").he("make the header blue", minutes=0)
     assert session.call(RESTART)[0] == "ask"
 
 

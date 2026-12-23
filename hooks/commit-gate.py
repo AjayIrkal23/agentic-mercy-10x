@@ -61,6 +61,8 @@ def _new_files(root: str, adds: list) -> list[str]:
         listed += [line[5:-1] for line in _git(directory or root, "-c", "core.quotepath=off", "add", "--dry-run", "--ignore-missing", *args)
                    if line.startswith("add '")]
     new = set(_git(root, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard")) if listed else set()
+    if listed and any(re.fullmatch(r"--force|-[a-zA-Z]*f[a-zA-Z]*", a) for args, _ in adds for a in args):  # `git add -f .env` brings in what is ignored
+        new |= set(_git(root, "-c", "core.quotepath=off", "ls-files", "--others", "--", *listed[:200]))
     return sorted((f for f in dict.fromkeys(listed) if f in new), key=lambda f: not SETTINGS_FILE.search(f))
 
 

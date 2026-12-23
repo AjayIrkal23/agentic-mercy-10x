@@ -36,6 +36,7 @@ _RUNS = re.compile(rf"\b(?:{_KEEPS}|apis?|back ?end|front ?end|apps?|application
 _RUNS_ELSEWHERE = re.compile(  # what he also restarts all day, on his own desk or in a page
     r"\b(?:pc|laptop|computer|phone|mobile|emulator|simulator|devices?|sessions?|(?:sub ?)?agents?|claude|terminal|ide|editor|browser|chrome|metro|expo|timer|animations?|videos?|audio|music|game|carousel|counter|downloads?|uploads?|tests?"
     r"|builds?|workflows?|tasks?|audits?|reviews?|scans?|research|chats?|conversation|(?:mcp|language|typescript|dev|vite) servers?|whatever|whichever|wifi|router|printer|cameras?)\b")
+_A_PROGRAM, _IN_PROD = re.compile(r"\W*(?:the )?[a-z][a-z0-9.]*[-_][\w.-]*\W*"), re.compile(rf"\b(?:on|in) (?:the )?(?:{_PLACES})\b")
 OF_A_PAGE = re.compile(
     r"\b(?:buttons?|pages?|screens?|modals?|dialogs?|pop ?ups?|tabs?|sections?|columns?|headers?|footers?|navbars?|nav|sidebars?|cards?|icons?|labels?|ui|ux|designs?|components?|css|colou?rs?"
     r"|styles?|fields?|forms?|filters?|menus?|toasts?|badges?|tooltips?|animations?|spac(?:es?|ing)|padding|margins?|borders?|shadows?|code|console logs?|imports?|functions?|comments?|skills?|hooks?|agents?"
@@ -119,6 +120,11 @@ def running(what: str, near: str, before: str) -> bool:
     return bool(_RUNS.search(_outside(what)) or not what and not _RUNS_ELSEWHERE.search(near) and (_RUNS.search(_outside(near)) or _RUNS.search(_outside(before)) and not OF_A_PAGE.search(near)))
 
 
+def named_there(what: str, near: str) -> bool:
+    """"Restart sms-relay on the server": the name of a program that is in no list, and the machine it runs on."""
+    return bool(_A_PROGRAM.fullmatch(what) and not _RUNS_ELSEWHERE.search(what) and (_IN_A_STORE.search(near) or _IN_PROD.search(near)) and not OF_A_PAGE.search(near))
+
+
 def works(clause: str, kind: str, about: str) -> Iterator[re.Match]:
     """``about`` holds the clause and what may name its object."""
     if kind not in WORK_KINDS or _LOOKS.search(clause) or _HELPS_OR_SHOWN.search(clause) and not _NEVER_SHOWN.search(clause):
@@ -145,4 +151,4 @@ def about(text: str, kind: str) -> bool:
     return kind in WORK_KINDS and bool(LIVE.search(text.lower())) and (kind != "rows" or bool(DATA.search(text.lower())))
 
 
-__all__ = ["WORK_KINDS", "ANOTHER_PC", "LIVE", "OF_A_PAGE", "DATA", "live", "kept", "running", "works", "operation", "about"]
+__all__ = ["WORK_KINDS", "ANOTHER_PC", "LIVE", "OF_A_PAGE", "DATA", "live", "kept", "named_there", "running", "works", "operation", "about"]

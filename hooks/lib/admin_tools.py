@@ -2,7 +2,9 @@
 
     there(step, own)   a step on another machine -> (kind, what), ("", "") when it only reads
     account(step)      a step on this machine that works on a hosting account: `aws`, `gcloud`, `vercel`, `terraform`
+    copies(step)       `scp` and `rsync` to another machine, by where they write
     put(command)       the files a command places on another machine; later they are the session's own
+    without_new_clones(text)   the text without git's work in a folder that the same line has just cloned
 
 A list of harmful calls knows only what somebody thought of: the first one missed 40 of 65 new commands (2026-12-22). So here the calls that read are listed, and any other
 call of such a program is a change. A program that is not in the table is no finding, because pieces of awk, JSON and code look like steps too: over 11,000 of them in 30 days.
@@ -11,8 +13,10 @@ What a replay of that month showed to be harmless is free: a file copied into a 
 from __future__ import annotations
 
 import re
+import shlex
+from itertools import islice
 
-from lib.shell_steps import PATH, steps
+from lib.shell_steps import PATH, bare, shown, steps
 
 _TMP = r"[\"']?(?:/var)?/tmp/"
 _REDIRECT = re.compile(r"\d*&?>>?\s*&?\S+|<\s*\S+")
@@ -47,9 +51,18 @@ _READS = {  # programs: what may follow without his word, in the words of their 
     "screen": r"-(?:ls|list|v)\b", "tmux": r"(?:ls|list-\S+|capture-pane|has-session|has|show\S*|display\S*|-V|info)\b", "fuser": r"(?![^\n]*(?<![\w-])-\w*k)", "rabbitmqctl": r"(?:list_\w+|status|cluster_status|environment|report)\b",
     "pg_ctl pg_ctlcluster": r"(?:[^\n]*\s)?status\b", "restic borg": r"(?:-\S+\s+)*(?:snapshots|check|stats|ls|cat|diff|find|backup|list|info|create)\b", "mc": r"(?:--?\S+\s+)*(?:ls|stat|du|cat|find|tree|head|diff|version|ping|alias\s+(?:ls|list)|admin\s+(?:info|trace|\w+\s+(?:ls|list|info)))\b",
 }
+# A Windows machine: its programs and the cmdlets of PowerShell. Here the calls that change something are listed, because `net` and `sc` are words of texts too
+_WINDOWS = re.compile(
+    r"(?P<stop>(?:Stop|Suspend|Disable)-(?:Service|Process|Computer|ScheduledTask|NetAdapter|VM|LocalUser|NetFirewallRule|Windows\w+)\b|net\s+stop\s|sc\s+(?:stop|delete|pause)\s|taskkill\s|shutdown\s+[/-][a-z]\b|schtasks\s+/(?:delete|end)\b"
+    r"|wsl\s+--(?:shutdown|terminate|unregister)\b)|(?P<release>(?:Restart|Start)-(?:Service|Computer|ScheduledTask|VM)\b|net\s+start\s+\S|sc\s+start\s|schtasks\s+/run\b|iisreset\b)"
+    r"|(?P<change>(?:Set|New|Remove|Add|Enable|Register|Unregister|Rename|Install|Uninstall|Clear|Reset|Format|Initialize)-(?:Service|Computer|ScheduledTask|Net\w+|Local\w+|Volume|Disk|Partition|SmbShare|EventLog|VM|Windows\w+|Package|Module|Mp\w+"
+    r"|Appx\w+|ItemProperty|DnsClient\w*|AD\w+|Web\w+|IIS\w+|ExecutionPolicy|Acl)\b|reg\s+(?:add|delete|import|restore|load)\b|netsh\s[^\n]{0,200}?\s(?:add|set|delete|reset)\b|powercfg\s+[/-](?:change|x|setactive|hibernate|h|set\w+index|import|delete)\b"
+    r"|bcdedit\s+/(?:set|delete|import|default|timeout)\b|(?:winget|choco|scoop)\s+(?:install|uninstall|upgrade|remove|update|import)\b|net\s+(?:user|localgroup|share)\s+\S+\s+\S|schtasks\s+/(?:create|change)\b|sc\s+(?:create|config)\s|icacls\s"
+    r"|takeown\s|diskpart\b|msiexec\s)", re.I)
 _STOPS = {"kill": r"-(?:0|l)\b", "pkill killall": r"-(?:0|l)\b|--(?:help|list)"}
 _ON_CODE = {  # what a deploy does with the code of an app
-    "git": r"(?:-[cC]\s+\S+\s+|--\S+\s+)*(?:status|log|diff|show|branch(?=\s*$|\s+-(?:a|r|v+|l|-\S+)\b)|rev-parse|remote(?=\s*$|\s+(?:-v|show|get-url))|fetch|ls-\w+|describe|blame|config\s+(?:--get\S*|--list|-l)"
+    "git": r"(?:-[cC]\s+\S+\s+|--\S+\s+)*(?:status|log|diff|show|branch(?=\s*$|\s+-(?:a|r|v+|l|-\S+)\b)|rev-parse|remote(?=\s*$|\s+(?:-v|show|get-url))|fetch|ls-\w+|describe|blame"
+           r"|config\s+(?:(?:--(?:global|system|local|worktree|bool|int|path|show-\w+|name-only|includes|null|type=\S+)|-z|(?:--(?:file|blob|default)[= ]|-f\s+)\S+)\s+)*(?:--get\S*|--list|-l|get|list|[\w.-]+(?=\s*$))"
            r"|stash\s+(?:list|show)|tag(?=\s*$|\s+-[ln]\b)|cat-file|rev-list|reflog|shortlog|grep|check-ignore|worktree\s+list|submodule\s+status|name-rev|merge-base|for-each-ref|archive|count-objects|clone|version|--version)\b",
     "npm pnpm yarn bun pip pip3 composer": r"(?:-\S+\s+)*(?:ls|list|ll|outdated|audit|view|info|show|why|explain|config|root|prefix|bin|whoami|ping|doctor|test|t|freeze|check|version|help"
                                            r"|run\s+\S*(?:test|lint|check)\S*)\b|(?:-v|-V|--version)\b",
@@ -65,7 +78,7 @@ _SCRIPT = re.compile(r"(?:bash|sh|\.)?\s*(?:[\w.~$/-]{0,200}/)?[\w.-]*?(?:deploy
 
 _ACCOUNT = re.compile(PATH + r"(aws|gcloud|gsutil|bq|az|azcopy|doctl|hcloud|cntb|oci|linode-cli|vultr-cli|scw|ibmcloud|aliyun|civo|upctl|openstack|vercel|netlify|heroku|railway|fly|flyctl|wrangler|firebase-tools|firebase|supabase"
                       r"|convex|render|koyeb|surge|dokku|caprover|kamal|okteto|serverless|sls|cdk|amplify|sst|pscale|neonctl|turso|atlas|argocd|eksctl|flux|nomad|vault|consul|terraform|tofu|pulumi|stripe|shopify|fastlane|doppler|infisical"
-                      r"|s3cmd|s5cmd|b2|mc|rclone)(?:@\S+)?(?=\s|$)")
+                      r"|cloudflared|s3cmd|s5cmd|b2|mc|rclone)(?:@\S+)?(?=\s|$)")
 _LOCAL = re.compile(  # work of these programs on this machine
     r"supabase\s+(?:start|stop|init|link|gen|test|seed|db\s+(?:start|diff|dump|pull|lint|query|reset(?![^\n]*--(?:linked|db-url)))|migration\s+(?:new|up(?![^\n]*--(?:linked|db-url)))|functions\s+(?:serve|new))\b"
     r"|firebase\S*\s+(?:emulators:\S+|serve|init|use|setup\S*)|wrangler\s+(?:dev|init|types|pages\s+dev|[^\n]*--local|d1\s+(?:execute|migrations\s+apply)\b(?![^\n]*--remote)|d1\s+migrations\s+create)"
@@ -77,11 +90,19 @@ _READ_WORDS = frozenset("get list ls describe show info status log logs tail vie
                         " estimate simulate test check preview explain wait events history top ps ports env vars domains usage account accounts regions sizes pricing cat stat du find tree size lsd lsf lsl lsjson md5sum hashsum about presign"
                         " graph providers state who filter batch dump doctor types listremotes".split())
 _WRITES = {  # the words that say how much is lost
+    "send": frozenset({"send"}),  # `aws ses send-email`
     "delete": frozenset("delete destroy remove rm rb purge terminate drop prune uninstall wipe unpublish deregister empty del deletefile rmdir rmdirs move".split()),
     "stop": frozenset("stop suspend shutdown disable deallocate pause halt down kill".split()),
     "release": frozenset("deploy promote rollback publish redeploy restart reboot up release push submit apply".split()),
     "change": frozenset("create update set unset put add modify change attach detach associate authorize enable scale resize rename transfer edit patch replace import upload cp sync copy copyto mirror rotate reset rebuild revoke grant alias"
-                        " assign invoke start resume allow deny register restore archive taint untaint power poweroff buy purchase link bisync mb mv execute".split())}  # `run` is a product of one of them; an unknown word is a change anyway
+                        " assign invoke start resume allow deny register restore archive taint untaint power poweroff buy purchase link bisync mb mv execute route cleanup".split())}  # `run` is a product of one of them; an unknown word is a change anyway
+_COPIES, _REMOTE_PATH = re.compile(r"(?:\S*/)?(?:scp|rsync)\s"), re.compile(r"(?:rsync://[^/\s]+|(?![A-Z]:[\\/])[^/\s:]+:{1,2})(.*)")
+_COPY_VALUES = frozenset("-i -P -e -F -o -l -S -J -c -f -T --rsh --exclude --include --filter --exclude-from --include-from --files-from --bwlimit --port --timeout --chmod --chown --link-dest --backup-dir --log-file --rsync-path --max-size --min-size"
+                         " --temp-dir --partial-dir --suffix".split())
+_SETTINGS_THERE = re.compile(r"^/etc/|^/data/coolify/|compose[\w.-]*\.ya?ml$|(?:Caddyfile|authorized_keys)$")
+_CLONE = re.compile(r"\bgit\s+clone\s+([^\n;&|]{1,600}?)\s*(?:2>&1\s*|2>\s?/dev/null\s*)?&&")
+_CLONE_VALUES = frozenset("-b --branch -o --origin -c --config --depth --reference -j --jobs --filter --template -u --upload-pack".split())
+_AND = re.compile(r"\s*((?:[^\n;&|]|2>&1)+?)\s*(&&|(?=[\n;&|]|$))")
 _OPENS_A_DOOR = re.compile(PATH + r"(?:ngrok\s+(?:http|tcp|tls|start)|cloudflared\s+tunnel\s+(?:--url|run)|(?:localtunnel|lt)\s+--port|tailscale\s+(?:funnel|serve))\b")
 
 
@@ -91,13 +112,15 @@ def there(step: str, own: set) -> tuple[str, str]:
         path = path.strip("\"'")
         return bool(re.match(_TMP, path)) or path in own or "$" in path and "/" not in path or "/" not in path and any(p.endswith("/" + path) for p in own)
 
-    what = f"`{' '.join(step.split())[:80]}`"
+    what = shown(step)
     program, _, args = step.partition(" ")
     program, args = program.rsplit("/", 1)[-1].lower(), _REDIRECT.sub(" ", args).strip()
     for m in _WRITTEN.finditer(step):
         if _SETS.search(m[1]) and not free(m[1]):
             return "change", f"a change of `{m[1][:60]}`"
-    if program in ("sed", "perl", "ruby") and re.search(r"(?<![\w-])-\w*i|--in-place", args):  # edits the file it names last
+    if windows := _WINDOWS.match(re.sub(r"^(\w+)\.exe\b", r"\1", step, flags=re.I)):
+        return windows.lastgroup, what
+    if program in ("sed", "perl", "ruby", "yq") and re.search(r"(?<![\w-])-\w*i|--in-?place", args):  # edits the file it names last
         return ("", "") if free(args.split()[-1]) else ("change", what)
     if program in _ON_FILES:
         if program == "rm" and re.search(r"(?<![\w-])-\w*[rR]|--recursive", args):
@@ -109,6 +132,43 @@ def there(step: str, own: set) -> tuple[str, str]:
     if kind and re.match(r"[\w./~$\"'@-]", args) and not reads.match(args):  # `nginx` alone and `docker (` are words of a text
         return ("", "") if program in ("pkill", "killall") and any(p.rsplit("/", 1)[-1] in args for p in own) else (kind, what)
     return ("release", what) if not kind and _SCRIPT.match(step) else ("", "")
+
+
+def copies(step: str) -> tuple[str, str]:
+    """`scp x h:/etc/y`, `rsync --delete dist/ h:/srv/www/`: what counts is where it is written, the last word. A folder below /tmp there is nobody's."""
+    if not _COPIES.match(step := bare(step).strip()):
+        return "", ""
+    try:
+        words = shlex.split(_REDIRECT.sub(" ", step))
+    except ValueError:
+        words = step.split()
+    options = [w for w in words[1:] if w.startswith("-")]
+    paths = [w for before, w in zip(words, words[1:]) if not w.startswith("-") and before not in _COPY_VALUES]
+    to = _REMOTE_PATH.match(re.sub(r"\$\{\w+:?[-=?+][^}]*\}?", "x", paths[-1])) if len(paths) > 1 else None  # `${TO:-./out}` names no host
+    if not to or any(re.fullmatch(r"--dry-run|-[a-zA-Z]*n[a-zA-Z]*", w) for w in options if words[0].endswith("rsync")):
+        return "", ""
+    what = shown(step)
+    if _SETTINGS_THERE.search(to[1]):
+        return "change", what
+    temporary = re.match(r"/(?:var/)?tmp/[\w.-]", to[1]) and ".." not in to[1]
+    return ("release", what) if any(w.startswith("--del") for w in options) and not temporary else ("", "")
+
+
+def without_new_clones(text: str) -> str:
+    """`git clone x app && cd app && git remote set-url ..`: that folder was not there a moment ago, or the line ends at the clone. Only behind `&&`, and no push."""
+    for m in islice(_CLONE.finditer(text), 8):
+        words = m[1].split()
+        names = [w for before, w in zip(["", *words], words) if not w.startswith("-") and before not in _CLONE_VALUES]
+        folder, at, inside = names[1] if len(names) == 2 else names[0].rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") if len(names) == 1 else "", m.end(), False
+        while folder and (step := _AND.match(text, at)):
+            words = step[1].split()
+            inside = words[1:] == [folder] if words[:1] == ["cd"] else inside
+            if words[:1] == ["git"] and "push" not in words and (inside or words[1:3] == ["-C", folder]):
+                text = text[:step.start(1)] + "true".ljust(len(step[1])) + text[step.end(1):]
+            at = step.end()
+            if not step[2]:
+                break
+    return text
 
 
 def put(command: str, now: bool = False) -> set:
@@ -126,7 +186,7 @@ def put(command: str, now: bool = False) -> set:
 
 
 def account(step: str) -> tuple[str, str]:
-    what = f"`{' '.join(step.split())[:80]}`"
+    what = shown(step)
     if _OPENS_A_DOOR.match(step):
         return "release", f"{what}, which makes a program of this machine public"
     cli = _ACCOUNT.match(step)
@@ -142,4 +202,4 @@ def account(step: str) -> tuple[str, str]:
     return ("", "") if verbs & _READ_WORDS else ("change", f"{what} at a hosting service")
 
 
-__all__ = ["there", "account", "put"]
+__all__ = ["there", "account", "copies", "put", "without_new_clones"]

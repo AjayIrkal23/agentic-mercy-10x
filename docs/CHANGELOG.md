@@ -1,5 +1,13 @@
 # Changelog
 
+## v6.0.7 2026-12-23 A word that ends with its work
+
+- Your word for a deploy, a push or a deletion ends when you order other work. Before, it stayed open until you took it back.
+- Changes to a live system are recognised in more forms: a request to a hosting service from a script or with its address in a variable, Terraform, Kubernetes,
+  Vercel and Wrangler with their options in any order, a payment or a mail that a program sends. Commands that would print keys or passwords into the conversation are stopped in more forms too.
+- Fewer needless questions: an agent may delete what it made itself, once it is proven that nothing stood there before.
+- A question names the script and the command in it that changes the live system, and the place.
+
 ## v6.0.6 2026-12-23 An order for dev opens no production
 
 - **Please update.** "Push all the changes to dev" and "deploy to dev and dont deploy to prod" also opened `main` and production, because "all" and the second "prod" counted as an order.

@@ -66,6 +66,11 @@ _ABLE = re.compile(  # "the option to delete", "not able to delete", "used to de
     r"|\b(?:has|needs|supposed|meant|tends|used) to\s+(?:\w+\s+)?$")  # "the setting has to change those values"
 _PASSIVE = re.compile(r"\b(?:be|gets?|is|are|once|when|until|till)\s+(?:\w+\s+){0,3}$")  # "should be deleted", "once it is built and deployed"; "I deleted it" is news and no order
 _MAY_BE = re.compile(r"\b(?:may|might)\s+(?:\w+\s+)?be\s+(?:\w+\s+){0,2}$")  # "say when it may be deployed"; "tests are fine, it can be deployed" is a go
+_GOES_ON_WITH = re.compile(r"\b(?:start|continue|keep|begin|resume|finish|complete|try|proceed|go (?:ahead|on))\b[^.;]{0,40}$|\b(?:do|perform) (?:the |a )?(?:\w+ (?:and )?)?$")  # "start deploying it", "do the merging and deploying"
+_TO_BE = re.compile(r"^(?P<front>.*)\bto be\s+(?:\w+\s+){0,2}$")
+_IS_TO_BE = re.compile(r"\b(?:is|are|has|have|needs?|got|ought|supposed)\s+$|\b(?:want|like|make sure)\b")
+_OF_WHAT = re.compile(r"\b(?:what|which|who|how many)\b")
+_LOOKS_AT = re.compile(r"\b(?:show|list|give|send|tell|check|mark|find|explain|see|count|print|write|collect|review|read|open|look|know|copy|export|back ?up|keep|of|with|about|for|from)\b")
 ACTS = re.compile(r"(?:un|re)?-?(?:commit|push|deploy|merg|releas|publish|ship|start|boot|load|delet|remov|eras|purg|truncat|destroy|prun|drop|clear|clean|wip|reset|flush|stop|shut|kill|paus|disabl|enabl|migrat|seed|backfill"
                   r"|send|mail|post|pay|refund|transfer|charg|roll|launch|host|run|touch|chang|modif|edit|updat|upgrad|mov|renam|install|set|add|creat|print|show|expos|import|copy|copi|upload|sync|appl|configur|restor|rotat|swap"
                   r"|increas|reduc|scal|connect|disconnect|redirect|forward|point|insert|fix|rais)\w*")
@@ -177,14 +182,24 @@ def doubted(clause: str, m: re.Match) -> str:
     return "ask" if hit["ask"] else "maybe" if hit["maybe"] else "no"
 
 
+def _describes(before: str, rest: str) -> bool:
+    """"Show me the users to be deleted" says which users. "The old rows are to be deleted" and "old rows to be deleted" are orders."""
+    to_be = _TO_BE.search(before)
+    if not to_be or _OF_WHAT.search(to_be["front"]):
+        return bool(to_be)
+    return not _IS_TO_BE.search(to_be["front"]) and bool(_LOOKS_AT.search(to_be["front"]) or _NOUN_AFTER.match(rest))
+
+
 def is_order(clause: str, m: re.Match, agreed: bool = False) -> bool:
     """``agreed``: he says "do it" behind what somebody wants: "the client wants to delete the old rows, do it"."""
     before, word, rest = clause[max(0, m.start() - _NEAR):m.start()], m.group(), clause[m.end():m.end() + _NEAR]
     others = (_ABLE, _ONCE, _THEY_MAY, _I_WILL, _I_SAY_WHAT_I_DO, _EXPLAINS, *(() if agreed else (_THEY_WANT,)))
     if any(p.search(front) for front in _fronts(before) for p in others) or doubted(clause, m) or _LAST_TIME.match(rest) or _MYSELF.match(rest):
         return False
+    if word.split()[0].endswith("ing") and not _GOES_ON_WITH.search(before):  # "i am deploying it right away", "pods are restarting again and again"
+        return bool(re.match(r"\s+(?:please\s+)?do (?:it|this)\b", rest))  # "now the merging do it"
     if word.endswith("ed") and word != "seed":
-        return bool(_PASSIVE.search(before)) and not _MAY_BE.search(before)
+        return bool(_PASSIVE.search(before)) and not _MAY_BE.search(before) and not _describes(before, rest)
     if _EXPLAINS.search(before) or word == "cleanup" and not _CLEANS_UP.search(before) or word.endswith("es") and _IT_DOES.search(before):
         return False
     if word != "cleanup" and word not in ONLY_NOUNS and _noun(before, word, rest):

@@ -8,10 +8,10 @@ quotes. A pasted text is an offer when his words beside it are nothing but "yes 
 marks, so what he only asks about ("what does he want", and below it a line) orders nothing that has no undo. An order reaches what it names (`order_scope.py`), and
 "1 yes 2 no" is read point by point (`answers.py`).
 
-His word holds for the running task (`prompt_text.moves`): "deploy it" from the morning is no word for the work of the afternoon. For what has no undo, once it
-was carried out, the next order closes it even when it is short. Four orders outlive other work, for a day and until they have been carried out: one that says it
-waits ("deploy it when you are done"), one for a deploy when the other work was added while Claude was still at it, one that is carried out on a system the call
-names as dev, and one for a push to `main`. Changed 2026-12-22 after a replay of 163,000 calls.
+His word holds until it is done: once it was carried out, his next order of other work closes it, also a short one (`_next_order`), and a click by the same rule. Before that it holds
+for the running task (`prompt_text.moves`): "deploy it" from the morning is no word for the work of the afternoon. Four orders outlive other work until then, for a day: one that says
+it waits ("deploy it when you are done"), one for a deploy when the other work was added while Claude was still at it, one that is carried out on a system the call names as dev, and one
+for a push to `main`. Changed 2026-12-23 after a replay of 15 days: one more question in that time for the first rule.
 """
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ from typing import Iterator
 
 from lib import gate_state, turns
 from lib.answers import pairs, sent_back
-from lib.live_words import WORK_KINDS, about
-from lib.on_hold import GO_ON_ALONE, IS_AWAY, goes_on, halts
+from lib.live_words import OF_A_PAGE, WORK_KINDS, about
+from lib.on_hold import GO_ON_ALONE, goes_on, halts, is_away
 from lib.order_scope import covers, of_the_points
 from lib.order_words import DEV, PROD, asks_him, goes_ahead, offers, reads, refuses, says_do_so, waits
 from lib.prompt_text import clauses, fix_spelling, moves, own_words, plain
@@ -38,10 +38,14 @@ LOOK_BACK = 80  # messages
 WAITS = timedelta(hours=24)
 NO_UNDO = ("delete", "rows", "stop")
 ASKED_ABOUT = (*WORK_KINDS, "stop", "push")
-_GOES_ON = re.compile(r"^\W*(?:and|also|plus|then|even|or|but|yes|yeah|ok|okay|no|continue|resume)\b"
-                      r"|\b(?:it|its|that|this|them|those|these|again|still|same|rest|remaining|others?)\b")
-_DOES = re.compile(r"\b(?:make|fix|add|change|check|look|build|create|write|test|update|remove|rename|move|open|improve|redesign|implement|find|use|set|put|give|increase|reduce|translate|review|show|generate"
-                   r"|design|convert|replace|split|sort|hide|align|refactor|clean)\b")
+UNTIL_DONE = (*ASKED_ABOUT, "delete", "money", "send")
+_MAKES = (r"\b(?:make|fix|add|change|build|create|write|update|remove|rename|move|improve|redesign|implement|set|put|give|increase|reduce|translate|generate|design|convert|replace|split|sort|hide|align"
+          r"|refactor|clean)\b")
+_DOES = re.compile(rf"{_MAKES}|\b(?:check|look|test|open|find|use|review|show)\b")
+_HOW_AND_WHAT = re.compile(rf"\buse\b.{{0,30}}\b(?:agents?|opus|sonnet|fable|haiku|workflows?|skills?|paral\w+)\b|^\W*done\b(?!.*{_MAKES})|\bmake (?:a )?notes?(?= of\b|\W*$)"
+                           rf"|^(?:\W*\b(?:and|so|ok|now|also|please|first|then|check|test|fix|review|look|update|once|properly|bro)\b)+\W*$|\b(?:give|show|tell|send) (?:me|us)\b(?!.*{OF_A_PAGE.pattern})")
+_GOES_ON = re.compile(r"\W*(?:ok(?:ay)?\W+)?(?:and|also|plus|then|even|or|but|yes|yeah|no|continue|resume)\b")
+_POINTS_BACK = re.compile(r"\b(?:it|its|that|this|them|those|these|again|still|same|rest|remaining|others?)\b")
 _WANTS_TO_KNOW = re.compile(r"\b(?:tell|guide|explain|inform|remind) (?:to )?(?:me|us)\b|\blet me know\b")
 _ASKS_FIRST = re.compile(r"\W*(?:(?:and|so|ok|now|also) )*(?:what|which|where|how|why|who)\b")  # not "when i apply the logo it is gone"
 # `2>/dev/null`, `npm ci --omit=dev` and `npm run dev` name no server
@@ -49,7 +53,7 @@ _NO_NAME = re.compile(r"(?<![\w.~-])/dev/[\w/.-]+|--(?:save-|no-|(?:omit|only|in
 
 
 def _starts_work(message: turns.Message, kind: str = "") -> bool:
-    """Another task. For the work on a system "What else do I have to do, and which ports, pls tell me" is none, nor is "I am not at the pc, whatever is left should
+    """Another task. For the work on a system "What is left for me, and which ports, pls tell me" is none, nor is "I am not at the pc, whatever is left should
     be done by you". Deletions, secrets and money close with any longer message."""
     if moves(message.text) != "new" or kind and kind not in ASKED_ABOUT:
         return moves(message.text) == "new"
@@ -104,20 +108,28 @@ def _words(messages: list[turns.Message], kind: str, target: str, command: str =
                 yield "yes", i
 
 
-def _next_order(text: str) -> bool:
-    """A short order of other work: "make the button blue", not "and the volume", "do them again" or "here, done". A long one is judged by `_starts_work`."""
+def _next_order(text: str, kind: str) -> bool:
+    """A short order of other work: "make the button blue" and "the date in the header is wrong, make it short", not "and the volume", "do them again" or "here, done". A long one is
+    judged by `_starts_work`. For a deploy and the like "use 5 agents", "check", "done, check now", "make a note" and "give me the list" are none either."""
     own = plain(own_words(text))
-    return moves(text) == "more" and bool(_DOES.search(own)) and not _GOES_ON.search(own)
+    back = _POINTS_BACK.search(own)
+    if moves(text) != "more" or not _DOES.search(own) or _GOES_ON.match(own) or back and not OF_A_PAGE.search(own[:back.start()]):
+        return False
+    return kind in (*NO_UNDO, "money", "send") or not _HOW_AND_WHAT.search(own)
 
 
-def _holds(messages: list[turns.Message], at: int, kind: str, done: float | None, target: str) -> bool:
-    """Does the order in ``messages[at]`` still count? ``done``: when it was first carried out."""
+def _holds(messages: list[turns.Message], at: int, kind: str, done: float | None, target: str, click: bool = False) -> bool:
+    """Does the order in ``messages[at]`` still count? ``done``: when it was first carried out; from then on his next order of other work closes it. ``click``: he said yes to a question,
+    which covers more of its kind until his next task. What he adds while Claude is still at it is none, except for a call that names production."""
     message = messages[at]
     # what he gave after it; without a word of Claude in between it is one burst
     later = [m for m in messages[:at] if not m.answer and m.when and m.said_before]
-    if kind in NO_UNDO and done is not None and any(m.when.timestamp() > done and not m.aside and _next_order(m.text) for m in later):
-        return False
     tasks = [m for m in later if _starts_work(m, kind)]
+    if done is not None and kind in UNTIL_DONE:
+        meanwhile = click and target != "prod"
+        if any(m.when.timestamp() > done and (m in tasks and not (meanwhile and m.aside) or not m.aside and _next_order(m.text, kind)) for m in later):
+            return False
+        tasks = [m for m in tasks if m.when.timestamp() < done]
     if not tasks:
         return True
     if kind == "secret":  # opened by the mention of a key, which is no order that could wait
@@ -195,7 +207,7 @@ def ask(payload: dict, key: str) -> bool:
     """A gate may put its question now, and it is remembered for `clicked`. False when nobody is there to answer. ``key``: a kind of change, or what a gate asks about,
     such as the name of a file."""
     call = str(payload.get("tool_use_id") or "")
-    if not call or not turns.is_there(payload) or any(IS_AWAY.search(plain(own_words(m.text))) for m in _his(payload)[:1]):
+    if not call or not turns.is_there(payload) or any(is_away(plain(own_words(m.text))) for m in _his(payload)[:1]):
         return False
     notes, put = _questions(payload, key)
     return gate_state.save(str(payload.get("session_id") or ""), "questions", {**notes, key: dict([*put.items(), (call, time.time())][-20:])}) or True
@@ -209,7 +221,7 @@ def clicked(payload: dict, key: str, target: str = "") -> bool:
         asked_at = datetime.fromtimestamp(at, timezone.utc)
         since = [m for m in messages if m.when and m.when > asked_at]
         said = next(_words(since, key, target), ("",))[0] if key in ASKED_ABOUT else ""
-        if said not in ("no", "ask") and _holds([*since, turns.Message(asked_at, "yes", "", True)], len(since), key, at, target) and turns.was_run(path, call):
+        if said not in ("no", "ask") and _holds([*since, turns.Message(asked_at, "yes", "", True)], len(since), key, at, target, True) and turns.was_run(path, call):
             return True
     return False
 

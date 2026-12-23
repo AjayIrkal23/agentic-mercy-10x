@@ -9,7 +9,7 @@ import pytest
 
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
-from lib import gate_state, owner_word, turns  # noqa: E402
+from lib import gate_state, gate_words, owner_word, turns  # noqa: E402
 
 LEVELS = ("release", "change", "rows", "stop", "delete")
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -122,6 +122,44 @@ def test_once_a_deletion_is_done_the_next_order_closes_it_a_short_one_too(tmp_pa
     assert asked(transcript(tmp_path, *talk, while_at_it), "delete")  # said while Claude is still deleting: the rest of it goes on
 
 
+@pytest.mark.parametrize("order, kind", [
+    ("deploy it to production", "release"), ("restart the api container on the server", "release"), ("set the memory limit to 4 gb in coolify", "change"), ("merge it to main", "push"),
+    ("take the app down for 5 min", "stop"), ("refund the last payment of that customer", "money")])
+def test_his_word_holds_until_it_is_done(tmp_path, monkeypatch, order, kind):
+    """The one sentence he can remember. "Deploy it" stayed open for every small wish that came after the deploy."""
+    first, short = [order, ("claude", "The build is red, I look at it.")], "make the save button blue"
+    at(monkeypatch, 60)
+    assert asked(transcript(tmp_path, *first, short), kind, "not yet done")  # so it still waits
+    at(monkeypatch, 1.5)
+    assert asked(transcript(tmp_path, *first), kind, "done")  # it is carried out here
+    at(monkeypatch, 9)
+    aside = {"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "human"}, "prompt": short}}
+    assert asked(transcript(tmp_path, *first, "is it done ?"), kind, "done") and asked(transcript(tmp_path, *first, aside), kind, "done")  # the rest of it goes on
+    assert not asked(transcript(tmp_path, *first, short), kind, "done") and not asked(transcript(tmp_path, *first, PAGE), kind, "done")
+    assert asked(transcript(tmp_path, *first, short, ("claude", "Ok."), order), kind, "done")
+
+
+def test_an_order_that_went_on_for_dev_is_still_over_for_production(tmp_path):
+    """The deploy to dev outlives other work until it is done, and then it was open for production, too."""
+    def opened(command):
+        path = transcript(tmp_path, "deploy it", ("claude", "Ok."), PAGE, ("claude", "Built."))
+        return owner_word.asked({"transcript_path": str(path), "session_id": "both", "tool_name": "Bash", "tool_input": {"command": command}}, "release")
+    assert opened("ssh dev-host 'docker compose up -d'") and not opened("ssh prod-host 'docker compose up -d'") and not opened("ssh web1 'docker compose up -d'")
+
+
+@pytest.mark.parametrize("said, ends_it", [
+    ("use 5-8 parallel sub agents in each step", False), ("check", False), ("pls check now", False), ("give me the ip for the wildcard", False), ("show me the status", False), ("done, look again, the box was not ticked", False), ("make a note", False),
+    ("done. now fix the login page", True), ("i have a new task: fix the login page", True), ("make a note field on the order form", True), ("remember to fix the header on mobile", True), ("ok done, next make the sidebar collapsible", True), ("ok and add the volume", False),
+    ("give me a page with all vehicles", True), ("check the login page on mobile", True), ("use the blue one for the header", True), ("the date in the header is wrong, make it short", True), ("restart it and check the page", False)])
+def test_how_to_work_and_a_question_to_claude_are_no_other_work(tmp_path, monkeypatch, said, ends_it):
+    """In the middle of a migration that he had ordered such words closed it. For a deletion they still do."""
+    first = ["deploy it to production", ("claude", "Live on the first server.")]
+    at(monkeypatch, 1.5)
+    assert asked(transcript(tmp_path, *first), "release")
+    at(monkeypatch, 9)
+    assert asked(transcript(tmp_path, *first, said), "release") is not ends_it
+
+
 def test_a_gate_waits_until_his_newest_word_is_in_the_file(tmp_path, monkeypatch):
     """Claude Code writes the transcript a moment after the hook has started. With the real program and a model that answers at once, "deploy it" was refused and
     "don't deploy it yet" overlooked."""
@@ -221,7 +259,7 @@ def test_a_question_or_a_report_in_between_does_not_end_the_operation(tmp_path, 
     at(monkeypatch, 1.5)
     assert opens(tmp_path, *talk) == OPERATION  # it is carried out here
     at(monkeypatch, 30)
-    for between in ("What else do I have to do ? And which ports do I have to open in the firewall and where exactly, pls tell me", "here done", "clients are waiting", "I opened the ports"):
+    for between in ("What is left for me ? And which ports must be open on the router and in which menu, pls tell me", "here done", "clients are waiting", "I opened the ports"):
         assert opens(tmp_path, *talk, between, ("claude", "Ok.")) == OPERATION, between
     assert opens(tmp_path, *talk, PAGE) == []
 
@@ -293,16 +331,8 @@ def test_which_system_a_call_names(command, target):
     assert owner_word.target_of({"tool_name": "Bash", "tool_input": {"command": command}}) == target
 
 
-def production_gate():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("production_gate_words", HOOKS / "production-gate.py")
-    gate = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gate)
-    return gate
-
-
 def test_the_words_that_a_refusal_promises_do_open(tmp_path):
-    for kind, words in production_gate().OPENS.items():
+    for kind, words in gate_words.OPENS.items():
         assert asked(transcript(tmp_path, "check the page", ("claude", "Done."), words), "release" if kind == "upload" else kind), kind
     assert asked(transcript(tmp_path, "delete the old database on the server"), "delete")  # dangerous-bash-gate.py
 
@@ -313,7 +343,7 @@ def test_his_yes_in_the_morning_opens_the_question_that_a_refusal_recommends(tmp
     def final(text):
         return {"type": "assistant", "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}}
     report = {"type": "user", "origin": {"kind": "task-notification"}, "message": {"content": "<task-notification>agent done</task-notification>"}}
-    evening = ["fix the export", final(f"The export works, 12 tests pass.\n\n{production_gate().QUESTIONS[kind]}")]
+    evening = ["fix the export", final(f"The export works, 12 tests pass.\n\n{gate_words.QUESTIONS[kind]}")]
     assert asked(transcript(tmp_path, *evening, "yes"), kind) and asked(transcript(tmp_path, *evening, "yes do it"), kind)
     assert asked(transcript(tmp_path, *evening, report, final("The agent for the docs is done, nothing new."), "yes"), kind)
     assert not asked(transcript(tmp_path, *evening, report, final("The agent found two colours for the header. Take the blue one?"), "yes"), kind)  # the newest question

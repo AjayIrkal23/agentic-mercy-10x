@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from lib.order_words import reads  # noqa: E402
+from lib.order_words import offers, reads  # noqa: E402
 from lib.prompt_text import own_words  # noqa: E402
 
 LEVELS = ("release", "change", "rows", "stop", "delete")
@@ -92,6 +92,26 @@ def test_work_on_live_data_is_a_word_for_its_rows_and_none_for_a_deploy(said):
     ("create a new git repo here", "change"), ("make the old portal down so that nobody can use it", "stop"), ("push the fix to anna pc as well", "release"), ("push and sync in anna's pc", "release"), ("remove the production app from coolify", "delete"), ("delete the old production database", "delete")])
 def test_orders_that_were_nearly_lost(said, kind):
     assert kind in opens(said)
+
+
+def test_a_program_that_is_in_no_list_is_restarted_by_its_name():
+    """Claude asks "Restart `sms-relay` on the server?", he says yes, and the gate asked him once more."""
+    assert offers("Restart `sms-relay` on the server? Nothing gets lost meanwhile.", "release") and offers("Restart `mail-sync` on production now?", "release")
+    assert "release" in opens("restart sms-relay on the server") and opens("restart the auto-refresh on the page") == [] and opens("restart sms-relay") == []
+
+
+def test_what_is_going_on_is_no_order():
+    """"Pods are restarting again and again" opened a restart in production."""
+    news = ["pods are restarting again and again see why", "i am deploying right away", "i am shutting down the server", "after this merging is done check the page", "the app is stopping by itself on the server"]
+    orders = ["start deploying the two apps", "keep deploying the rest", "now the deploying do it", "do the merging and deploying"]
+    assert [t for t in news if opens(t)] == [] and [t for t in orders if "release" not in opens(t)] == []
+    assert reads(own_words("see if the reminder mail template is fine"), "send") == "" and reads(own_words("mail it to the client"), "send") == "yes"
+
+
+def test_to_be_deleted_says_which_ones_or_orders_it():
+    which = ["show me the users to be deleted", "list the rows to be removed from the database", "mark the entries to be deleted in the table", "i need the list of tables to be dropped", "tell me what has to be deleted in the db"]
+    orders = ["the old rows are to be deleted", "the old volume has to be deleted", "i want the old volume to be deleted", "old containers to be removed from the server", "the old database should be deleted"]
+    assert [t for t in which if "delete" in opens(t)] == [] and [t for t in orders if "delete" not in opens(t)] == []
 
 
 @pytest.mark.parametrize("said", ["remove the production launch teaser", "create a page for this repo", "push it to my pc", "when i type in laptop model it saves the first letter fix it", "set up my full pc for development", "remove supabase from the config", "delete the count from the header"])

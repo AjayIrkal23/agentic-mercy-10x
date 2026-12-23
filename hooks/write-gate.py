@@ -75,6 +75,9 @@ def main() -> int:
                   "the task needs, the same write passes when it is sent again, and the reply should say which rule changed and why.")
     if reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+    elif not os.path.lexists(path):
+        from lib import own_files
+        own_files.note(payload, [os.path.normpath(path)])  # what this agent makes it may delete again
     return 0
 
 

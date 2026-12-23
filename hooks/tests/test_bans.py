@@ -84,7 +84,7 @@ def test_what_could_be_forbidden_is_no_order(said, kind):
 @pytest.mark.parametrize("said, kind", [
     ("do deploy it", "release"), ("dont stop, deploy it", "release"), ("dont forget to deploy", "release"), ("dont wait, push it", "push"), ("why dont you deploy it", "release"), ("why not deploy it now", "release"), ("dont wait for me, deploy it", "release"),
     ("dont break anything and deploy it", "release"), ("dont touch the db just restart the api", "release"), ("dont skip the tests and deploy it", "release"), ("never mind, deploy it", "release"), ("no problem, deploy it", "release"),
-    ("dont worry deploy it", "release"), ("dont ask me, just push", "push"), ("no need to test, deploy it", "release"), ("dont start the heavy build first just deploy the last updates to production", "release"), ("deploy it and dont stop", "release"),
+    ("dont worry deploy it", "release"), ("dont ask me, just push", "push"), ("no need to test, deploy it", "release"), ("dont begin with the big import just deploy the small fixes to production", "release"), ("deploy it and dont stop", "release"),
     ("deploy it without stopping the api", "release"), ("deploy it then stop", "release"), ("delete the old rows, they are not needed", "delete"), ("delete the old database it is not needed", "delete"), ("dont delete anything, only restart the api", "release"),
     ("delete the old container on the server, dont wait", "delete"), ("dont add it on my pc i want to change it on the server", "change"), ("wait, deploy it to dev first", "release"), ("run till the migration", "rows"), ("push it. if the tests fail dont push it", "push")])
 def test_an_order_beside_a_ban_stays_one(said, kind):
@@ -92,7 +92,7 @@ def test_an_order_beside_a_ban_stays_one(said, kind):
 
 
 def test_what_is_no_ban_and_whom_a_ban_does_not_reach():
-    assert not any(says(text, kind) for text in ("dont stop when i sleep", "keep going, dont stop until it is done", "dont stop to ask me questions") for kind in WAYS)
+    assert not any(says(text, kind) for text in ("dont stop when i sleep", "go on, dont stop before the last page works", "dont stop to ask me questions") for kind in WAYS)
     assert says("nothing was lost or committed", "commit") == says("the list doesnt have the share button yet", "send") == says("it has to be automatic, i dont deploy it by hand", "release") == ""
     assert says("dont deploy to production", "release", target="dev") == "" and says("dont deploy to production", "release", target="prod") == says("dont deploy to production", "release") == "no"
     assert says("deploy it to dev. dont deploy it to prod", "release", target="dev") == "yes" and says("deploy it to dev. dont deploy it to prod", "release", target="prod") == "no"

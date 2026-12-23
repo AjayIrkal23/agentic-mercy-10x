@@ -23,6 +23,7 @@ Tests of the hooks. Run: `python3 -m pytest hooks/tests -q`. Installer, scripts,
 | `test_on_hold.py` | what waits for his ok or for another day, what he doubts or complains about, in English and Hindi: no order, and what stays one beside it; "dont push" and "dont commit" through the real commit gate |
 | `test_places.py` | an order for dev opens no production, and a ban about production leaves dev open |
 | `test_live_change.py`, `test_admin_tools.py`, `test_dev_target.py` | the kind of every command that changes something elsewhere, what is none, and whose database it is; programs that manage a machine or an account; which deploys go to dev and need no word |
+| `test_shell_steps.py`, `test_own_files.py` | what stands in front of a program, or between it and its verb, hides nothing from a gate, and a question names the step that changes something; what an agent may delete at once, with real folders and a transcript |
 | `test_shell_write_gate.py` | which shell commands write into a source file, and that reading, formatting and generating pass |
 | `test_push_target.py` | which pushes land on a live branch, which words open them, and that one word answers the question at the end. Real git, no push is run |
 | `test_gate_questions.py` | when a gate asks him instead of refusing, what his click opens and for how long, and what is never a click |
