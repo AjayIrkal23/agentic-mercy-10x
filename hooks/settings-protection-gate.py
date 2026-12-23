@@ -177,15 +177,16 @@ PACKAGE_WORDS = re.compile(r"\b(?:agentic.?mercy|claude(?:'s)? (?:code )?(?:work
                            r"|(?:session ?start|mercy|dispatcher) hooks?|model rout\w*)\b|(?<![\w/])\.claude/(?:hooks|rules|agents|skills)\b")  # not "react hooks", not "the installer" of his app
 
 
-def _said(message) -> str:
-    """What he typed and does not only ask about, and after a "yes" the question it answers: the question names the file, the "yes" is his. Nothing that he pasted
-    counts, and nothing else that Claude wrote."""
+def _said(message) -> tuple[str, str]:
+    """(what he typed and does not only ask about, what he forbids there), and after a "yes" the question it answers: the question names the file, the "yes" is his. Nothing
+    that he pasted counts, and nothing else that Claude wrote."""
+    from lib.bans import one_spelling, split_ban
     from lib.order_words import goes_ahead
     from lib.prompt_text import clauses, own_words
     from lib.typed_text import typed, unquoted
-    told = [part for part, question in clauses(typed(message.text).lower()) if not question]
+    told = [split_ban(part) for part, question in clauses(one_spelling(typed(message.text))) if not question]
     asked = [s for s in re.split(r"(?<=[?!\n])|(?<=\.)(?=\s)", unquoted(message.said_before).lower()) if s.rstrip().endswith("?")]
-    return "\n".join(told + (asked[-1:] if goes_ahead(own_words(message.text)) else []))
+    return "\n".join([free for free, _ in told] + (asked[-1:] if goes_ahead(own_words(message.text)) else [])), "\n".join(forbidden for _, forbidden in told)
 
 
 def _of_package(base: str) -> bool:
@@ -206,8 +207,12 @@ def prompt_escapes(payload: dict, base: str) -> bool:
     last = turns.messages(turns.transcript(payload), 5)
     if package:  # an order for work on it holds as long as the task, however many short messages came since
         last = max(last, owner_word.of_the_task(payload), key=len)
-    return any(any(n in text for n in names) or PERMISSION_WORDS.search(text) or (package and PACKAGE_WORDS.search(text))
-               for text in map(_said, last))
+    for text, forbidden in map(_said, last):  # the newest first: "dont touch model-policy.json" closes what an older message had opened
+        if any(n in forbidden for n in names):
+            return False
+        if any(n in text for n in names) or PERMISSION_WORDS.search(text) or package and PACKAGE_WORDS.search(text):
+            return True
+    return False
 
 
 def main() -> int:

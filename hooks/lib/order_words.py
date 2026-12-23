@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import re
 
+from lib.bans import A_RUN, KEEP_OFF, NOT_NOW, OF_PROD, SPARED, ban_at, first_free, free_part, hands_off, keeps_secret, near, one_spelling, refuses, suggested, taken_back, takes_back
 from lib.live_words import ANOTHER_PC, DATA, LIVE, OF_A_PAGE, WORK_KINDS, kept, live, operation, running, works
 from lib.prompt_text import clauses
 from lib.typed_text import unquoted
-from lib.verb_use import is_order, thing, without_faults
+from lib.verb_use import ONLY_NOUNS, is_order, thing, without_faults
 
 _OBJECT = r"(?= (?:up|out|off|down|the|all|every\w*|any|those|these|them|it|old|my|our|this|that|its|cache|logs?|data|db|database|unused|disk|tables?|collections?)\b)"  # not "very clear", "neat and clean"
 _NO_NOTE = r"(?! ?(?:notif\w*|messages?|alerts?)\b)"  # "push notifications"
@@ -54,9 +55,6 @@ _ONLY_WITH |= {("change", "stop"): _ONLY_WITH["change", "delete"], ("rows", "tog
 _ALONE = frozenset({"release", "data", "money", "send", "serve", "commit", "push", "secret"})  # the verb says enough, unless its object is a part of a page
 _SURE = re.compile(r"(?:re)?-?deploy|go(?:ing)? live|cut ?over|roll|commit|pull request")  # nothing on a page is meant by these
 _CODE = re.compile(r"\b(?:prs?|pull requests?|branch(?:es)?|main|master|dev|prod|production|github|repo|code|changes)\b")  # what is merged when it is no video
-_BAN = re.compile(r"(?<!is )(?<!are )(?<!was )(?<!it's )(?<!still )\b(?:no|not|never|nothing|don'?t|without|leave|untouched)\b(?: [\w']+){0,5} (?:prod|production)\b|\b(?:only dev|dev only)\b")  # "from now on only dev"
-# "dont touch main, just push it": then only a clause that names it can still mean it. "It is not in prod, push it" is no ban
-_KEEP_OFF = re.compile(r"\b(?:don'?t|do not|never|nothing|without|leave|untouched|won'?t)\b(?: [\w']+){0,5} (?:main|master|prod|production)\b|\b(?:only dev|dev only)\b")
 DEV, PROD = (re.compile(rf"(?<![a-z])(?:{names})(?![a-z])") for names in ("dev|development|staging|sandbox", "prod|production"))
 _ALSO_PROD = re.compile(r"\b(?:prod|production|live|main|master|both|all|every\w*|release)\b")  # beside "dev" in one clause
 _A_PLACE = re.compile(rf"{DEV.pattern}|{_ALSO_PROD.pattern}")
@@ -67,13 +65,9 @@ _LEADS = re.compile(r"\b(?:forward|redirect|route|point)\w*\b")  # "one more thi
 _CARRIES_OUT = re.compile(r"\b(?:release|apply|approve|update|run|fix|correct|set|merge|import|move)\b")
 _OUTAGE = re.compile(r"\b(?:down|offline|crash\w*|unreachable|bad gateway|50[234]|not (?:opening|loading|reachable|coming up))\b")
 _REPAIR = re.compile(r"\b(?:fix\w*|solve|resolve|restore|repair|bring|asap|urgent\w*|do something)\b")
-# A ban reaches the verb it stands at and what is joined to it: "don't commit and push", not "don't touch the db just restart the api"
-_NOT = re.compile(r"\b(?:don'?t|do not|doesn'?t|never|without|no need|must not|should ?n[o']t|won'?t|will not|nothing|not)\s+(?:(?:\w+ly|even|ever|just|please|you|also|again|now|yet|want|need|have|like|to|try|go|and|start|do|the|an?|any|be|get|let|it|them|this|that"
-                  r"|is|i|we|us|should|must|going|allowed|ready|time|with|in|on|at|for|of)\s+|(?!(?:worry|wait|ask|hesitate|forget)\b)\w+\s+(?:and|or)\s+){0,4}$|\bstop\s+$")  # "stop deploying"; "stop the container and delete it" is two orders
 _NOT_YET = re.compile(r"\b(?:(?:is|are|was|were|has|have|it's)\s+(?:(?:still|also|even)\s+)?not|isn't|aren't|wasn't|hasn't|haven't)\s+(?:(?:yet|been|even)\s+){0,2}$")  # "it is not deployed yet" is news
 _SHOWN_THERE = re.compile(r"\b(?:from|on|in|of) (?:the |my |our |this |that )?(?:[\w-]+ )?(?:web ?site|site|app|application|portal|platform)\b")  # "on my website is a banner remove it"
-_NOT_NEEDED = re.compile(r"\b(?:is|are|was|were)\s+not\s+(?!to\b|be\b)\w+\b|\b(?:isn't|aren't|wasn't)\s+(?!to\b|be\b)\w+\b")  # "it is not needed delete it"
-_SOMETHING_ELSE = re.compile(r"\s+(?!(?:exist|runn|remain)ing\b)\w{3,}ing\b")  # "stop loading all rows at once"
+_SOMETHING_ELSE = re.compile(r"\s+(?!(?:exist|runn|remain)ing\b)\w{2,}ing\b")  # "stop loading all rows at once", "stop going live"
 _VERB_AND_IT = re.compile(r"\b(?:fix|correct|add|update|change|set|insert|import|restore|move|edit|modify) (?:it|them|this|that|these|those)\b")
 _COUNTED = re.compile(r"\b(?:\d[\w.,]*|one|two|three|four|five|exactly|only|duplicates?|duplicated)\b")
 _TOLD = re.compile(r"(?:\b(?:recommend|suggest|advis|propos)\w*|(?<!\bi )(?<!\bwe )\b(?:said|says|told|asked|asks|wrote|writes|mentioned))\b (?:\w+ ){0,4}$")  # "the client asked us to delete .."
@@ -81,9 +75,9 @@ _LATER = re.compile(r"\b(?:once|after|when|then|at the end|finally|tonight|later
 _GO = re.compile(r"^\W*(?:yes+|yeah|yep|yup|ya+|ok(?:ay)?|sure|go+|do it|do that|do this|do all|proceed|continue|confirm\w*|approved?|haa?n"
                  r"|carry on|start|both|all)\b")
 _YES = re.compile(r"^\W*(?:yes+|yeah|yep|yup|ya+|sure|confirm\w*|approved?|haa?n|do (?:it|that|this|all|both))\b")
+_NO_DELAY = re.compile(r"^\W*(?:don't|no need to) (?:ask|wait|worry|stop)\b(?: (?:me|for (?:me|it|that)|again|now))*\W*(?:(?:and|just)\s+)?")  # "dont ask, do it"
 # what may stand in a go-ahead beside filling words: "ok go with option 2", "go ahead with the deletion"
 _PLAN = re.compile(r"\b(?:carry|on|deletion|removal|clean ?up|restart|deploy\w*|release|rollout|migration|backfill|changes?|fix(?:es)?|plan|proposal|recommend\w*|suggest\w*|options?|steps?|phases?|points?|\d+)\b")
-_REFUSES = re.compile(r"^\W*(?:no+\b|nope|nah|don'?t|do not|not (?:now|yet)|never|skip|cancel|leave|keep|wait\b)")
 _DO_SO = re.compile(r"\b(?:do|implement|apply|finish) (?:it|this|that|thus|so|all|them)(?: like (?:that|this))?(?: (?:please|now|bro|properly|fast|then|also))*\W*$|\bdo (?:it|this) like (?:that|this)\b")  # below a proposal he pasted
 _FILLING = re.compile(r"\b(?:yes+|ya+|yeah|yep|ok(?:ay)?|sure|please|bro|now|and|then|also|just|go|ahead|do|can|could|you|i|want|need|to|it|its|them|that|this|those|these|all|everything|both|of|fully|completely|properly"
                       r"|shall|may|me|ready|recommend|would|permanently|if|needed|from|there|here|too|once|again|first|for|me|the|a|rest|lets?|will|should|be|done|start|with|every|single|one|thing|things|up|out|off|asap|fast"
@@ -123,18 +117,29 @@ def _opens(clause: str, name: str, m: re.Match, context: str, answer: bool) -> b
     return bool(_SURE.match(m.group())) or not OF_A_PAGE.search(rest) or bool(LIVE.search(rest))
 
 
-def _near(clause: str, m: re.Match) -> str:
-    """What stands in front of a verb, without what he only reports there."""
-    return _NOT_NEEDED.sub(" ", without_faults(clause[max(0, m.start() - 120):m.start()]))
+def _stops_only_work(clause: str, m: re.Match, kind: str, ban: str) -> bool:
+    """"Dont stop when i sleep" forbids nothing, and "stop it" or "stop the deployment" is no word for a deploy."""
+    what = thing(clause, m)
+    return bool(ban) and (not what.strip() or bool(_SOMETHING_ELSE.match(clause, m.end()))) or kind != "stop" and not _left(A_RUN.sub(" ", f"{' '.join(m.group().split()[1:-1])} {what}"))
 
 
 def reads(own: str, kind: str, context: str = "", answer: bool = False, target: str = "", given: bool = False) -> str:
     """'yes', 'no' or '' for his own words in one message. ``context`` is what Claude had written before it: it can say what "them" are, never give the order.
     ``target``: "dev" or "prod" when the call names one of them. "Only dev" forbids what does not say that it is dev, and "deploy to dev" opens no production.
     ``given``: somebody else's text, and he said "do this" about it."""
-    sure, agreed = without_faults(own), bool(_DO_SO.search(own))  # "it is not coming in prod" forbids nothing
-    keep_off = target == "prod" and _KEEP_OFF.search(sure)
-    verdict = "no" if keep_off or kind in (*WORK_KINDS, "stop", "delete") and _BAN.search(sure) and target != "dev" else ""
+    own = one_spelling(own)
+    own = suggested(own) if kind in ("release", "change", "push", "commit") else own
+    back = None if given else taken_back(own, kind)
+    if back:  # "deploy it. no wait": what stood in front of it is forbidden now, what stands behind it counts
+        before, after = (_reads(part, kind, context, answer, target, given) for part in back)
+        return after or ("no" if before else "")
+    return _reads(own, kind, context, answer, target, given)
+
+
+def _reads(own: str, kind: str, context: str, answer: bool, target: str, given: bool) -> str:
+    sure, agreed = without_faults(own), says_do_so(own)  # "it is not coming in prod" forbids nothing
+    keep_off = target == "prod" and KEEP_OFF.search(sure)
+    verdict, ordered = "no" if keep_off or hands_off(sure, kind, target) else "", set()
     for clause, question in clauses(re.sub(r"\s[+&]\s", ", ", own)):
         clause = clause[:3000]  # nobody types a longer one, but a log without marks may be one
         wish = " should " in clause and _LEADS.search(clause)  # "if someone opens a, it should forward them to b"
@@ -145,24 +150,35 @@ def reads(own: str, kind: str, context: str = "", answer: bool = False, target: 
             if only and not only.search(clause) and not only.search(context.lower()):
                 continue
             for m in _found(name, clause):
-                before = _near(clause, m)
-                if _MEANWHILE.search(before) or m.group().endswith("ed") and _NOT_YET.search(before):
+                before, ban = near(clause, m), ban_at(clause, m, anywhere=name == "secret" or m.group() in ONLY_NOUNS)
+                if _MEANWHILE.search(before) or m.group().endswith("ed") and _NOT_YET.search(before) or name == "stop" and _stops_only_work(clause, m, kind, ban):
                     continue
-                if _NOT.search(before):
-                    verdict = verdict or ("no" if name in (kind, "release") else "")
-                elif (name == "secret" or is_order(clause, m, agreed)) and _opens(clause, name, m, context, answer) and (
+                if ban == "no":  # "dont push to main" is no word against dev, and "close the chat and dont start it again" none against a server
+                    of_prod = target == "dev" and OF_PROD.search(clause) and not DEV.search(clause)
+                    if not of_prod and (name in (kind, "release") or name in ("restart", "data") and _opens(clause, name, m, context, answer)):
+                        verdict = "no"
+                    ordered -= {name} if takes_back(clause, m) and not of_prod else set()
+                if not ban and (name == "secret" or is_order(clause, m, agreed)) and _opens(clause, name, m, context, answer) and (
                         given or agreed or not _TOLD.search(before)):  # "the client asked to delete the old rows, do it"
-                    return "yes"
+                    ordered.add(name)
         whole = kind in (*WORK_KINDS, "stop") and operation(clause)
-        if whole and not _NOT.search(_near(clause, whole)) and (
-                whole.group() == "downtime" or is_order(clause, whole) and not _TOLD.search(_near(clause, whole))):  # "I have asked the clients for 30 min of downtime"
+        if whole and not (ban := ban_at(clause, whole)) and (
+                whole.group() == "downtime" or is_order(clause, whole) and not _TOLD.search(near(clause, whole))):  # "I have asked the clients for 30 min of downtime"
             return "yes"
+        verdict = verdict or ("no" if whole and ban == "no" else "")
         about = own[:2000] if _LEADS.search(clause) or kind == "rows" and not _left(_VERB_AND_IT.sub(" ", clause, count=1)) else clause  # "some entries are missing in production, add them"
-        if any((wish or is_order(clause, m)) and not _NOT.search(before := _near(clause, m)) and not _TOLD.search(before) for m in works(clause, kind, about)):
-            return "yes"
-    if kind in ("release", "change") and not verdict and not given and len(own.split()) <= 50 and _OUTAGE.search(own) and _REPAIR.search(own) and not OF_A_PAGE.search(own):
+        named = {m.start() for m in works(clause, kind, SPARED.sub(" ", free_part(about)))}  # the thing that runs stands in what is not forbidden
+        for m in works(clause, kind, about):
+            ban = ban_at(clause, m)
+            if not ban and m.start() in named and (wish or is_order(clause, m)) and not _TOLD.search(near(clause, m)):
+                return "yes"
+            if ban == "no" and kind != "release" and LIVE.search(clause[max(0, m.start() - 60):m.end() + 60]):  # "dont change the env on the server" is no word against a deploy
+                verdict = verdict or "no"
+    if ordered:
+        return "no" if kind == "secret" and keeps_secret(own) else "yes"
+    if kind in ("release", "change") and not verdict and not given and len(own.split()) <= 50 and _OUTAGE.search(own) and first_free(_REPAIR, own) and not OF_A_PAGE.search(own):
         return "yes"  # "the site is down, fix it fast"
-    if kind == "rows" and answer and not verdict and DATA.search(context.lower()) and any(_CARRIES_OUT.search(c) and not q for c, q in clauses(own)):
+    if kind == "rows" and answer and not verdict and DATA.search(context.lower()) and any(first_free(_CARRIES_OUT, c) and not q for c, q in clauses(own)):
         return "yes"  # "Release the held-back records?" - "release the 18 now"
     if kind in ("release", "push") and not verdict and _ONLY_WHERE.fullmatch(own) and _GOES_OUT.search(context.lower()) and (
             _ALSO_PROD if target == "prod" else _A_PLACE).search(own):
@@ -179,7 +195,7 @@ def offers(text: str, kind: str, target: str = "") -> bool:
     """This text of Claude offers that kind of change: "The worker container hangs. Restart it?" The sentence that offers has to name the act; only for "it" does
     the sentence before say what it is about. So "yes" to one question opens nothing that stands beside it, nor what Claude only quotes, and "Deploy to dev?" no production."""
     before = ""
-    for sentence in re.split(r"(?<=[?!\n])|(?<=\.)(?=\s)", unquoted(text).lower()):
+    for sentence in re.split(r"(?<=[?!\n])|(?<=\.)(?=\s)", one_spelling(unquoted(text))):
         if not sentence.strip():
             continue
         if _PROPOSES.search(sentence):
@@ -192,9 +208,9 @@ def offers(text: str, kind: str, target: str = "") -> bool:
             for name in _OPENED_BY.get(kind, (kind,)):
                 only = _ONLY_WITH.get((kind, name))
                 for m in _found(name, sentence) if not only or only.search(before + sentence) else ():
-                    if not _NOT.search(sentence[:m.start()]) and (asks_for_it or not _OTHERS_SAY.search(sentence[:m.start()])) and _opens(sentence, name, m, before, False):
+                    if not ban_at(sentence, m) and (asks_for_it or not _OTHERS_SAY.search(sentence[:m.start()])) and _opens(sentence, name, m, before, False):
                         return True
-            verb = next(works(sentence, kind, before + sentence), None) if not OF_A_PAGE.search(sentence) else None
+            verb = next((m for m in works(sentence, kind, before + sentence) if not ban_at(sentence, m)), None) if not OF_A_PAGE.search(sentence) else None
             if verb and (asks_for_it or not _OTHERS_SAY.search(sentence[:verb.start()])) and (_bare(sentence, verb) or next(works(sentence, kind, sentence), None)):
                 return True
         before = sentence
@@ -204,19 +220,16 @@ def offers(text: str, kind: str, target: str = "") -> bool:
 def goes_ahead(own: str, only: bool = False) -> bool:
     """ "yes", "ok do it", "go ahead with the deletion". The "ok" in "ok look at this mail" is none: behind a weak word the first clause holds nothing else.
     ``only``: his whole message holds nothing else."""
+    own = _NO_DELAY.sub("", one_spelling(own))
     if only:
         return bool(_GO.match(own)) and not _left(own)
     first = re.split(r"[,;.!?\n]|\b(?:and|but|then|also|so)\b", re.sub(r"^\W+", "", own), maxsplit=1)[0]
-    return bool(_YES.match(own)) or bool(_GO.match(own)) and not _left(_PLAN.sub(" ", first))
-
-
-def refuses(own: str) -> bool:
-    return bool(_REFUSES.match(own))
+    return not NOT_NOW.search(first) and (bool(_YES.match(own)) or bool(_GO.match(own)) and not _left(_PLAN.sub(" ", first)))
 
 
 def says_do_so(own: str) -> bool:
     """ "do this", "implement it" at the end: he hands over a text that says what to do."""
-    return bool(_DO_SO.search(own))
+    return bool(first_free(_DO_SO, one_spelling(own)))
 
 
 def waits(own: str) -> bool:

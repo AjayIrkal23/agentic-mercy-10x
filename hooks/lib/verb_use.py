@@ -51,9 +51,9 @@ _I_SAY_WHAT_I_DO = re.compile(rf"\b(?:i|we|he|she|they)\s+{_ADVERB}$")
 _THEY_DO = re.compile(rf"(?:\b(?P<of>for|of|from|in|on|with|at|to|by)\s+)?(?:\b(?:the|an?|our|my|this|that|these|those|every|each|any|some|all|other|old|new|same|one|\d+)\s+){{0,3}}\b{_PERSON}\s+{_ADVERB}$")
 _WILL = r"(?:will|would|can|could|may|might|should|must|shall|does|did|cannot|can't|couldn't|won't|doesn't|didn't)"
 _THEY_MAY = re.compile(rf"\b(?:he|she|they|it|this|that|which|who|{_PERSON}|app|button|code|system|cron|job|script|page|option|feature)(?:'ll|'d|\s+{_WILL})\s+(?:\w+\s+){{0,2}}$")
-_I_WILL = re.compile(r"\b(?:i|we)(?:'ll| will| can| may| might|(?: am|'m) going to)\s+(?:\w+\s+)?$")  # "I will delete the bucket myself"
+_I_WILL = re.compile(r"\b(?:i|we)(?:'ll| will| can| may| might|(?: am|'m) going to)\s+(?:\w+\s+(?:and\s+)?)?$")  # "I will delete the bucket myself", "i will check and change it"
 _THEY_WANT = re.compile(rf"\b(?:he|she|they|{_PERSON})\s+(?:\w+\s+)?(?:want|need|like|love|try|tri|have|has|is|are)\w*\s+(?:\w+\s+){{0,2}}(?:to|for)\s+(?:\w+\s+)?$"
-                        rf"|\b(?:want|allow|force|let)\w*\s+(?:the\s+|every\s+|all\s+)?(?:{_PERSON}|him|her|them|me)\s+(?:to\s+)?(?:\w+\s+)?$")
+                        rf"|\b(?:want|allow|force|let)\w*\s+(?:the\s+|every\s+|all\s+)?(?:{_PERSON}|him|her|them|me)\s+(?:to\s+)?(?:\w+\s+)?$|\bwait(?:ing)?\s+for\s+(?:\w+\s+){{1,4}}to\s+$")  # "wait for dev to deploy"
 _ABLE = re.compile(  # "the option to delete", "not able to delete", "used to delete"
     r"\b(?:able|unable|ability|options?|buttons?|access|permissions?|rights?|ways?|features?|trying|tries|tried|fail\w*|refus\w*|used|supposed|wants|how|where|whether|icon|link|popup)\s+(?:(?:for|the|an?)\s+(?:\w+\s+)?)?to\s+(?:\w+\s+)?$"
     r"|\b(?:can ?not|can't|could ?not|couldn't|unable|won't|not (?:able|allowed|possible)|impossible)\s+(?:(?:even|also|just|now|to|me|him|them|us)\s+){0,3}$"
@@ -64,7 +64,7 @@ _EXPLAINS = re.compile(r"\b(?:explain|describe|understand)\b[^.]{0,40}$|\bhow (?
 _IT_DOES = re.compile(r"\b(?:it|he|she|this|that|which|who|app|button|code|system)\s+(?:\w+\s+)?$")
 _CLEANS_UP = re.compile(r"(?:^|\b(?:please|and|then|also|now|to|you|ok|yes|just|do|run|start|finish)(?: the| a)?)\s*$")  # "do the cleanup", not "pause the repo cleanup"
 _NOUNS_TOO = frozenset("deploy release restart push reload reboot rollback cutover launch".split())
-_ONLY_NOUNS = frozenset({"pr", "pull request", "downtime"})
+ONLY_NOUNS = frozenset({"pr", "pull request", "downtime"})
 _A_NOUN = re.compile(r"\b(?:the|an?|our|your|my|last|latest|next|each|every|this|that|todays?|yesterdays?|tonights?|\w+'s) (?:(?!(?:app|site|server|repo|project|branch|page|one|time|task)\b)\w+ )?$")  # "todays release", not "in this repo push"
 _SENDS_OUT = re.compile(r"(?:re)?-?deploy|push|releas|publish|ship|merg|migrat|launch|roll")  # a page can be deployed
 _DO_IT = re.compile(r"\b(?:do|make|start|run|finish|perform|continue|need) (?:the|a|an) (?:\w+ )?$")  # "do the deploy" is another form of the verb
@@ -75,8 +75,13 @@ _ENDS = re.compile(r"\s(?:from|on|in|of|at|inside|into|within|under|for|with|whi
 _LEADS = re.compile(r"\s*(?:(?:it|them|this|that|these|those|the|all|any|both|each|every|some|most|my|our|your|of)\b\s*)*")
 
 
+_TELLS_NOT_TO = re.compile(r"(?:^|[,;.:!?\n]|\b(?:please|pls|and|but|so|just|also|then|ok|okay|bro|now|no|yes|said|say|to|or|wait|stop|hold on|hey|sorry|first|today)|\b(?:sure|ensure|told|tell|said|asked|better|hope|careful)(?: that)?(?: (?:you|u|we))?"
+                           r"|(?:^|\b(?:you|u|we) )(?:must|should|shall|will))\s*$")
+
+
 def without_faults(text: str) -> str:
-    return FAULT.sub(" ", text)
+    """"Dont update production" and "you must not show it" are orders and no faults, unlike "the pages dont update"."""
+    return FAULT.sub(lambda m: m.group() if m.group().startswith(("don't ", "never ", "not ")) and _TELLS_NOT_TO.search(text[max(0, m.start() - 24):m.start()]) else " ", text)
 
 
 def _noun(before: str, word: str, rest: str) -> bool:
@@ -103,7 +108,7 @@ def is_order(clause: str, m: re.Match, agreed: bool = False) -> bool:
         return bool(_PASSIVE.search(before)) and not _MAY_BE.search(before)
     if _EXPLAINS.search(before) or word == "cleanup" and not _CLEANS_UP.search(before) or word.endswith("es") and _IT_DOES.search(before):
         return False
-    if word != "cleanup" and word not in _ONLY_NOUNS and _noun(before, word, rest):
+    if word != "cleanup" and word not in ONLY_NOUNS and _noun(before, word, rest):
         return False
     theirs = _THEY_DO.search(before)
     return not (theirs and not theirs["of"] or any(p.search(before) for p in (_I_SAY_WHAT_I_DO, _I_WILL, _THEY_MAY, _ABLE, *(() if agreed else (_THEY_WANT,)))))
@@ -116,4 +121,4 @@ def thing(clause: str, m: re.Match) -> str:
     return rest[:ends.start() if ends else None]
 
 
-__all__ = ["FAULT", "is_order", "thing", "without_faults"]
+__all__ = ["FAULT", "ONLY_NOUNS", "is_order", "thing", "without_faults"]

@@ -1,7 +1,7 @@
 """owner_word.py: did the owner ask for this kind of change, and does his word still hold?
 
 For the gates in front of what has no undo or runs in production. They stay closed until his own words open them. `asked(payload, kind)` reads his messages
-newest first: one that asks for the change opens the gate, one that forbids it closes it. What a sentence orders: `order_words.py`, with the list of kinds.
+newest first: one that asks for the change opens the gate, one that forbids it or only says "wait" closes it (`bans.py`). What a sentence orders: `order_words.py`.
 
 Only what he typed himself is an order (`typed_text.py`). "Yes do it" and "delete them" take their object from what Claude had just written, without what it
 quotes. A pasted text is an offer when his words beside it are nothing but "yes do it" or "do this"; a mail or a chat is not even then. Short copies carry no
@@ -25,6 +25,7 @@ from typing import Iterator
 
 from lib import gate_state, turns
 from lib.answers import pairs
+from lib.bans import goes_on, halts
 from lib.live_words import WORK_KINDS, about
 from lib.order_scope import covers, of_the_points
 from lib.order_words import DEV, PROD, asks_him, goes_ahead, offers, reads, refuses, says_do_so, waits
@@ -52,12 +53,13 @@ _NO_NAME = re.compile(r"(?<![\w.~-])/dev/[\w/.-]+|--(?:save-|no-|(?:omit|only|in
 
 
 def _sent_back(message: turns.Message) -> tuple[str, str]:
-    """(his own part, the sentences of Claude's last message that he sent back): one of the things it had offered. Eight words or more, else it is chance."""
+    """(his own part, the sentences of Claude's last message that he sent back): one of the things it had offered. Eight words or more, else it is chance; five behind another one."""
     before = " ".join(re.findall(r"\w+", message.said_before.lower()))
-    own, back = [], []
+    own, back, last = [], [], None
     for sentence in re.split(r"(?<=[.?!\n])\s+", message.text[:20_000]) if before else ():
         words = re.findall(r"\w+", sentence.lower())
-        (back if len(words) > 7 and " ".join(words) in before else own).append(sentence)
+        last = back if len(words) > (4 if last is back else 7) and " ".join(words) in before else own
+        last.append(sentence)
     return ("\n".join(own), "\n".join(back)) if back else (message.text, "")
 
 
@@ -88,10 +90,17 @@ def _agrees(message: turns.Message, own: str, kind: str, context: str, target: s
     return kind in (*WORK_KINDS, "push") and says_do_so(own) and reads(fix_spelling(unquoted(given)), kind, target=target, given=True) == "yes"
 
 
+def _puts_on_hold(own: str, kind: str, question: str, target: str) -> bool:
+    """"Stop" and "wait" hold every older order until he gives it again. "Leave it" may only answer a question about something else, and "wait, dev only" is a yes for dev."""
+    return (how := halts(own)) == "now" and not (kind == "stop" and offers(question, kind) or target == "dev" and DEV.search(own)) or how == "that" and (offers(question, kind) or not asks_him(question))
+
+
 def _words(messages: list[turns.Message], kind: str, target: str, command: str = "") -> Iterator[tuple[str, int]]:
     """("yes" or "no", which message) for each one that says something about this kind of change, the newest first. ``command``: what the call runs; an order that names
     something else is no word for it (`order_scope.py`)."""
+    resumed = False  # "wait", and then "ok continue"
     for i, message in enumerate(messages):
+        lifted, resumed = resumed, False
         points, text = ([], message.text) if message.answer else pairs(typed(message.text), message.asked or message.said_before)
         if points and (verdict := of_the_points(points, kind, target, command)):
             yield verdict, i
@@ -100,8 +109,8 @@ def _words(messages: list[turns.Message], kind: str, target: str, command: str =
         his = _sent_back(message)[0]
         own = own_words(asks_about(his)[0] if kind in NO_UNDO else his)
         context = (message.said_before or "\n".join(f"{typed(m.text)}\n{m.said_before}" for m in messages[i + 1:i + 2]))[-1500:]
-        verdict, question = reads(own, kind, context, message.answer, target), message.asked[-1500:] or context
-        if verdict == "no" or not verdict and refuses(own) and offers(question, kind):
+        verdict, question, resumed = reads(own, kind, context, message.answer, target), message.asked[-1500:] or context, goes_on(own)
+        if verdict == "no" or not verdict and (refuses(own) and offers(question, kind) or not lifted and _puts_on_hold(own, kind, question, target)):
             yield "no", i
         elif verdict or _agrees(message, own, kind, question, target):
             if not command or covers(own if len(own.split()) > FEW and verdict else f"{own}\n{typed(message.text)}\n{question}", command):
@@ -231,8 +240,10 @@ def answer(payload: dict, kind: str, target: str | None = None, click: bool = Tr
 
 
 def refused(payload: dict, kind: str, target: str | None = None) -> bool:
-    """His newest word about this kind of change is a no: "don't deploy yet"."""
-    return next(_words(_his(payload), kind, target_of(payload) if target is None else target), ("",))[0] == "no"
+    """His newest word about this kind of change is a no: "don't deploy yet". A bare "wait" counts until his next words about the work."""
+    messages = _his(payload)
+    said, at = next(_words(messages, kind, target_of(payload) if target is None else target), ("", 0))
+    return said == "no" and not (halts(own_words(messages[at].text)) and any(moves(m.text) for m in messages[:at] if not m.answer))
 
 
 __all__ = ["answer", "ask", "asked", "clicked", "of_the_task", "opened_by", "refused", "target_of"]

@@ -19,6 +19,7 @@ Tests of the hooks. Run: `python3 -m pytest hooks/tests -q`. Installer, scripts,
 | `test_dangerous_gate_reach.py`, `test_owner_word.py`, `test_typed_text.py` | data on other machines; the words that open the gates, and for how long; that nothing he only pasted or selected opens one |
 | `test_transcript_index.py` | a gate in a long session reads only what is new, answers like a reading of the whole file, and waits for his newest word but not for the call it judges |
 | `test_verb_use.py`, `test_answers.py` | a complaint or a feature's name is no order and "restart the api" is one; answers to several points at once; an order reaches only what it names |
+| `test_bans.py` | what he forbids opens no gate: every ban word with every way to order something, in front of it and behind it; what stays an order beside a ban; "wait" holds what he had ordered |
 | `test_live_change.py`, `test_admin_tools.py`, `test_dev_target.py` | the kind of every command that changes something elsewhere, what is none, and whose database it is; programs that manage a machine or an account; which deploys go to dev and need no word |
 | `test_shell_write_gate.py` | which shell commands write into a source file, and that reading, formatting and generating pass |
 | `test_push_target.py` | which pushes land on a live branch, which words open them, and that one word answers the question at the end. Real git, no push is run |

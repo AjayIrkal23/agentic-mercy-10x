@@ -9,7 +9,7 @@ What several hooks need. Standard library only, no work at import time.
 | `safe_git.py` | how our own code starts git: none of the programs that a repository's own settings name |
 | `turns.py`, `transcript_file.py`, `transcript_index.py`, `transcript_wait.py` | the owner's messages and the current turn, from the transcript; its rows from the end and what came of a call; where his words stand in it, so that only what is new is read; until his newest word is written |
 | `typed_text.py`, `prompt_text.py` | what he typed and what he only pasted; his own words in normal spelling, without quotes and lines of Claude |
-| `live_words.py`, `verb_use.py`, `order_words.py`, `answers.py`, `order_scope.py`, `owner_word.py` | is a sentence about something that runs or keeps data, or about a page; is its verb an order, or part of a complaint or a feature's name; what it orders; "1 yes 2 no" point by point; does the order reach what the call works on; did he order this kind of change for the running task, with his words or a click. Together they open the gates |
+| `live_words.py`, `verb_use.py`, `bans.py`, `order_words.py`, `answers.py`, `order_scope.py`, `owner_word.py` | is a sentence about something that runs or keeps data, or about a page; is its verb an order, or part of a complaint or a feature's name; is it forbidden, or on hold; what it orders; "1 yes 2 no" point by point; does the order reach what the call works on; did he order this kind of change for the running task, with his words or a click. Together they open the gates |
 | `live_change.py`, `admin_tools.py`, `databases.py`, `dev_target.py`, `push_target.py`, `run_files.py`, `shell_steps.py`, `unwrap.py` | what a command changes elsewhere, and which level it is; programs that manage a machine or an account, and which of their calls only read; where a database is, by the project's `.env`; whether every target of a deploy is named dev; which branch a push lands on; the script files a line runs; the steps of a line, and where a statement is over; the words of a step without what stands in front of its program (`A=b sudo timeout 30 git push`) |
 | `shell_writes.py`, `scripted_writes.py` | the files that a shell command names itself as the ones it writes, read as its shell reads it; the same for a Python or JavaScript program in it |
 | `critical_words.py`, `agent_hint.py` | an order that is hard to undo; the optional agent line, off by default |
@@ -36,6 +36,8 @@ What several hooks need. Standard library only, no work at import time.
   "once X is done" are orders. After a change to either, run `scripts/prompt_replay.py`.
 - `owner_word.py`: his answer to a form is a message of his, and the question before it is Claude's: it can say what "yes" means, never give the order. After a change replay real
   sessions: a word too wide opens a server, one too narrow stops his work with a question.
+- `bans.py`: a verb pattern with a gap (`do .. deploy`, `make .. public`) swallows a "not", so whatever turns a verb into an order asks `ban_at` first. A new way to order something goes into
+  `WAYS` in `../tests/test_bans.py`, which meets every ban word there.
 - `typed_text.py`: a gate that asks what he said reads this, never the raw message: a mail he pasted opened a deletion on production. The two tags of a paste carry the
   same random id, so only that closing tag ends it.
 - `turns.py`: Claude Code writes the transcript a moment after a hook has started. A gate that asks what he said takes `turns.transcript(payload)`, not the path in the payload: with

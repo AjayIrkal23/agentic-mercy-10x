@@ -11,7 +11,8 @@ import re
 
 _POINT = re.compile(r"[ \t>*•_#-]{0,8}(\d{1,2})[.):][*_]*[ \t]+(?=\S)")
 _NUMBERS = r"\d{1,2}(?:\s*(?:,|&|\+|and|/)\s*\d{1,2})*"
-_SAYS = r"(?:yes+|ya+|yeah|yep|yup|ok(?:ay)?|sure|no+|nope|nah|not (?:now|yet)|do(?:n'?t| not| it| this| that| so)?|skip|keep|leave|go(?: ahead)?|later|approved?|fine|agreed?|confirmed?|wait)"
+_SAYS = (r"(?:yes+|ya+|yeah|yep|yup|ok(?:ay)?|sure|no+|nope|nah|not (?:now|yet)|do(?: ?n['’]?t| ?not| it| this| that| so)?|dnt|never|avoid|cancel|hold(?: on)?|stop|skip|keep|leave|go(?: ahead)?|later|approved?|fine|agreed?"
+         r"|confirmed?|wait)")
 _SHORT = re.compile(rf"(?<![\w.,:/-])(?P<n>{_NUMBERS})\s{{0,3}}[.):=-]?\s{{0,3}}(?P<his>(?:both |all )?{_SAYS}\b[^\d\n;]{{0,120}})", re.I)
 _BEFORE = re.compile(rf"\b(?P<his>{_SAYS}) (?:to |for |with )(?:point |number |no\.? )?(?P<n>{_NUMBERS})(?![\w.%])", re.I)
 _REST = re.compile(rf"\b(?:the )?(?:rest|others?|remaining)(?: (?:all|is|are))? (?P<his>{_SAYS})\b|\b(?P<his2>{_SAYS}) (?:to |for )(?:all )?(?:the )?(?:rest|others?|remaining)\b", re.I)

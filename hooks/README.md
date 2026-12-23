@@ -46,6 +46,10 @@ read point by point (`lib/answers.py`).
 | "move everything to the new server", "do the cutover", "I told the clients 30 minutes of downtime" | the whole operation: `release`, `change`, `rows` and `stop`, no deletion |
 | "commit and push", "merge it to main", "deploy it", "go live" | a push that lands on `main`, `master`, `production`, `prod`, `live` or `release` (`commit-gate.py`), and a merge or a release at the code host. "Push to dev" and "commit it" do not. "Push to main" is no word for a deploy on a server |
 
+**What he forbids opens nothing (`lib/bans.py`).** A verb counts only when no ban stands in front of it, inside it or behind it: "do not deploy it", "do everything without a deploy", "dont commit,
+push or deploy", "deploy it, but not now". "Dont stop the app and delete the db" is no order either. "Dont wait, push it" and "dont touch the db just restart the api" stay orders. A bare "stop", "wait" or
+"hold on" puts every older order on hold until he gives it again or says "continue"; "leave it" and "not now" do so too, unless they answer a question of Claude's about something else.
+
 **While he is there, a gate asks him instead of refusing.** For `release`, `change`, `rows`, `stop` and a push to a live branch he sees one line with what would happen
 and where, and his click counts like his word: for that kind, until his next task (`owner_word.answer`). He is there when his last message is younger than eight minutes
 (`turns.is_there`) and does not say that he leaves. When he is away, and for an agent or a `claude -p`, it is a refusal, or the work would stand still until he is back.
