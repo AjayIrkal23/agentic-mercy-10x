@@ -1,7 +1,7 @@
 ---
 name: audit-specialist
 description: 'Checks a whole module, feature or repository and ranks what is wrong, missing, risky or unused, with file and line. Use proactively, before reading through it yourself, for "check everything end to end", "what is missing", "is it all done properly", tech debt, or before a large refactor. One symptom is for debug-detective.'
-tools: Bash, Read, Write, ToolSearch, mcp__sequential-thinking__sequentialthinking, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__get_file_tree, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_hotspots, mcp__jcodemunch__check_delete_safe, mcp__graphify__god_nodes, mcp__graphify__query_graph, mcp__semgrep__semgrep_scan
+tools: Bash, Read, Write, ToolSearch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__get_file_tree, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_hotspots, mcp__jcodemunch__check_delete_safe, mcp__graphify__god_nodes, mcp__graphify__query_graph, mcp__semgrep__semgrep_scan
 model: sonnet
 effort: xhigh
 omitClaudeMd: true

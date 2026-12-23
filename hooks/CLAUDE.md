@@ -14,7 +14,7 @@ answer, and how to add a link: [`README.md`](README.md).
 | `commit-gate.py`, `commit_docs_check.py` | commits by agents, a push to a live branch without his word, any push or commit after his "dont push" or "dont commit", secrets and missing docs in a commit; reading git commands in any shell |
 | `search-gate.py` | a symbol searched as text in a completely indexed repository, once per agent |
 | `hookify-gate.py` | a repository's own rules, `.claude/hookify.*.local.md` |
-| `prompt_hook.py`, `prompt_hook.config.json` | each prompt: model mode, critical mark, running task (`state/<session>.turn.json`); at most three facts, and with work in the prompt the line that asks for `sequentialthinking` |
+| `prompt_hook.py`, `prompt_hook.config.json` | each prompt: model mode, critical mark, running task (`state/<session>.turn.json`); at most three facts |
 | `finish-check.py`, `run_contained.py` | Stop: the project's own checks, and the open items of the task list |
 | `opus-guard.py`, `workflow-model-guard.py`, `model-policy.json` | model and effort of every subagent: [`../docs/MODEL-ROUTING.md`](../docs/MODEL-ROUTING.md) |
 | `subagent-context.py`, `ui-quality-autorun.py` | what a new agent is told; one measurement of the pages an agent built |
@@ -22,13 +22,14 @@ answer, and how to add a link: [`README.md`](README.md).
 | `session-start.py`, `session-breadcrumb.py` | the facts of a new session; where the last one ended |
 | `session-ledger.py`, `stop-failure-log.py` | which sessions are alive; a stop on a usage limit with its reset time |
 | `index-lifecycle.py`, `jcodemunch_launcher.py`, `graphify_launcher.py` | what changed for the indexes; the start of two servers |
-| `sequential_thinking.py` | the server behind `sequentialthinking`, in every session; it counts steps and stores none. Texts that name it ask for steps, never for reasoning |
 | `plan-tier-detect.py` | the plan of this login |
 | `memwatch-ensure.py`, `memwatch.config.json` | starts the memory guard; its thresholds |
 | `skills-sources.json`, `skills-provenance.json` | third-party skills: source, licence, our changes; the hashes, written by `scripts/vendor_skill.py` |
 
 ## Traps
 
+- No text that Claude loads (a hook line, a rule, an agent, a tool description, a schema field) asks for reasoning or thoughts to be written
+  out: the API's `reasoning_extraction` safeguard ends the answer. Ask for the result, the evidence or a short explanation.
 - A link shares its process with the others: a signal handler, a changed folder or a module variable meets the next link. Nothing stops a link that hangs
   except the timeout of the whole event.
 - A crashed link is logged and skipped, so a dead hook looks like a silent one. `tools/link-doctor.py` shows the difference.

@@ -1,7 +1,7 @@
 ---
 name: media-producer
 description: 'Makes and edits video, images, voice, music and captions from start to finish, and checks frames, sound and timing. Use proactively, also to collect the material, for films, reels, clips, renders, stills, thumbnails, voice-over and "check it frame by frame". Keeps to the credit limit the user gave. Interface graphics go to frontend-uiux-designer.'
-tools: Bash, Read, Edit, Write, Skill, ToolSearch, mcp__sequential-thinking__sequentialthinking, SendMessage, Monitor, TaskStop, WebFetch, mcp__openart__*, mcp__claude_ai_Higgsfield__*
+tools: Bash, Read, Edit, Write, Skill, ToolSearch, SendMessage, Monitor, TaskStop, WebFetch, mcp__openart__*, mcp__claude_ai_Higgsfield__*
 model: sonnet
 effort: xhigh
 color: pink

@@ -40,14 +40,16 @@ the same rules in plan mode, so both always agree. `bootstrap.py` puts the files
 - Settings of servers go to `claude mcp add-json ... -` on standard input: in the command line, everybody on the machine could read keys.
 - `ours` of a server in the manifest is a form, and strangers have the same form: the address of context7, `semgrep mcp`. It counts only on a machine that
   came from version 5 (`mcps.is_ours`). Elsewhere it took over their entries, with their key, and the uninstaller then removed them.
+- A server moves from `mcp_servers` to `retired` when we stop shipping it, and its `ours` there lists every form any version of ours
+  registered (`sequential-thinking` had no version pin until 4.3). `mcps.retire` takes it away once; a receipt row that is back afterwards
+  means a rollback ran the old installer, and it goes again.
 - `CLAUDE_CONFIG_DIR` is set only for another folder. Set to `~/.claude`, Claude Code looks for `~/.claude/.claude.json` and misses every server.
 - Claude Code itself is `claude_code.real()`, never `bin/claude`, which would start a session scope.
 - graphify replaces a skill folder with its stamp on the first command after an upgrade; `GRAPHIFY_NO_AUTO_REFRESH=1` and no stamp stop it.
 - Marketplaces are added at a commit somebody read (`owner/repo#<sha>`). ponytail stays at 5.3.2: 5.4.0 reads every transcript on each start.
 - jcodemunch without its `config.jsonc` offers six menu tools, and agents lose the index silently. The bundle must hold every tool an agent names.
 - jcodemunch, jdocmunch, graphify, context7 and semgrep load at the start (`alwaysLoad`), because a tool that shows only its name is not used.
-  Every session and every agent without a tool list of its own pays for them: 16,600 tokens with the lists cut as they are, 29,300 uncut. So does
-  `sequential-thinking`, 360 more.
+  Every session and every agent without a tool list of its own pays for them: 16,600 tokens with the lists cut as they are, 29,300 uncut.
   Measure it again after raising one of them (`scripts/context_cost.py`); switch off what nobody uses rather than hiding a server.
 - On a Mac `/usr/bin/python3` is 3.9 or a dialog, Claude's temporary folder is `/tmp`, and there is no `/proc`.
 - On Windows a running `.exe` cannot be replaced but renamed, links need special rights, and the bash of WSL or the Store's Python do not count.

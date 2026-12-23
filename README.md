@@ -93,13 +93,12 @@ would run them: only inside the folder the session was started in, only when fol
 your environment.
 
 **A prompt hook that is mostly silent.** `hooks/prompt_hook.py` runs before Claude reads your prompt. It remembers what your words set (which
-model, whether the work is critical, which task a short follow-up belongs to). A prompt with work in it gets one line that asks for the steps
-first. Apart from that it is silent on about 95 of 100 prompts, and when it speaks, it states a fact that Claude cannot see.
+model, whether the work is critical, which task a short follow-up belongs to). It is silent on about 95 of 100 prompts, and when it speaks,
+it states a fact that Claude cannot see.
 
 **Servers.** jcodemunch finds symbols, callers and the impact of a change; jdocmunch searches documentation; graphify shows how modules
-connect; context7 has current library documentation; semgrep looks for security faults; sequential-thinking keeps the steps of a
-piece of work in order. These six are there from the first message on. lightpanda and playwright drive a browser, OpenArt makes images and
-video; they load when a task needs them. What only one project needs is added there: `python3 ~/.claude/scripts/add-db-mcp.py` for its database
+connect; context7 has current library documentation; semgrep looks for security faults. These five are there from the first message on.
+lightpanda and playwright drive a browser, OpenArt makes images and video; they load when a task needs them. What only one project needs is added there: `python3 ~/.claude/scripts/add-db-mcp.py` for its database
 (read-only), with `--reticle` for a look into a running web app, with `--drawio` for diagrams.
 
 **Skills** for back ends, front ends, reviews, video, releases and more. They load when a task needs them.

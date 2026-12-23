@@ -169,7 +169,9 @@ def retire(manifest: dict, servers: dict, *, dry_run: bool) -> list[tuple[str, s
     rows = []
     for old in manifest["retired"]["mcp"]:
         name, have = old["name"], servers.get(old["name"])
-        if have is None or receipt.taken_away("mcp", name) or not is_ours(name, have, old["ours"]):
+        # removed once, so theirs now; but a row again means an older installer of ours added it, on the way back (`self_update`)
+        theirs = receipt.taken_away("mcp", name) and not receipt.get("mcp", name)
+        if have is None or theirs or not is_ours(name, have, old["ours"]):
             continue
         if dry_run:
             rows.append((name, f"WOULD-REMOVE ({old['why']})"))

@@ -117,7 +117,7 @@ def replay(prompts: list[dict], machine: list[str], hint: bool) -> dict:
         payload = {"session_id": p["session"], "cwd": p["cwd"], "prompt": p["text"], "hook_event_name": "UserPromptSubmit"}
         t0 = time.perf_counter()
         try:
-            said = [line for line in hook.facts(payload) if line != hook.THINK]  # that line is no fact: every prompt with work in it gets it
+            said = hook.facts(payload)
         except Exception as exc:  # noqa: BLE001
             errors[type(exc).__name__] += 1
             said = []

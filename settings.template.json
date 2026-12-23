@@ -75,7 +75,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Monitor|mcp__(?!(?:jcodemunch|jdocmunch|graphify|memory|context7|semgrep|sequential-thinking|lightpanda|playwright|reticle|drawio|mercy)__).*",
+        "matcher": "Bash|PowerShell|Monitor|mcp__(?!(?:jcodemunch|jdocmunch|graphify|memory|context7|semgrep|lightpanda|playwright|reticle|drawio|mercy)__).*",
         "hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["{{CLAUDE_DIR}}/hooks/dispatch.py", "pre-tool-use"], "timeout": 20, "onFailure": "block"}]
       },
       {

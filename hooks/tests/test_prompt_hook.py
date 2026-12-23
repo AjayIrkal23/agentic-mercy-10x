@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -35,9 +36,7 @@ def ask(monkeypatch, tmp_path):
     monkeypatch.setattr(plat, "claude_dir", lambda: home / ".claude")
 
     def ask(prompt, sid=SID, cwd=str(tmp_path), **more):
-        said = X.facts({"hook_event_name": "UserPromptSubmit", "session_id": sid, "cwd": cwd, "prompt": prompt, **more})
-        ask.thinks = X.THINK in said  # this line has a test of its own; all others are about the facts
-        return [line for line in said if line != X.THINK]
+        return X.facts({"hook_event_name": "UserPromptSubmit", "session_id": sid, "cwd": cwd, "prompt": prompt, **more})
 
     ask.turn = lambda sid=SID: json.loads((state / f"{sid}.turn.json").read_text(encoding="utf-8"))
     ask.home, ask.repo, ask.state = home, tmp_path, state
@@ -55,15 +54,13 @@ def test_ordinary_prompts_get_nothing(ask, prompt):
     assert ask(prompt) == []
 
 
-def test_every_prompt_with_work_in_it_asks_for_thinking_first(ask):
-    """He wants it always on. Two of five prompts of his are a few words and still a task of their own, so a follow-up gets the line too."""
-    page = "now what i want is a new export button in the reports page, one file with a tab per month, and the same filter as the table"
-    for work in ("hey", "continue", "fix the login bug", page, CRITICAL, "opus only. " + page, "also in the list the newest one comes last"):
-        ask(work)
-        assert ask.thinks == (work not in ("hey", "continue")), work
-    for quiet in ("continue", "status ?", "why is it slow ?", "yess do it", "<task-notification>\n<task-id>b1</task-id> fix the export page"):
-        ask(quiet)
-        assert not ask.thinks, quiet
+def test_nothing_that_claude_reads_asks_for_thinking_to_be_written_out():
+    """The API's `reasoning_extraction` safeguard ends such answers: five agents on 2026-12-23. No text and no agent names the step tool again."""
+    root = HOOKS.parent
+    read = [root / "CLAUDE.md", HOOKS / "prompt_hook.py", HOOKS / "subagent-context.py", *sorted((root / "agents").glob("*.md"))]
+    read += [*(root / "rules").glob("*.md"), *(root / "output-styles").glob("*.md"), *(root / "workflows").glob("*.js")]
+    assert len(read) > 24
+    assert [p.name for p in read if re.search(r"sequential.?thinking|think (?:it )?(?:through|step by step|out loud)", p.read_text(encoding="utf-8"), re.I)] == []
 
 
 def test_machine_text_gets_nothing_and_changes_nothing(ask):
@@ -236,7 +233,7 @@ def _run(stdin: bytes, tmp_path) -> subprocess.CompletedProcess:
                                    '{"session_id":"u","prompt":"नमस्ते 😀 \\ud800 \\u0000 delete"}'.encode()])
 def test_odd_payloads_never_fail_and_state_nothing(stdin, tmp_path):
     out = _run(stdin, tmp_path)
-    assert out.returncode == 0 and json.loads(out.stdout).get("hookSpecificOutput", {}).get("additionalContext", X.THINK) == X.THINK
+    assert out.returncode == 0 and not json.loads(out.stdout).get("hookSpecificOutput", {}).get("additionalContext")
 
 
 def test_the_answer_has_the_shape_claude_code_reads(tmp_path):

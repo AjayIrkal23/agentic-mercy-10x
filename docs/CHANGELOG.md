@@ -7,6 +7,8 @@
   Vercel and Wrangler with their options in any order, a payment or a mail that a program sends. Commands that would print keys or passwords into the conversation are stopped in more forms too.
 - Fewer needless questions: an agent may delete what it made itself, once it is proven that nothing stood there before.
 - A question names the script and the command in it that changes the live system, and the place.
+- **Please update.** Answers of agents could stop half way, ended by a safeguard that objects to being asked for written-out reasoning. The step-by-step
+  tool `sequentialthinking` and every line that asked for it are gone. The update removes its server from your setup; one that you added yourself stays. Sessions that were already open keep it until you close them.
 
 ## v6.0.6 2026-12-23 An order for dev opens no production
 

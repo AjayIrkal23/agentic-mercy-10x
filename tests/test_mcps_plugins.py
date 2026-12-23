@@ -17,7 +17,7 @@ def test_the_servers_for_code_are_there_at_the_start_and_the_others_on_demand(cc
     cc.receipt.add("came-from", "v5")
     cc.put(graphify={"type": "stdio", "command": "python3", "args": ["/x/hooks/graphify_launcher.py"], "alwaysLoad": False})
     cc.mcp()
-    assert {n for n, e in cc.servers().items() if e["alwaysLoad"]} == {"jcodemunch", "jdocmunch", "graphify", "context7", "semgrep", "sequential-thinking"}
+    assert {n for n, e in cc.servers().items() if e["alwaysLoad"]} == {"jcodemunch", "jdocmunch", "graphify", "context7", "semgrep"}
 
 
 def test_a_cut_list_still_holds_every_tool_our_agents_name(cc):
@@ -32,26 +32,58 @@ def test_a_cut_list_still_holds_every_tool_our_agents_name(cc):
         assert named and hidden and not named & hidden, server
 
 
-@pytest.mark.parametrize("start", [["npx"], ["cmd", "/c", "npx"]])  # as version 5 registered it, the second on Windows
-@pytest.mark.parametrize("python, home", [("/usr/bin/python3", "/srv/ann/.claude"), ("/opt/homebrew/bin/python3.14", "/Volumes/Ann Lee/.claude"),
-                                          ("D:\\Ann Lee\\Python\\python.exe", "D:/Ann Lee/.claude")])  # Linux, macOS, Windows
-def test_sequential_thinking_of_version_5_becomes_ours_and_goes_with_us(cc, monkeypatch, start, python, home):
-    import uninstall
-    name, old = "sequential-thinking", {"type": "stdio", "command": start[0], "env": {}, "alwaysLoad": True,
-                                        "args": [*start[1:], "-y", "@modelcontextprotocol/server-sequential-thinking@2026.8.31"]}
-    monkeypatch.setattr(cc.mcps, "tokens", lambda: {"PYTHON": python, "NODE": "node", "NPM": "/npm", "CLAUDE_DIR": home, "OLLAMA_URL": ""})
+THINK, NPX = "sequential-thinking", "@modelcontextprotocol/server-sequential-thinking"
+
+
+def _npx(spec, start=("npx",), **env):
+    return {"type": "stdio", "command": start[0], "args": [*start[1:], "-y", spec], "env": env, "alwaysLoad": True}
+
+
+def _of_six(cc, python="/usr/bin/python3"):
+    """The entry that 6.0.0 to 6.0.6 registered."""
+    return {"type": "stdio", "command": python, "args": [f"{cc.claude.as_posix()}/hooks/sequential_thinking.py"], "env": {}, "alwaysLoad": True}
+
+
+@pytest.mark.parametrize("start", [("npx",), ("cmd", "/c", "npx")])  # the second on Windows
+@pytest.mark.parametrize("spec", [NPX + "@2026.8.31", NPX])  # versions 2.5 to 4.2 named no version
+def test_sequential_thinking_of_the_versions_before_6_goes(cc, start, spec):
     cc.receipt.add("came-from", "v5")
-    cc.put(**{name: old})
-    assert cc.mcp()[name].startswith("UPDATED") and cc.mcp()[name] == "PRESENT"
-    now = cc.servers()[name]
-    assert (now["command"], now["args"], now["alwaysLoad"]) == (python, [f"{home}/hooks/sequential_thinking.py"], True)
-    assert dict(uninstall.servers())[f"MCP server {name}"]() and name not in cc.servers()
+    cc.put(**{THINK: _npx(spec, start)})
+    assert cc.mcp()[THINK].startswith("REMOVED") and THINK not in cc.servers()
+    assert THINK not in cc.mcp() and THINK not in cc.servers()
+
+
+@pytest.mark.parametrize("python", ["/usr/bin/python3", "D:\\Ann Lee\\Python\\python.exe"])
+@pytest.mark.parametrize("row", [{"found": False}, {"found": True}, None])  # registered by 6; seen by it after `state/` was emptied; no receipt now
+def test_sequential_thinking_of_version_6_goes(cc, python, row):
+    entry = _of_six(cc, python)
+    cc.put(**{THINK: entry})
+    if row:
+        cc.receipt.add("mcp", THINK, hash=cc.mcps._hash(entry), **row)
+    assert cc.mcp()[THINK].startswith("REMOVED") and THINK not in cc.servers()
+
+
+def test_a_server_that_a_way_back_registered_again_goes_again(cc):
+    """`self_update` goes back through the old installer, which adds what it ships. The next release must not take that for the user's wish."""
+    entry = _of_six(cc)
+    for _release in range(2):
+        cc.put(**{THINK: entry})
+        cc.receipt.add("mcp", THINK, hash=cc.mcps._hash(entry))
+        assert cc.mcp()[THINK].startswith("REMOVED") and THINK not in cc.servers()
+
+
+@pytest.mark.parametrize("theirs", [_npx(NPX + "@latest"), _npx(NPX, DISABLE_THOUGHT_LOGGING="true")])
+def test_a_sequential_thinking_the_user_made_stays_on_a_machine_of_version_5_too(cc, theirs):
+    cc.receipt.add("came-from", "v5")
+    cc.put(**{THINK: theirs})
+    assert THINK not in cc.mcp() and cc.servers()[THINK] == theirs
 
 
 @pytest.mark.parametrize("name, theirs", [
     ("context7", {"type": "http", "url": "https://mcp.context7.com/mcp", "headers": {"CONTEXT7_API_KEY": "their key"}}),
     ("semgrep", {"type": "stdio", "command": "semgrep", "args": ["mcp"], "env": {}}),
-    ("sequential-thinking", {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-sequential-thinking@2025.12.18"]}),
+    (THINK, {"type": "stdio", "command": "npx", "args": ["-y", NPX + "@2025.12.18"]}),
+    (THINK, {"type": "stdio", "command": "npx", "args": ["-y", NPX]}),
     ("memory", {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory@2026.7.4"], "env": {"MEMORY_FILE_PATH": "/x"}})])
 def test_a_strangers_server_with_the_name_of_ours_stays_theirs(cc, name, theirs):
     """These are the forms their makers document. We took them for our own of version 5, and after the uninstall they were gone, with the key."""
@@ -135,12 +167,12 @@ def test_the_health_check_names_a_server_that_is_off_in_a_project_and_leaves_it_
     """`/mcp` switches a server off for one folder. The check said "registered", and sessions in that folder missed the tools without a word."""
     import doctor_machine
     cc.mcp()
-    projects = {str(cc.home): {"disabledMcpServers": ["sequential-thinking", "own"]}, "/x": {"disabledMcpServers": []}, "/y": {}}
+    projects = {str(cc.home): {"disabledMcpServers": ["graphify", "own"]}, "/x": {"disabledMcpServers": []}, "/y": {}}
     config = cc.mcps.config_file()
     config.write_text(json.dumps({**json.loads(config.read_text(encoding="utf-8")), "projects": projects}), encoding="utf-8")
     before = config.read_bytes()
     status, said = doctor_machine.servers()
-    assert status == "PASS" and said.endswith("; sequential-thinking switched off for ~") and config.read_bytes() == before
+    assert status == "PASS" and said.endswith("; graphify switched off for ~") and config.read_bytes() == before
 
 
 def test_an_api_key_moves_on_and_is_never_shown(cc, monkeypatch):

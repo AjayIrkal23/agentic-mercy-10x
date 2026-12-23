@@ -1,7 +1,7 @@
 ---
 name: implementation-engineer
 description: 'Builds what is neither server nor client code: scripts, CLIs, hooks, tooling, Docker and CI files. Also refactors ("clean this up", "split this file", "rename it everywhere"), writes missing tests, and joins a finished backend to a finished frontend. Use proactively for these, before reading through the code yourself.'
-tools: Bash, Read, Edit, Write, Skill, ToolSearch, mcp__sequential-thinking__sequentialthinking, SendMessage, Monitor, TaskStop, LSP, WebFetch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__semgrep__semgrep_scan, mcp__jdocmunch__search_sections, mcp__jdocmunch__get_section
+tools: Bash, Read, Edit, Write, Skill, ToolSearch, SendMessage, Monitor, TaskStop, LSP, WebFetch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__semgrep__semgrep_scan, mcp__jdocmunch__search_sections, mcp__jdocmunch__get_section
 model: sonnet
 effort: xhigh
 skills: [test-driven-development, project-reference-linkage]
