@@ -80,8 +80,6 @@ or "fable only", that holds until I change it. A hook remembers it; memory needs
 
 ## Tools
 
-- `sequentialthinking` comes first for all work with more than one step, in every project and in agents: a plan, a design, a bug,
-  a review, a change in several places. One call per step, a sentence on what it settles; a full plan goes into the reply or a file.
 - jcodemunch finds symbols, callers and the impact of a change across a repository, which text search misses. It says how
   much of the repository it covers; use text search for the rest. Look up who uses a shared symbol before you change it.
 - graphify shows how modules connect (`project_path` is the repository root). jdocmunch searches large doc folders.

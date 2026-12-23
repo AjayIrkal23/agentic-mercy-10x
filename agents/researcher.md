@@ -1,7 +1,7 @@
 ---
 name: researcher
 description: 'Answers a question from sources outside the code: library docs, changelogs, vendor pages, prices, comparisons. Use proactively for "which is better", "is there any tool for this", "what is new in", or before choosing a library, model or service. Returns a short answer with sources and says what it could not confirm.'
-tools: Bash, Read, Write, ToolSearch, mcp__sequential-thinking__sequentialthinking, WebSearch, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__lightpanda__goto, mcp__lightpanda__markdown, mcp__lightpanda__waitForState
+tools: Bash, Read, Write, ToolSearch, WebSearch, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__lightpanda__goto, mcp__lightpanda__markdown, mcp__lightpanda__waitForState
 model: sonnet
 effort: xhigh
 omitClaudeMd: true

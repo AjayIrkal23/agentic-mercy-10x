@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,14 +39,6 @@ def test_a_session_connects_lists_the_tool_and_thinks():
 def test_a_written_out_plan_is_answered_with_a_reminder():
     short, long = talk(call(1, **STEP), call(2, **{**STEP, "thought": "word " * 150}))
     assert "note" not in said(short) and "reply or a file" in said(long)["note"]
-
-
-def test_no_text_of_ours_asks_for_reasoning_to_be_written_out():
-    """Claude's safeguard ends such an answer. "Think it through with the tool" stopped two of two pieces of real work at the first step."""
-    hooks = [re.search(r'^THINK = "(.+?)"', (HOOKS / name).read_text(encoding="utf-8"), re.M).group(1) for name in ("prompt_hook.py", "subagent-context.py")]
-    [rule] = re.findall(r"^- `sequentialthinking`.*(?:\n  .*)*", (HOOKS.parent / "CLAUDE.md").read_text(encoding="utf-8"), re.M)
-    for text in (*hooks, rule):
-        assert "`sequentialthinking`" in text and not re.search(r"(?i)\bthink|\breason|\bthought", text), text
 
 
 def test_branches_and_values_sent_as_text_are_understood():

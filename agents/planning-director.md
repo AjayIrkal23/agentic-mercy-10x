@@ -1,7 +1,7 @@
 ---
 name: planning-director
 description: 'Writes a plan that workers can build from: requirements, contracts, what is out of scope, slices that can run side by side, how each is proven, and the decisions only the user can make. Use proactively for the plan of a medium change or a migration. Large or unclear work starts with the workflow `spec`, which calls this agent. Writes no code.'
-tools: Bash, Read, Edit, Write, Skill, ToolSearch, mcp__sequential-thinking__sequentialthinking, WebSearch, WebFetch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__graphify__query_graph, mcp__graphify__get_neighbors, mcp__jdocmunch__search_sections, mcp__jdocmunch__get_section, mcp__context7__resolve-library-id, mcp__context7__query-docs
+tools: Bash, Read, Edit, Write, Skill, ToolSearch, WebSearch, WebFetch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__graphify__query_graph, mcp__graphify__get_neighbors, mcp__jdocmunch__search_sections, mcp__jdocmunch__get_section, mcp__context7__resolve-library-id, mcp__context7__query-docs
 model: opus
 effort: xhigh
 skills: [planning-and-task-breakdown, project-reference-linkage]

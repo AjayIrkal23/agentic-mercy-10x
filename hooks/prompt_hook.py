@@ -13,8 +13,8 @@ nothing. A wake-up or a /loop comes in like a prompt of his, but Claude wrote it
 
 It prints at most three facts, each something the model cannot see: the model mode or the effort when it changed, a new critical
 mark, a media service that waits for a login, a database server connected to this repository. It names no skills,
-agents or tools, with one exception that the owner ordered (docs/DIRECTIVES.md): a prompt with work in it, so no go-ahead and no
-question, gets the line that asks for `sequentialthinking`. `prompt_hook.config.json` can switch on one more, the agent hint
+agents or tools, and it never asks for thinking or steps to be written out: the API's `reasoning_extraction` safeguard ended
+the answers of five agents on 2026-12-23. `prompt_hook.config.json` can switch on one more fact, the agent hint
 (`lib/agent_hint.py`).
 """
 from __future__ import annotations
@@ -33,7 +33,6 @@ if str(HOOKS) not in sys.path:
 from lib import prompt_text  # noqa: E402
 
 MAX_FACTS = 3
-THINK = "Work with more than one step starts with `sequentialthinking`: one call per step, saying what it settles."  # never "think it through": see that server
 KIND_TEXT = {"production": "a change on production", "migration": "a data migration", "deletion": "a deletion",
              "payment": "money rules", "access": "login or permissions"}
 LOOK_MAX = 512 << 20  # of a transcript, when a session goes on that has no profile yet (2 s from a cold disk)
@@ -215,7 +214,7 @@ def facts(payload: dict) -> list[str]:
             once(f"db:{name}", f"The database server {name} is connected to this repository; its tools show the real schema.")
     if not dry and (new or looked or said != old["said"]):
         _save(path, {**old, **new, "said": list(dict.fromkeys(said)), "wake": wake})
-    return [line for line in out if line][:MAX_FACTS] + ([THINK] if step else [])
+    return [line for line in out if line][:MAX_FACTS]
 
 
 def main() -> int:

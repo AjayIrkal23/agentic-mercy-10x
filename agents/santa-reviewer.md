@@ -1,7 +1,7 @@
 ---
 name: santa-reviewer
 description: 'Reads a finished change with fresh eyes and tries to break it: wrong logic, lost data, races, security holes, needless code. Use proactively once, at the end of work where a mistake is costly (money, access, data, shared contracts, concurrency), and at once when the user asks for a review. Give it the task and the diff, not your view. Never edits.'
-tools: Bash, Read, Write, ToolSearch, mcp__sequential-thinking__sequentialthinking, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__semgrep__semgrep_scan
+tools: Bash, Read, Write, ToolSearch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__semgrep__semgrep_scan
 model: sonnet
 effort: xhigh
 omitClaudeMd: true

@@ -58,15 +58,10 @@ def test_who_hears_what(world):
         assert sc.HEAVY in text, kind  # each of them has a shell
 
 
-def test_every_agent_of_ours_can_think_step_by_step_and_hears_it(world):
-    ours = [p.stem for p in (HOOKS.parent / "agents").glob("*.md") if p.read_text(encoding="utf-8").startswith("---\n")]
-    assert len(ours) > 10 and [kind for kind in [*ours, "general-purpose", "Plan"] if sc.THINK not in told(kind)] == []
-
-
 def test_an_agent_hears_nothing_about_tools_it_does_not_have(world, tmp_path, monkeypatch):
     (tmp_path / "reader.md").write_text("---\nname: reader\ntools: Read\n---\n", encoding="utf-8")
     monkeypatch.setattr(sc, "AGENTS_DIR", tmp_path)
-    assert sc.HEAVY not in told("reader") and sc.THINK not in told("reader")
+    assert sc.HEAVY not in told("reader")
 
 
 def test_readers_built_into_claude_code_get_the_index_line(world):
@@ -97,7 +92,7 @@ def test_a_missing_library_costs_only_its_own_line(monkeypatch):
     for name in ("coverage", "model_intent", "memwatch_state"):
         monkeypatch.setitem(sys.modules, f"lib.{name}", None)
         monkeypatch.delattr(sys.modules["lib"], name, raising=False)
-    assert told("general-purpose") == "\n".join((sc.TASK, sc.THINK, sc.OWNER, sc.EDIT, sc.HEAVY, sc.WAIT))
+    assert told("general-purpose") == "\n".join((sc.TASK, sc.OWNER, sc.EDIT, sc.HEAVY, sc.WAIT))
 
 
 @pytest.mark.parametrize("raw", ["", "x", "[]", "null", '{"agent_type": "../../etc/passwd"}'])

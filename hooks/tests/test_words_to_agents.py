@@ -43,14 +43,14 @@ class Session:
         (self.state / "plan-tier.json").write_text(json.dumps({"schema": 1, "tier": tier}), encoding="utf-8")
 
     def say(self, *texts):
-        """What the hook answers to the last of them, without the line that every prompt with work in it gets. A number: so many minutes go by."""
+        """What the hook answers to the last of them. A number: so many minutes go by."""
         for text in texts:
             if isinstance(text, int):
                 self.minutes += text
                 continue
             lines = prompt_hook.facts({"hook_event_name": "UserPromptSubmit", "session_id": self.sid, "cwd": str(self.cwd), "prompt": text,
                                        "transcript_path": str(self.transcript)})
-        return " ".join(line for line in lines if line != prompt_hook.THINK)
+        return " ".join(lines)
 
     def agent(self, who, **call):
         kind, title = AGENTS[who]

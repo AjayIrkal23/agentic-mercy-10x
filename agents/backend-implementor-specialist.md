@@ -1,7 +1,7 @@
 ---
 name: backend-implementor-specialist
 description: 'Builds and changes server code: routes, services, schemas, models, jobs, queues, migrations and data repair, in the owner''s backend structure and with tests. Use proactively, before reading through the code yourself, for an API or server feature ("currently X happens, what I want is Y") and for a server fix whose cause is known.'
-tools: Bash, Read, Edit, Write, Skill, ToolSearch, mcp__sequential-thinking__sequentialthinking, SendMessage, Monitor, TaskStop, LSP, WebFetch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__semgrep__semgrep_scan, mcp__jdocmunch__search_sections, mcp__jdocmunch__get_section, mcp__supabase__*, mcp__mongodb__*
+tools: Bash, Read, Edit, Write, Skill, ToolSearch, SendMessage, Monitor, TaskStop, LSP, WebFetch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_blast_radius, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__semgrep__semgrep_scan, mcp__jdocmunch__search_sections, mcp__jdocmunch__get_section, mcp__supabase__*, mcp__mongodb__*
 model: sonnet
 effort: xhigh
 skills: [backend-standards-always-follow, backend-api-standards, service-layer-standards, backend-error-handling, api-contract-standards, project-reference-linkage, data-integrity]

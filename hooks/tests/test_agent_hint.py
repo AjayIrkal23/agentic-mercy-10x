@@ -55,7 +55,7 @@ def ask(monkeypatch, tmp_path):
     monkeypatch.setattr(X, "_needs_login", lambda: set())
     real = X._json
     monkeypatch.setattr(X, "_json", lambda path: {"agent_hint": True} if path.name == "prompt_hook.config.json" else real(path))
-    return lambda prompt: [line for line in X.facts({"session_id": "h", "cwd": "", "prompt": prompt}) if line != X.THINK]
+    return lambda prompt: X.facts({"session_id": "h", "cwd": "", "prompt": prompt})
 
 
 def test_it_is_shipped_switched_off():

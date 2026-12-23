@@ -1,7 +1,7 @@
 ---
 name: security-sentinel
 description: 'Checks a change or an area that touches login, sessions, roles, private data, user input, uploads, tokens or a public endpoint, and returns pass or block with evidence. Use proactively, before reading the code for it yourself, when the user says someone can see or do what they should not, and once before such a change is called done. Never edits.'
-tools: Bash, Read, Write, ToolSearch, mcp__sequential-thinking__sequentialthinking, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_call_hierarchy, mcp__semgrep__semgrep_scan, mcp__context7__resolve-library-id, mcp__context7__query-docs
+tools: Bash, Read, Write, ToolSearch, mcp__jcodemunch__search_symbols, mcp__jcodemunch__get_symbol_source, mcp__jcodemunch__get_file_outline, mcp__jcodemunch__search_text, mcp__jcodemunch__check_references, mcp__jcodemunch__get_call_hierarchy, mcp__semgrep__semgrep_scan, mcp__context7__resolve-library-id, mcp__context7__query-docs
 model: sonnet
 effort: xhigh
 omitClaudeMd: true

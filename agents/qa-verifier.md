@@ -1,7 +1,7 @@
 ---
 name: qa-verifier
 description: 'Runs the real checks and user flows on finished work and returns pass or fail with the output. Use proactively when the user asks "is it working", "did you test it", "test it properly", or when builds, long suites or a flow in the running app have to be proven. Never fixes.'
-tools: Bash, Read, Write, ToolSearch, mcp__sequential-thinking__sequentialthinking, Monitor, TaskStop, mcp__jcodemunch__search_symbols, mcp__jcodemunch__search_text, mcp__playwright__browser_navigate, mcp__playwright__browser_resize, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_wait_for, mcp__playwright__browser_evaluate, mcp__playwright__browser_run_code_unsafe, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests
+tools: Bash, Read, Write, ToolSearch, Monitor, TaskStop, mcp__jcodemunch__search_symbols, mcp__jcodemunch__search_text, mcp__playwright__browser_navigate, mcp__playwright__browser_resize, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_wait_for, mcp__playwright__browser_evaluate, mcp__playwright__browser_run_code_unsafe, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests
 model: sonnet
 effort: xhigh
 omitClaudeMd: true
