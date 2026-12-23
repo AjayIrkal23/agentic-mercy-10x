@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from lib.live_words import about
+from lib.on_hold import puts_off
 from lib.order_words import goes_ahead, offers, reads, refuses, says_do_so
 from lib.prompt_text import own_words
 
@@ -84,7 +85,7 @@ def of_the_points(points: list[tuple[str, str]], kind: str, target: str, command
         own, offer = own_words(his), item if "?" in item else re.sub(r"[.:](?=\s|$)", "?", item) + "?"  # what he answers with yes was an offer, its question if it has one
         main, alone = next((k for k in _HARDEST_FIRST if offers(offer, k)), ""), reads(own, kind, "", False, target)
         verdict = alone or reads(own, kind, item, True, target) or (
-            "no" if refuses(own) or kind == main == "delete" and not goes_ahead(own) else "yes" if goes_ahead(own) or says_do_so(own) else "")
+            "no" if refuses(own) or puts_off(own) or kind == main == "delete" and not goes_ahead(own) else "yes" if goes_ahead(own) or says_do_so(own) else "")
         if alone or main == kind or offers(offer, kind, target if verdict == "yes" else "") or says_do_so(own) and about(item, kind):
             (yes if verdict == "yes" else no if alone or main == kind else harder).append(item) if verdict else None
     if yes and no:

@@ -3,6 +3,8 @@
 
 - A subagent's commit or push is denied unless the owner's words asked for one: he says when. Free are temporary folders, and a commit in a repository without a remote that this
   session made itself in a cache folder.
+- "Dont push" and "dont commit" hold for every push and commit until he takes it back in the running task (`lib/git_bans.py`); without such a word a push to a dev branch
+  and a commit of the main session are free.
 - A push that lands on `main` or another live branch needs his word in the running task, from the main session too (`lib/push_target.py`): it can be a deploy.
 - A commit that would add a live credential or a `.env` is denied, and so is a push of commits that hold one and are on no remote yet. A value that only
   looks like a credential, or a `.env.<name>` file (Vite commits those), is denied once: he may be away, and a question would stop the night's work.
@@ -188,7 +190,17 @@ def main() -> int:
     command = str((payload.get("tool_input") or {}).get("command") or "")
     cwd, session = str(payload.get("cwd") or os.getcwd()), str(payload.get("session_id") or "")
     commits, pushes = git_commits(command, cwd), git_pushes(command, cwd)
-    from lib import owner_word
+    from lib import git_bans, owner_word
+    live = lands_on(git_calls(command, cwd), command) if pushes else ""
+    for act, calls in (("push", pushes), ("commit", commits)):
+        real = [d for args, d in calls if not {"--dry-run", "-n" if act == "push" else ""}.intersection(args) and not _scratch(d) and not _made_here(d, command, cwd, payload)]
+        how, said = git_bans.stands(payload, act, to_dev=act == "push" and not live) if real else ("", "")
+        if not how or how == "ask" and (act == "push" and live or owner_word.clicked(payload, f"a {act}")):  # a push to a live branch gets its question below
+            continue
+        if how == "ask" and owner_word.ask(payload, f"a {act}"):
+            return _deny(f"You said \"{said}\". This would {act} in {os.path.basename(repo_root(real[-1]) or cwd)}.", "ask")
+        return _deny(f"He said in this task: \"{said}\". So nothing is {act}{'ed' if act == 'push' else 'ted'} until he takes that back, for example with \"{act} it\". "
+                     "The finished work can stay as it is, and the reply says what waits.")
     if payload.get("agent_id") and not (all(_scratch(d) for _, d in pushes) and all(_scratch(d) or _made_here(d, command, cwd, payload) for _, d in commits)):
         if not owner_word.asked(payload, "commit"):
             return _deny("This would commit or push from a subagent. The owner decides when work is committed, and he has not "
@@ -208,7 +220,6 @@ def main() -> int:
         unread += [cut] if cut else []
     if guesses and gate_state.first_time(session, "commit-secrets", "\n".join(guesses)):
         return _deny("This commit adds what may be credentials:\n" + "\n".join(guesses) + "\nIf none of them is one, the same commit passes when it is sent again.")
-    live = lands_on(git_calls(command, cwd), command) if pushes else ""
     answer = owner_word.answer(payload, "push", "prod") if live else "yes"
     if answer == "ask":
         shop = os.path.basename(repo_root(pushes[-1][1]) or cwd)

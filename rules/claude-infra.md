@@ -32,8 +32,8 @@ and macOS. So a change is done when its tests pass, `installer/doctor.py` is cle
   rows of a database, not stopping another app, and no deletion; "move everything to the new server" opens all but the deletion
   (`hooks/lib/owner_word.py`). Data destroyed on another machine opens with his words only, never with a click. A single start or restart of
   a container, compose project, process or unit whose own name says dev or staging needs no word (`hooks/lib/dev_target.py`). A push that
-  lands on `main` or another live branch waits for him too (`hooks/lib/push_target.py`). Local deletes are denied once and pass when the
-  same command is sent again.
+  lands on `main` or another live branch waits for him too (`hooks/lib/push_target.py`), and after his "dont push" or "dont commit" none
+  passes until he takes it back (`hooks/lib/git_bans.py`). Local deletes are denied once and pass when the same command is sent again.
 
 **When a call is refused:** the message names the hook and the reason. Do what it says or explain why it does not fit; rebuilding the
 refused action another way is not a solution.

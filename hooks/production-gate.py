@@ -226,7 +226,7 @@ def main() -> int:
     kind, fact = reason(str(payload.get("tool_name") or ""), args, own, str(payload.get("cwd") or ""))
     if kind:
         from lib import dev_target, owner_word
-        free = kind == "release" and is_shell_tool(str(payload.get("tool_name") or "")) and dev_target.only_dev(command) and not owner_word.refused(payload, kind)
+        free = kind == "release" and is_shell_tool(str(payload.get("tool_name") or "")) and dev_target.only_dev(command) and not owner_word.refused(payload, kind, or_ask=True)
         free = free or kind == "upload" and owner_word.asked(payload, "release")  # the `.env` of an app goes along when he asks for its deploy
         gone = bool(TAKES_AWAY.search(fact))
         answer = "yes" if free else owner_word.answer(payload, "secret" if kind == "upload" else kind, click=not gone)

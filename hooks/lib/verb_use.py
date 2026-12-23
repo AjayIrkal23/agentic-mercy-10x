@@ -7,10 +7,13 @@ delete the old records", "api is stuck restart it". A verb is an order unless
   somebody else is meant     "users delete their account", "when i delete a row", "the client wants to remove them", "it will drop the rows"
   it is what does not work   "i am not able to delete them"
   he asks for a text         "explain how to deploy"
+  he doubts or complains     "i dont think we should deploy", "who told you to push", "ask me before you deploy"
+  another word governs it    "it takes ten minutes to deploy", "my team will deploy"
 
 With an object of its own ("restart it", "delete the old rows") it is no noun, whatever stands in front.
 
     is_order(clause, m)      m: the match of the verb in the clause
+    doubted(clause, m)       the last two kinds: "no", "ask" or "maybe"; else ""
     thing(clause, m)         what it works on: "the old rows", up to the place ("from prod") or the next statement
     without_faults(text)     the text without "is not working" and the like, so that "not coming in prod" is no "not in prod"
 """
@@ -51,8 +54,11 @@ _I_SAY_WHAT_I_DO = re.compile(rf"\b(?:i|we|he|she|they)\s+{_ADVERB}$")
 _THEY_DO = re.compile(rf"(?:\b(?P<of>for|of|from|in|on|with|at|to|by)\s+)?(?:\b(?:the|an?|our|my|this|that|these|those|every|each|any|some|all|other|old|new|same|one|\d+)\s+){{0,3}}\b{_PERSON}\s+{_ADVERB}$")
 _WILL = r"(?:will|would|can|could|may|might|should|must|shall|does|did|cannot|can't|couldn't|won't|doesn't|didn't)"
 _THEY_MAY = re.compile(rf"\b(?:he|she|they|it|this|that|which|who|{_PERSON}|app|button|code|system|cron|job|script|page|option|feature)(?:'ll|'d|\s+{_WILL})\s+(?:\w+\s+){{0,2}}$")
-_I_WILL = re.compile(r"\b(?:i|we)(?:'ll| will| can| may| might|(?: am|'m) going to)\s+(?:\w+\s+(?:and\s+)?)?$")  # "I will delete the bucket myself", "i will check and change it"
-_THEY_WANT = re.compile(rf"\b(?:he|she|they|{_PERSON})\s+(?:\w+\s+)?(?:want|need|like|love|try|tri|have|has|is|are)\w*\s+(?:\w+\s+){{0,2}}(?:to|for)\s+(?:\w+\s+)?$"
+_I_WILL = re.compile(r"\b(?:ill|(?:i|we)(?:'ll| will| can| may| might|(?: am|'m) going to))\s+(?:\w+\s+(?:and\s+)?)?$")  # "I will delete the bucket myself", "i will check and change it", "wait ill do it"
+_ONCE = re.compile(r"\b(?:i|we|you|he|she|they)\s+(?:(?:was|were)\s+(?:\w+\s+)?(?:going|planning|about|thinking|supposed)|(?:had\s+)?planned|(?:had\s+)?wanted|used)\s+(?:to|of|on)\s+(?:\w+\s+)?$")  # "we were going to deploy it"
+_LAST_TIME = re.compile(r"(?!.*\b(?:which|from|of|since|that(?= (?:\w+ed|was|is|we|i|you|it|broke)\b))\b.*\blast time\b)[^,.;]{0,60}?\blast time\b")  # "you push it last time and it broke"
+_SURE_TO = re.compile(r"\bmake sure (?:(?:to|that|you|u|we)\s+)*$")
+_THEY_WANT = re.compile(rf"\b(?:he|she|they|{_PERSON})\s+(?:\w+\s+)?(?:want|need|like|love|try|tri|have|has|is|are|ask)\w*\s+(?:\w+\s+){{0,2}}(?:to|for)\s+(?:\w+\s+)?$"
                         rf"|\b(?:want|allow|force|let)\w*\s+(?:the\s+|every\s+|all\s+)?(?:{_PERSON}|him|her|them|me)\s+(?:to\s+)?(?:\w+\s+)?$|\bwait(?:ing)?\s+for\s+(?:\w+\s+){{1,4}}to\s+$")  # "wait for dev to deploy"
 _ABLE = re.compile(  # "the option to delete", "not able to delete", "used to delete"
     r"\b(?:able|unable|ability|options?|buttons?|access|permissions?|rights?|ways?|features?|trying|tries|tried|fail\w*|refus\w*|used|supposed|wants|how|where|whether|icon|link|popup)\s+(?:(?:for|the|an?)\s+(?:\w+\s+)?)?to\s+(?:\w+\s+)?$"
@@ -60,12 +66,48 @@ _ABLE = re.compile(  # "the option to delete", "not able to delete", "used to de
     r"|\b(?:has|needs|supposed|meant|tends|used) to\s+(?:\w+\s+)?$")  # "the setting has to change those values"
 _PASSIVE = re.compile(r"\b(?:be|gets?|is|are|once|when|until|till)\s+(?:\w+\s+){0,3}$")  # "should be deleted", "once it is built and deployed"; "I deleted it" is news and no order
 _MAY_BE = re.compile(r"\b(?:may|might)\s+(?:\w+\s+)?be\s+(?:\w+\s+){0,2}$")  # "say when it may be deployed"; "tests are fine, it can be deployed" is a go
-_EXPLAINS = re.compile(r"\b(?:explain|describe|understand)\b[^.]{0,40}$|\bhow (?:to|does|do|the|it|we|you|i)\b[\w ]{0,30}$")
+ACTS = re.compile(r"(?:un|re)?-?(?:commit|push|deploy|merg|releas|publish|ship|start|boot|load|delet|remov|eras|purg|truncat|destroy|prun|drop|clear|clean|wip|reset|flush|stop|shut|kill|paus|disabl|enabl|migrat|seed|backfill"
+                  r"|send|mail|post|pay|refund|transfer|charg|roll|launch|host|run|touch|chang|modif|edit|updat|upgrad|mov|renam|install|set|add|creat|print|show|expos|import|copy|copi|upload|sync|appl|configur|restor|rotat|swap"
+                  r"|increas|reduc|scal|connect|disconnect|redirect|forward|point|insert|fix|rais)\w*")
+AN_ACT = re.compile(rf"(?<!\bthe )(?<!\bmy )(?<!\byour )(?<!\bour )(?<!\ball )(?<!\bthese )(?<!\bany )(?<!\bnew )(?<!\bold )(?<!\ba )\b{ACTS.pattern}")  # not "the changes"
+_JOINED = re.compile(r"\s+(?:(?:it|them|this|that)\s+)?|\s+(?:[\w']+\s+){0,6}?(?:and|or|nor|then)\s+(?:(?:then|also|please|now|just)\s+)*")  # "commit push and deploy", "commit the changes and push"
+_MYSELF = re.compile(rf"(?:(?! (?:i|we|but|so|because) | and (?!{ACTS.pattern}))[^,.;]){{0,80}}? (?:myself|ourselves)\b")  # "i do the push myself", not "deploy it i tested it myself"
+_LEFT_TO_ME = re.compile(rf"\b(?:leave|keep) (?:(?:the|that|this|all)\s+)*(?:{ACTS.pattern}\s+(?:(?!then\b|but\b)[\w']+\s+){{0,8}}?)(?:to|for) me\b")  # "leave the deploy to me"
+_SOMEBODY = r"(?:(?:that|if|whether|about|of|we|you|u|i|it|this|is|are|its|it's|really|even|also|now|already|just|ever)\s+)*"
+_DOUBTS = re.compile(  # "i dont think we should deploy", "it is not a good idea to push", "ask me before you deploy", "nobody told you to push", "maybe deploy it"
+    rf"\b(?:(?:don't|not|never)\s+(?:\w+\s+)?(?:think|feel|believe|sure|certain|convinced)|doubt|unsure|wonder(?:ing)?|thinking)\s+{_SOMEBODY}(?:should|can|could|need to|must|have to|shall|want to|would|to)\s+{_SOMEBODY}$"
+    r"|\b(?:not|isn't|never|bad|too|no|hardly)\s+(?:\w+\s+){0,2}?(?:good|right|safe|ok|okay|wise|smart|nice|ready|idea|time|early|late|risky|dangerous|soon|reason|point|use|sense)\s+(?:\w+\s+){0,2}?(?:to|in|for|of)\s+(?:(?:even|just|really|now)\s+)*$"
+    r"|\b(?:who|nobody|no one|noone|did i|have i|i never|i didn't|i did not|never)\s+(?:\w+\s+){0,2}?(?:told|asked|tell|ask|said|say|allowed|order(?:ed)?|request(?:ed)?)\s+(?:(?:you|u|to|that|it|anything|about|for)\s+)*$"
+    r"|\b(?:cancel|drop|forget|scrap|stop|hold|skip)\s+(?:(?:the|that|this|our|my|about)\s+)*(?:plans?|idea)\s+(?:to|of|for)\s+$|\b(?:scrap|abandon|call off|put off|leave out|forget about)\s+(?:(?:the|that|this|our|my)\s+)*$"
+    r"|\b(?:hurry|rush|risky|dangerous|unsafe|scared|afraid)\s+to\s+$|\b(?:stop|quit)\s+(?:trying|attempting|asking(?: me)?)\s+to\s+$"
+    r"|\b(?:(?:wait|hold off|hold on)\s+(?:with|on)|hold|postpone|delay|changed my mind (?:about|on))\s+(?:(?:the|that|this|our|my)\s+)*$"
+    r"|\b(?:rather|better)\s+not\s+$|\b(?:mistake|wrong|stupid|against|not needed|not necessary|not required)\s+(?:for you\s+)?to\s+$"
+    r"|(?P<ask>\b(?:ask|tell|inform|show|check|confirm|remind|call|ping|text|message|let me|permission|approval|okay?)\b[^.;]{0,60}?\bbefore\s+(?:(?:you|we|i|u|it|actually|ever|even|really)\s+)*$|\b(?:maybe|perhaps|possibly)\s+(?:(?:you|we|i|it|should|can|could)\s+)*$"
+    r"|\bi(?:'ll| will| would)\s+(?:tell|ask|inform|call|ping)\s+(?:you|u)\s+(?:(?:when|once|if|you|can|about|the)\s+)*(?:to\s+)?$)"
+    r"|(?P<maybe>\b(?:before|unless|whether)\s+(?:(?:you|we|i|u|they|he|she|it|actually|ever|even|really)\s+)*$|\b(?:without|regarding|no)\s+(?:(?:the|any|real|actual)\s+)?$"
+    r"|\b(?:if|when|whenever|while|after|once|because|since|how|why)\s+(?:you|u)\s+(?:(?:actually|ever|even|really|just|then|also)\s+)*$"  # "take a backup before you deploy" says how, and so does "when you deploy, use the new key"
+    r"|\b(?:you|u)\s+(?:always|usually|often|sometimes|already|never|keep|kept)\s+$|\blast time (?:you|u|we|i|they)\s+(?:\w+\s+){0,2}$"
+    r"|\b(?:prepare|discuss|consider|think about|talk about|describe|simulate)\s+(?:(?:the|a|this|that|our)\s+)*$)")
+# "To deploy" is an order behind "i want", "make sure" and "use the script", not behind "it takes ten minutes", "a plan" or "when". In 6,879 prompts his orders had only these in front
+_TO = r"\bto\s+(?:(?:just|even|really|also|now|then|first|please|fully|properly|directly|only)\s+)*$"
+_BEFORE_TO = re.compile(rf"(?P<front>(?:\S+\s+){{0,7}}){_TO}")
+_ORDERS_TO = re.compile(r"\b(?:i?n?want|wants|wanna|need|needs|have|has|got|like|love|try|sure|forg[eo]t|remember|told|tell|asked|ask|said|say|ahead|proceed|continue|start|begin|time|ready|please|u+se|using|run|go|log ?in|connect|open|ssh|execute|call|follow|trigger|switch"
+                        r"|let|get)\b|\b(?:is|are|and|or|then|also)\s+$")
+_OPEN = re.compile(r"\b(?:when|how|where|whether|what|which|if|not|for (?:you|u))\s+$")
+_THING_TO = re.compile(rf"\b(?:an?|the|no|any|one|your|my|our)\s+(?:(?!(?:to|asks?|asked|told|tells?|wants?|wanted|said|says|needs|ha[sd]|have|lets?)\b)[\w'-]+\s+){{1,3}}{_TO}")  # "make a plan to deploy", "the one to push"
+_BY_MEANS_OF = re.compile(r"\b(?:use|using|with|via|through|run|call|open|trigger|follow|execute|start|ask|want|need|tell|get|go|log ?in|connect|ssh|join|on|in|into|to|from|at)\s+$")  # "use the script to deploy it"
+_THEY_WILL = re.compile(  # "my team will deploy it", "we had to deploy", "can the app deploy", not "you can deploy", "now can deploy"
+    r"(?:^|\s)(?!(?:you|u|and|then|now|so|but|please|just|also|ok|okay|yes|fine|good|done|ready)\s)[\w'.-]+(?:'ll|\s+(?:will|would|can|could|may|might|shall))\s+(?:(?:also|now|just|then|only|not|automatically|be able to)\s+)*$"
+    r"|\b[\w'.-]+\s+(?:did|does|had to)\s+(?:\w+\s+)?$|^\W*(?:(?:and|so|but|ok|okay|also|bro|hey)\s+)*(?:can|could|will|would|should|have|has|does|did)\s+(?!(?:you|u|we|i)\b)(?:[\w'-]+\s+){1,3}$")
+_YOU_DID = re.compile(r"[^,.;]{0,60}?\balready\b")  # "you deployed it already"
+_EXPLAINS = re.compile(r"\b(?:explain|describe|understand)\b[^.]{0,40}$|\bhow (?:to|does|do|the|it|we|you|i)\b[\w ]{0,30}$"
+                       r"|\b(?:give|tell|show|send|write|what|which)\b[^.;]{0,30}\b(?:steps?|commands?|process|procedure|instructions?|guide)\s+(?:to|for)\s+$")  # "give me the command to deploy", not "run the command to deploy"
 _IT_DOES = re.compile(r"\b(?:it|he|she|this|that|which|who|app|button|code|system)\s+(?:\w+\s+)?$")
 _CLEANS_UP = re.compile(r"(?:^|\b(?:please|and|then|also|now|to|you|ok|yes|just|do|run|start|finish)(?: the| a)?)\s*$")  # "do the cleanup", not "pause the repo cleanup"
 _NOUNS_TOO = frozenset("deploy release restart push reload reboot rollback cutover launch".split())
 ONLY_NOUNS = frozenset({"pr", "pull request", "downtime"})
 _A_NOUN = re.compile(r"\b(?:the|an?|our|your|my|last|latest|next|each|every|this|that|todays?|yesterdays?|tonights?|\w+'s) (?:(?!(?:app|site|server|repo|project|branch|page|one|time|task)\b)\w+ )?$")  # "todays release", not "in this repo push"
+_THE_LAST = re.compile(r"\b(?:the|your|my|our) (?:last|latest|previous|next|first) $")  # "after the last commit the page is blank"
 _SENDS_OUT = re.compile(r"(?:re)?-?deploy|push|releas|publish|ship|merg|migrat|launch|roll")  # a page can be deployed
 _DO_IT = re.compile(r"\b(?:do|make|start|run|finish|perform|continue|need) (?:the|a|an) (?:\w+ )?$")  # "do the deploy" is another form of the verb
 _STARTS_AGAIN = re.compile(r"re-?start|reboot|reload")
@@ -85,7 +127,9 @@ def without_faults(text: str) -> str:
 
 
 def _noun(before: str, word: str, rest: str) -> bool:
-    if _NOUN_AFTER.match(rest) or _AT_THAT_MOMENT.search(before):
+    if _NOUN_AFTER.match(rest) or _AT_THAT_MOMENT.search(before) or word in _NOUNS_TOO | {"commit", "merge"} and _THE_LAST.search(before):
+        return True
+    if word == "seed" and rest.startswith(" data") and re.search(r"\b(?:all|with|of|proper|real|dummy|sample|test) $", before):  # "a demo with all seed data"
         return True
     if _TAKES.match(rest):
         return False
@@ -101,17 +145,52 @@ def _noun(before: str, word: str, rest: str) -> bool:
     return bool(_NOUN_BEFORE.search(before))
 
 
+def _fronts(before: str) -> list[str]:
+    """What stands in front of each act that is joined to a verb: "before you [commit it and] push", not "after you [fix the header] commit and push"."""
+    fronts, end = [], len(before)
+    for act in [*AN_ACT.finditer(before)][:-5:-1]:  # the last four
+        if not _JOINED.fullmatch(before, act.end(), end):
+            break
+        end = act.start()
+        fronts.append(before[:end])
+    return fronts
+
+
+def _set_by_another(front: str) -> bool:
+    """The words right in front of a verb make it no order: somebody else will do it, or "to" belongs to something that is no wish."""
+    to, thing = _BEFORE_TO.search(front), _THING_TO.search(front)
+    if thing and not _BY_MEANS_OF.search(front[:thing.start()]) or _THEY_WILL.search(front):
+        return True
+    return bool(to and to["front"].strip()) and (not _ORDERS_TO.search(to["front"]) or bool(_OPEN.search(to["front"])))
+
+
+def doubted(clause: str, m: re.Match) -> str:
+    """"no": he is against it ("i dont think we should deploy") or never wanted it ("who told you to push"). "ask": it hangs on something ("ask me before you deploy"). "maybe": the
+    sentence says neither ("take a backup before you deploy")."""
+    before = clause[max(0, m.start() - _NEAR):m.start()]
+    fronts = [_SURE_TO.sub("", front) for front in (before, *_fronts(before))]
+    hit = next(filter(None, map(_DOUBTS.search, fronts)), None)
+    if not hit and any(x.start() < len(before) < x.end() for x in _LEFT_TO_ME.finditer(before + clause[m.start():m.end() + _NEAR])):
+        return "no"
+    if not hit:
+        return "maybe" if any(map(_set_by_another, fronts)) or fronts[0].endswith(("you ", "u ")) and _YOU_DID.match(clause, m.end()) else ""
+    return "ask" if hit["ask"] else "maybe" if hit["maybe"] else "no"
+
+
 def is_order(clause: str, m: re.Match, agreed: bool = False) -> bool:
     """``agreed``: he says "do it" behind what somebody wants: "the client wants to delete the old rows, do it"."""
     before, word, rest = clause[max(0, m.start() - _NEAR):m.start()], m.group(), clause[m.end():m.end() + _NEAR]
-    if word.endswith("ed"):
+    others = (_ABLE, _ONCE, _THEY_MAY, _I_WILL, _I_SAY_WHAT_I_DO, _EXPLAINS, *(() if agreed else (_THEY_WANT,)))
+    if any(p.search(front) for front in _fronts(before) for p in others) or doubted(clause, m) or _LAST_TIME.match(rest) or _MYSELF.match(rest):
+        return False
+    if word.endswith("ed") and word != "seed":
         return bool(_PASSIVE.search(before)) and not _MAY_BE.search(before)
     if _EXPLAINS.search(before) or word == "cleanup" and not _CLEANS_UP.search(before) or word.endswith("es") and _IT_DOES.search(before):
         return False
     if word != "cleanup" and word not in ONLY_NOUNS and _noun(before, word, rest):
         return False
     theirs = _THEY_DO.search(before)
-    return not (theirs and not theirs["of"] or any(p.search(before) for p in (_I_SAY_WHAT_I_DO, _I_WILL, _THEY_MAY, _ABLE, *(() if agreed else (_THEY_WANT,)))))
+    return not (theirs and not theirs["of"] or any(p.search(before) for p in (_I_SAY_WHAT_I_DO, _I_WILL, _ONCE, _THEY_MAY, _ABLE, *(() if agreed else (_THEY_WANT,)))))
 
 
 def thing(clause: str, m: re.Match) -> str:
@@ -121,4 +200,4 @@ def thing(clause: str, m: re.Match) -> str:
     return rest[:ends.start() if ends else None]
 
 
-__all__ = ["FAULT", "ONLY_NOUNS", "is_order", "thing", "without_faults"]
+__all__ = ["ACTS", "AN_ACT", "FAULT", "ONLY_NOUNS", "doubted", "is_order", "thing", "without_faults"]

@@ -46,8 +46,10 @@ _ENTRIES = (r"(?:users?|accounts?|entry|entries|rows?|records?|roles?|counts?|to
 _IN_LIVE_DATA = re.compile(rf"\b{_ENTRIES}\b(?=.{{0,120}}\b(?:prod|production|(?:in|on|from) live|live (?:data|db|database|system|app))\b)|\b(?:prod|production|(?:in|on|from) live|live (?:data|db|database|system|app))\b(?=.{{0,120}}\b{_ENTRIES}\b)")
 DATA = re.compile(r"\b(?:data|db|databases?|collections?|tables?|rows?|records?|entry|entries|mongo\w*|postgres\w*|redis|seed|backfill|migrat\w*|duplicates?|insert|import)\b")
 
+_FOR_HIM = r" (?:me|us)\b(?! (?:(?:the|an?|full|root|super|my) )*(?:access|permissions?|admins?|rights?|roles?|owners?)\b)"  # "give me the url of the server", not "give me access to it"
+_A_TEXT = r" (?:(?:an?|the|one|short|small|detailed|proper) )*(?:plans?|scripts?|reports?|lists?|notes?|docs?|documents?|drafts?|summary)\b"  # "make a list of what runs in production"
 WORK = re.compile(
-    r"\b(?:forward|redirect|route|split|pin|limit|pause|resume|reserve|allocate|set|set ?up|send|make|add|giv(?:e|ing)|assign|(?:updat|upgrad|chang|mov|migrat|creat|configur|rotat|enabl|renam)(?:e|ed|ing)|(?:fix|adjust|connect|install)(?:ed|ing)?"
+    rf"\b(?:forward|redirect|route|split|pin|limit|pause|resume|reserve|allocate|set|set ?up|(?:send|make|giv(?:e|ing)|creat(?:e|ed|ing))(?!{_FOR_HIM}|{_A_TEXT})|add|assign|(?:updat|upgrad|chang|mov|migrat|configur|rotat|enabl|renam)(?:e|ed|ing)|(?:fix|adjust|connect|install)(?:ed|ing)?"
     r"|modify|edit|sync(?:ing)?|correct(?= (?:it|them|the|this|that|these|those|all|my|our|every\w*)\b)|host|put|upload|copy|apply|point|map|renew|restore|import|insert|seed|backfill|switch|increase|reduce|tune|finish|complete"
     r"|(?:open|close|allow|block|expose|whitelist) (?:\w+ ){0,3}(?:ports?|ips?|firewall|access)|do (?:it|this|that|the same|same))\b"
     r"|^\W*(?=.*\b(?:as well|also|too)\b)(?:(?:and|also|then|please|the|same|yes|ok|now)\s+)*(?:in|on|for|at|prod|production)\b")  # "and on the server as well"
@@ -72,7 +74,7 @@ _SYSTEM = r"(?:servers?|vps|hosts?|hosting|coolify|machine|instance|infra(?:stru
 _MOVES = r"\b(?:mov|migrat|shift|transfer|switch)(?:e|ing|ring)?\b (?:[\w']+ ){0,14}?"
 _OPERATION = re.compile(
     rf"{_MOVES}(?:vps\b|hosting\b|coolify\b|contabo\b|infra(?:structure)?\b(?![- ]?ai)|(?:from|to|into) (?:the |my |our |this |that )?(?:old|new|other|another|second) {_SYSTEM})"
-    r"|\b(?:do|make|run|start|finish|complete|continue|perform)\w* (?:[\w']+ ){0,6}?(?:migration|cut ?over|switch ?over)\b(?! (?:scripts?|files?|code|plan|docs?|tests?|pages?)\b)"
+    rf"|\b(?:do(?:ing)?|make(?!{_A_TEXT})|(?:run|start|finish|complete|continue|perform)\w*) (?:[\w']+ ){{0,6}}?(?:migration|cut ?over|switch ?over)\b(?! (?:scripts?|files?|code|plan|docs?|tests?|pages?)\b)"
     r"|\bcut ?over to\b|\bset(?:ting)? ?up (?:[\w']+ ){0,4}(?:(?:new|other|second) (?:\w+ )?servers?|vps|coolify)\b|(?<!no )(?<!zero )(?<!any )(?<!less )(?<!without )(?<!avoid )(?<!minimal )\bdowntime\b")
 # "move all the things from the old to the new": of a whole system, not "move the functions from the old file to the new one"
 _FROM_OLD_TO_NEW = re.compile(rf"{_MOVES}(?:from|to|into) (?:the |my |our )?(?:old|new)(?: ones?)?(?= to\b|\W*$)")

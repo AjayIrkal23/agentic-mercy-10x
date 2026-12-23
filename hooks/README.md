@@ -50,6 +50,15 @@ read point by point (`lib/answers.py`).
 push or deploy", "deploy it, but not now". "Dont stop the app and delete the db" is no order either. "Dont wait, push it" and "dont touch the db just restart the api" stay orders. A bare "stop", "wait" or
 "hold on" puts every older order on hold until he gives it again or says "continue"; "leave it" and "not now" do so too, unless they answer a question of Claude's about something else.
 
+**What he holds back opens nothing either (`lib/on_hold.py`, `lib/verb_use.py`).** "Ask me before you deploy", "only after my ok", "deploy it tomorrow", "i dont think we should deploy", "why did you deploy it" and "deploy
+mat karo" name the act and order nothing, and an older order does not count behind them. Where he wants to be asked, a gate puts its question. "Take a backup before you deploy" says how, and the order stands. "Tonight"
+waits until six in the evening, and said at night it is now.
+
+**An order for dev opens no production (`lib/places.py`).** "Push all the changes to dev" is no word for `main`, and "deploy to dev and dont deploy to prod" orders one of the two. An order that names no place reaches both.
+
+**"Dont push" and "dont commit" hold for every push and every commit (`lib/git_bans.py`)**, to a dev branch and from the main session too, until he takes them back or the task is over. The refusal quotes him. Without such
+a word a push to dev and a commit of the main session need none. "Dont commit the env file" is about a file.
+
 **While he is there, a gate asks him instead of refusing.** For `release`, `change`, `rows`, `stop` and a push to a live branch he sees one line with what would happen
 and where, and his click counts like his word: for that kind, until his next task (`owner_word.answer`). He is there when his last message is younger than eight minutes
 (`turns.is_there`) and does not say that he leaves. When he is away, and for an agent or a `claude -p`, it is a refusal, or the work would stand still until he is back.

@@ -1,7 +1,7 @@
 """owner_word.py: did the owner ask for this kind of change, and does his word still hold?
 
 For the gates in front of what has no undo or runs in production. They stay closed until his own words open them. `asked(payload, kind)` reads his messages
-newest first: one that asks for the change opens the gate, one that forbids it or only says "wait" closes it (`bans.py`). What a sentence orders: `order_words.py`.
+newest first: one that asks for the change opens the gate, one that forbids it (`bans.py`) or says "wait", "tomorrow" or "ask me first" (`on_hold.py`) closes it. What a sentence orders: `order_words.py`.
 
 Only what he typed himself is an order (`typed_text.py`). "Yes do it" and "delete them" take their object from what Claude had just written, without what it
 quotes. A pasted text is an offer when his words beside it are nothing but "yes do it" or "do this"; a mail or a chat is not even then. Short copies carry no
@@ -24,9 +24,9 @@ from functools import lru_cache
 from typing import Iterator
 
 from lib import gate_state, turns
-from lib.answers import pairs
-from lib.bans import goes_on, halts
+from lib.answers import pairs, sent_back
 from lib.live_words import WORK_KINDS, about
+from lib.on_hold import GO_ON_ALONE, IS_AWAY, goes_on, halts
 from lib.order_scope import covers, of_the_points
 from lib.order_words import DEV, PROD, asks_him, goes_ahead, offers, reads, refuses, says_do_so, waits
 from lib.prompt_text import clauses, fix_spelling, moves, own_words, plain
@@ -44,23 +44,8 @@ _DOES = re.compile(r"\b(?:make|fix|add|change|check|look|build|create|write|test
                    r"|design|convert|replace|split|sort|hide|align|refactor|clean)\b")
 _WANTS_TO_KNOW = re.compile(r"\b(?:tell|guide|explain|inform|remind) (?:to )?(?:me|us)\b|\blet me know\b")
 _ASKS_FIRST = re.compile(r"\W*(?:(?:and|so|ok|now|also) )*(?:what|which|where|how|why|who)\b")  # not "when i apply the logo it is gone"
-_LEAVES = (r"\b(?:i am|i'm|im|i will be|i'll be) (?:not (?:in front|at (?:the|my)|here|near|home|available)|away|out\b(?! of)|off(?:line)?\b|leaving|sleeping|asleep|afk|driving|travel\w*|going (?:home|out|offline|to (?:bed|sleep)))\b"
-           r"|\bgo(?:ing)? ?to (?:sleep|bed)\b|\b(?:want|need) to sleep\b|\bgood ?night\b|\bdone by you\b|\b(?:don'?t|do not|no need to) (?:ask|wait)\b")
-_IS_AWAY = re.compile(_LEAVES)
-_GO_ON_ALONE = re.compile(_LEAVES + r"|\bwhatever (?:has|have|needs?|is|you|it)\b|\b(?:by|on) your ?(?:self|own)\b|\b(?:don'?t|do not) stop\b|\bkeep (?:going|working)\b")
 # `2>/dev/null`, `npm ci --omit=dev` and `npm run dev` name no server
 _NO_NAME = re.compile(r"(?<![\w.~-])/dev/[\w/.-]+|--(?:save-|no-|(?:omit|only|include|group|extra)[= ])?dev\b|\b(?:npm|pnpm|yarn|bun)(?: run)? dev\b")
-
-
-def _sent_back(message: turns.Message) -> tuple[str, str]:
-    """(his own part, the sentences of Claude's last message that he sent back): one of the things it had offered. Eight words or more, else it is chance; five behind another one."""
-    before = " ".join(re.findall(r"\w+", message.said_before.lower()))
-    own, back, last = [], [], None
-    for sentence in re.split(r"(?<=[.?!\n])\s+", message.text[:20_000]) if before else ():
-        words = re.findall(r"\w+", sentence.lower())
-        last = back if len(words) > (4 if last is back else 7) and " ".join(words) in before else own
-        last.append(sentence)
-    return ("\n".join(own), "\n".join(back)) if back else (message.text, "")
 
 
 def _starts_work(message: turns.Message, kind: str = "") -> bool:
@@ -68,7 +53,7 @@ def _starts_work(message: turns.Message, kind: str = "") -> bool:
     be done by you". Deletions, secrets and money close with any longer message."""
     if moves(message.text) != "new" or kind and kind not in ASKED_ABOUT:
         return moves(message.text) == "new"
-    return not all(asks or _WANTS_TO_KNOW.search(part) or _GO_ON_ALONE.search(part) or _ASKS_FIRST.match(part) and not _DOES.search(part)
+    return not all(asks or _WANTS_TO_KNOW.search(part) or GO_ON_ALONE.search(part) or _ASKS_FIRST.match(part) and not _DOES.search(part)
                    for part, asks in clauses(plain(own_words(message.text))))
 
 
@@ -77,7 +62,7 @@ def _agrees(message: turns.Message, own: str, kind: str, context: str, target: s
     or a text about work on something live with "do this"."""
     if goes_ahead(own) and offers(context, kind, target):
         return True
-    back = _sent_back(message)[1]
+    back = sent_back(message.text, message.said_before)[1]
     if back and (says_do_so(own) or not own.strip() and "?" in message.said_before[-300:]) and (  # "Which one?" - the text of B, and nothing else
             about(back, kind) or kind in ("stop", "delete") and reads(fix_spelling(unquoted(back)), kind, target=target, given=True) == "yes"):
         return True
@@ -96,8 +81,8 @@ def _puts_on_hold(own: str, kind: str, question: str, target: str) -> bool:
 
 
 def _words(messages: list[turns.Message], kind: str, target: str, command: str = "") -> Iterator[tuple[str, int]]:
-    """("yes" or "no", which message) for each one that says something about this kind of change, the newest first. ``command``: what the call runs; an order that names
-    something else is no word for it (`order_scope.py`)."""
+    """("yes", "no" or "ask", which message) for each one that says something about this kind of change, the newest first. "Ask": not now, or not without him. ``command``: what
+    the call runs; an order that names something else is no word for it (`order_scope.py`)."""
     resumed = False  # "wait", and then "ok continue"
     for i, message in enumerate(messages):
         lifted, resumed = resumed, False
@@ -106,11 +91,13 @@ def _words(messages: list[turns.Message], kind: str, target: str, command: str =
             yield verdict, i
             continue
         message = message._replace(text=text) if points else message
-        his = _sent_back(message)[0]
+        his = sent_back(message.text, message.said_before)[0]
         own = own_words(asks_about(his)[0] if kind in NO_UNDO else his)
         context = (message.said_before or "\n".join(f"{typed(m.text)}\n{m.said_before}" for m in messages[i + 1:i + 2]))[-1500:]
         verdict, question, resumed = reads(own, kind, context, message.answer, target), message.asked[-1500:] or context, goes_on(own)
-        if verdict == "no" or not verdict and (refuses(own) and offers(question, kind) or not lifted and _puts_on_hold(own, kind, question, target)):
+        if verdict == "ask":
+            yield "ask", i
+        elif verdict == "no" or not verdict and (refuses(own) and offers(question, kind) or not lifted and _puts_on_hold(own, kind, question, target)):
             yield "no", i
         elif verdict or _agrees(message, own, kind, question, target):
             if not command or covers(own if len(own.split()) > FEW and verdict else f"{own}\n{typed(message.text)}\n{question}", command):
@@ -145,7 +132,7 @@ def opened_by(messages: list[turns.Message], kind: str, used: dict | None = None
     that he still waits for. ``used``: when a word (by the time of its message) was first acted on; the orders before it are done with it. ``target``: see `target_of`."""
     done = None
     for said, at in _words(messages, kind, target, command):
-        if said == "no":
+        if said != "yes":
             return None
         done = min(filter(None, (done, (used or {}).get(_stamp(messages[at])))), default=None)
         if _holds(messages, at, kind, done, target):
@@ -208,7 +195,7 @@ def ask(payload: dict, key: str) -> bool:
     """A gate may put its question now, and it is remembered for `clicked`. False when nobody is there to answer. ``key``: a kind of change, or what a gate asks about,
     such as the name of a file."""
     call = str(payload.get("tool_use_id") or "")
-    if not call or not turns.is_there(payload) or any(_IS_AWAY.search(plain(own_words(m.text))) for m in _his(payload)[:1]):
+    if not call or not turns.is_there(payload) or any(IS_AWAY.search(plain(own_words(m.text))) for m in _his(payload)[:1]):
         return False
     notes, put = _questions(payload, key)
     return gate_state.save(str(payload.get("session_id") or ""), "questions", {**notes, key: dict([*put.items(), (call, time.time())][-20:])}) or True
@@ -222,7 +209,7 @@ def clicked(payload: dict, key: str, target: str = "") -> bool:
         asked_at = datetime.fromtimestamp(at, timezone.utc)
         since = [m for m in messages if m.when and m.when > asked_at]
         said = next(_words(since, key, target), ("",))[0] if key in ASKED_ABOUT else ""
-        if said != "no" and _holds([*since, turns.Message(asked_at, "yes", "", True)], len(since), key, at, target) and turns.was_run(path, call):
+        if said not in ("no", "ask") and _holds([*since, turns.Message(asked_at, "yes", "", True)], len(since), key, at, target) and turns.was_run(path, call):
             return True
     return False
 
@@ -239,11 +226,11 @@ def answer(payload: dict, kind: str, target: str | None = None, click: bool = Tr
     return "yes" if clicked(payload, kind, target) else "ask" if ask(payload, kind) else "no"
 
 
-def refused(payload: dict, kind: str, target: str | None = None) -> bool:
-    """His newest word about this kind of change is a no: "don't deploy yet". A bare "wait" counts until his next words about the work."""
+def refused(payload: dict, kind: str, target: str | None = None, or_ask: bool = False) -> bool:
+    """His newest word about this kind of change is a no: "don't deploy yet". A bare "wait" counts until his next words about the work. ``or_ask``: also "ask me before you deploy"."""
     messages = _his(payload)
     said, at = next(_words(messages, kind, target_of(payload) if target is None else target), ("", 0))
-    return said == "no" and not (halts(own_words(messages[at].text)) and any(moves(m.text) for m in messages[:at] if not m.answer))
+    return or_ask and said == "ask" or said == "no" and not (halts(own_words(messages[at].text)) and any(moves(m.text) for m in messages[:at] if not m.answer))
 
 
 __all__ = ["answer", "ask", "asked", "clicked", "of_the_task", "opened_by", "refused", "target_of"]

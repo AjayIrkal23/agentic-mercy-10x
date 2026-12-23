@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.0.6 2026-12-23 An order for dev opens no production
+
+- **Please update.** "Push all the changes to dev" and "deploy to dev and dont deploy to prod" also opened `main` and production, because "all" and the second "prod" counted as an order.
+- "Ask me before you deploy", "deploy it tomorrow", "i dont think we should deploy" and "why did you deploy it" name a deploy and order none. Where you want to be asked, you are asked.
+- "Dont push" and "dont commit" now hold for every push and every commit of the task, to a dev branch too, until you take them back.
+
 ## v6.0.5 2026-12-23 "Do not deploy it" means no
 
 - **Please update.** "Do not deploy it", "dont deploy" and "do NOT delete the database" could open the gate in front of a deploy or a deletion, because the "do" was read as

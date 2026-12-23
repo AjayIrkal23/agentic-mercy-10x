@@ -16,7 +16,7 @@ import pytest
 HOOKS = Path(__file__).resolve().parents[1]
 if str(HOOKS) not in sys.path:
     sys.path.insert(0, str(HOOKS))
-from lib import bans, owner_word, turns  # noqa: E402
+from lib import bans, on_hold, owner_word, turns  # noqa: E402
 from lib.answers import pairs  # noqa: E402
 from lib.order_scope import of_the_points  # noqa: E402
 from lib.order_words import goes_ahead, reads, refuses, says_do_so  # noqa: E402
@@ -152,19 +152,21 @@ def gate(monkeypatch, tmp_path, file, tool, args, *said):
 
 def test_through_the_real_gates(monkeypatch, tmp_path):
     deploy, settings = {"command": "ssh root@web.example 'docker compose up -d'"}, {"file_path": str(Path.home() / ".claude/settings.json"), "content": "{}"}
-    assert [gate(monkeypatch, tmp_path, "production-gate.py", "Bash", deploy, *said) for said in (("deploy it",), ("do not deploy it",), ("deploy it", "do nt deploy it yet"), ("deploy it", "wait"), ("hold on, do not deploy",))] == ["allow", *["deny"] * 4]
+    assert [gate(monkeypatch, tmp_path, "production-gate.py", "Bash", deploy, *said) for said in (("deploy it",), ("do not deploy it",), ("deploy it", "do nt deploy it yet"), ("deploy it", "wait"), ("hold on, do not deploy",), ("i dont think we should deploy",))] == ["allow", *["deny"] * 5]
+    assert [gate(monkeypatch, tmp_path, "production-gate.py", "Bash", deploy, *said) for said in (("deploy it", "ask me before you deploy"), ("deploy it tomorrow",))] == ["ask", "ask"]
+    assert gate(monkeypatch, tmp_path, "production-gate.py", "Bash", {"command": "ssh root@web.example 'docker volume rm app_data'"}, "ask me before you delete the volume") == "deny"  # a deletion is never a click
     named = "change the model in `.claude/settings.json`"
     names = [("change the model in .claude/settings.json",), ("do not change .claude/settings.json",), (named.replace("`", ""), "dont touch .claude/settings.json")]
     assert [gate(monkeypatch, tmp_path, "settings-protection-gate.py", "Write", settings, *said) for said in names] == ["allow", "ask", "ask"]
 
 
-@pytest.mark.parametrize("word", ["dont ", "dont you ", "dont commit, ", "not now, ", "stop doing ", "wait, ", "do nt ", "dont\n", "deploy it not yet ", "skip the ", "a", "please "])
+@pytest.mark.parametrize("word", ["dont ", "dont you ", "dont commit, ", "not now, ", "stop doing ", "wait, ", "do nt ", "dont\n", "deploy it not yet ", "skip the ", "a", "please ", "deploy it and ", "deploy it, ", "ask me before you deploy, ", "tomorrow deploy, ", "leave the push "])
 def test_the_time_grows_with_the_text(word):
     def seconds(length):
         text, began = own_words(word * (length // len(word))), time.perf_counter()
         bans.one_spelling.cache_clear()
         for kind in ("release", "delete", "secret"):
             reads(text, kind, target="prod")
-        bans.halts(text), bans.taken_back(text), bans.split_ban(text)
+        on_hold.halts(text), on_hold.taken_back(text), on_hold.puts_off(text), bans.split_ban(text)
         return time.perf_counter() - began
     assert min(seconds(40_000) for _ in range(3)) < 12 * min(seconds(10_000) for _ in range(3)) + 0.05

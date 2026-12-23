@@ -11,7 +11,7 @@ answer, and how to add a link: [`README.md`](README.md).
 | `settings-protection-gate.py` | files that grant permissions or wire these hooks |
 | `write-gate.py` | secrets files, live keys, lint configs |
 | `shell-write-gate.py` | a source file written through the shell, once per agent: rules with `paths:`, folder notes and the checks after an edit come only with Read, Edit and Write |
-| `commit-gate.py`, `commit_docs_check.py` | commits by agents, a push to a live branch without his word, secrets and missing docs in a commit; reading git commands in any shell |
+| `commit-gate.py`, `commit_docs_check.py` | commits by agents, a push to a live branch without his word, any push or commit after his "dont push" or "dont commit", secrets and missing docs in a commit; reading git commands in any shell |
 | `search-gate.py` | a symbol searched as text in a completely indexed repository, once per agent |
 | `hookify-gate.py` | a repository's own rules, `.claude/hookify.*.local.md` |
 | `prompt_hook.py`, `prompt_hook.config.json` | each prompt: model mode, critical mark, running task (`state/<session>.turn.json`); at most three facts, and with work in the prompt the line that asks for `sequentialthinking` |

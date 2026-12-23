@@ -1,6 +1,6 @@
 {
  "_about": "What a machine needs so that everything in this package works. Read by installer/*.py. Versions of downloads stand in tools.lock.json, of Python tools in python/<id>.txt, of npm packages in node/package-lock.json; `installer/CLAUDE.md` explains the rules. Tokens: {PYTHON} {NODE} {NPM} {CLAUDE_DIR} {OLLAMA_URL} {BIN:<program>}. No secrets here.",
- "version": "6.0.5",
+ "version": "6.0.6",
  "dependencies": [
   {"id": "git", "source": "lock", "kind": "git", "systems": ["windows"], "min": "2.34", "needed": true, "note": "With its bash.exe, which Claude Code's Bash tool uses. Linux and macOS bring their own git."},
   {"id": "uv", "source": "lock", "bins": ["uv", "uvx"], "min": "0.13.4", "needed": true, "note": "Installs Python and the Python tools. Older than 0.13.4 trusts a stolen certificate authority (GHSA-hq85-5cpj-mr62)."},
