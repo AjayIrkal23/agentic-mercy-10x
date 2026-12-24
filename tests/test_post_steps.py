@@ -59,3 +59,43 @@ def test_what_ends_in_time_is_judged_by_its_code(step):
 
 def test_the_plan_starts_nothing(step):
     assert step(0, dry=True) == "WOULD-RUN" and not step.said.exists() and not (step.tools / "cache").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the launcher of the skill is a shell script there")
+def test_the_engine_of_the_design_check_comes_with_the_install_and_only_a_checked_one(machine, monkeypatch, tmp_path):
+    """The step of the manifest and the skill's own launcher, for real, with a folder of releases in the place of GitHub."""
+    import hashlib
+    import shutil
+
+    import deps
+    import places
+    import selfheal
+    from lib import impeccable_engine
+    skill = machine.claude / "skills" / "impeccable"
+    (skill / "scripts").mkdir(parents=True)
+    for name in ("impeccable", "VERSION"):
+        shutil.copy2(machine.root / "skills" / "impeccable" / "scripts" / name, skill / "scripts" / name)
+    for name in ("installer", "hooks"):
+        (machine.claude / name).symlink_to(machine.root / name)
+    version = (skill / "scripts" / "VERSION").read_text(encoding="utf-8").strip()
+    asset, engine = f"impeccable-{places.platform_key()}", f'#!/bin/sh\necho "impeccable-engine {version}"\n'.encode()
+    release = tmp_path / "releases" / f"engine-v{version}"
+    release.mkdir(parents=True)
+    (release / asset).write_bytes(engine)
+    (skill / "scripts" / "engine-checksums.txt").write_text(f"{version} {asset} {hashlib.sha256(engine).hexdigest()}\n", encoding="utf-8")
+    monkeypatch.setenv("IMPECCABLE_DOWNLOAD_BASE", (tmp_path / "releases").as_uri())
+    monkeypatch.setenv("PATH", f"{machine.bin}:/usr/bin:/bin")
+    for name in ("IMPECCABLE_BIN", "IMPECCABLE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    only = {"post_steps": [s for s in deps.load_manifest()["post_steps"] if s["id"] == "design-engine"]}
+
+    def install() -> str:
+        return dict(selfheal._post_steps(only, False, False))["design-engine"]
+    assert install() == "OK" and impeccable_engine.cached_binary(skill)
+    shutil.rmtree(release)
+    assert install() == "OK"  # nothing is loaded twice
+    shutil.rmtree(machine.home / ".impeccable")
+    release.mkdir()
+    (release / asset).write_bytes(engine + b"# another file\n")
+    said = install()
+    assert said.startswith("WARN(") and "checksum mismatch" in said and impeccable_engine.cached_binary(skill) is None

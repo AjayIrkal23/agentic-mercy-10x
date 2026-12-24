@@ -14,9 +14,12 @@ password, or as root, it installs `tmux` and the desktop's sound and notificatio
 ## Programs
 
 A copy you already have stays when it is new enough. Your `node` stays in any case; one older than 22.22.2 gets ours beside it, for these programs
-only. Ours are exact versions with a hash per system, in
+and the skills only. Ours are exact versions with a hash per system, in
 [`installer/tools.lock.json`](installer/tools.lock.json), [`installer/python/`](installer/python) and [`installer/node/`](installer/node). Only the
 Chromium and the two models are fetched by playwright and ollama themselves, without a hash of ours.
+
+The skills start such programs with `~/.claude/bin/mercy-run <command>`: our Node, and our FFmpeg where yours is older than 6.1 (Linux and Windows;
+on a Mac `brew upgrade ffmpeg`), come first on the PATH of that one command, and your own `node` and `ffmpeg` stay as they are.
 
 | Program | Without it |
 |---|---|
@@ -29,9 +32,16 @@ Chromium and the two models are fetched by playwright and ollama themselves, wit
 | osv-scanner | no weekly look for known holes in dependencies |
 | ffmpeg, the Higgsfield command | no video editing, no generated media |
 | ollama with two small models | search finds words only, not meaning |
+| mcp-excalidraw-server | no whiteboard |
 | tmux (needs `sudo`, the installer prints the line) | sessions are not reopened after a crash |
 
 Homebrew is used for `tmux` and `ffmpeg` on a Mac when it is there, and never installed.
+
+The skill ghost-editor also needs a Whisper command, which the installer does not bring: `uv tool install openai-whisper` (several GB).
+
+The whiteboard needs port 3939 on 127.0.0.1. It starts with the computer through a systemd user service on Linux, a LaunchAgent on macOS and a Run
+entry on Windows; on Linux without a systemd user manager (a container) the first `excalidraw-canvas` command starts it instead. When another program
+or another user of the computer holds the port, there is no board, and `check.py` says so. Two people on one computer cannot both have one.
 
 ## Steps only you can do
 
@@ -53,6 +63,7 @@ macOS; on Windows the health check says when others can read one.
 | `AGENTIC_MERCY_TOOLS_DIR=<folder>` | the programs go into `agentic-mercy-tools` inside that folder |
 | `CLAUDE_CONFIG_DIR=<folder>` | another place than `~/.claude` |
 | `AGENTIC_MERCY_SKIP_BASE_TOOLS=1` | no downloads: only files, settings and checks |
+| `AGENTIC_MERCY_WHITEBOARD=off` | no whiteboard; in `settings.user.json`, `env`, it lasts |
 
 `./install.sh --ci` shows a plan: it renders the settings and checks everything, and only lists what would reach the network or the rest of the
 machine.

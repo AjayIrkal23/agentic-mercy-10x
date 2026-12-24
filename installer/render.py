@@ -89,6 +89,16 @@ def machine_limits(total_mb: int, cores: int = 0) -> dict[str, str]:
     return {**limit, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": str(agents), "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": str(agents)}
 
 
+def v5_limits() -> dict[str, str]:
+    """What version 5 wrote into ``settings.user.json`` by itself, on Linux, for this machine. Left there it beats ``machine_limits``."""
+    total = detect.memory_mb() if detect.os_name() == "linux" else 0
+    if total <= 0:
+        return {}
+    agents = min(6, max(2, total // 5120))
+    return {"CLAUDE_CODE_TOOL_MEMORY_LIMIT": f"{max(total - 4096, total // 2)}M", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": str(agents),
+            "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": str(max(1, agents - 1))}
+
+
 def _tier() -> dict:
     try:
         from lib import plan_tier  # noqa: PLC0415
@@ -141,6 +151,8 @@ def last_render(out: Path) -> dict:
     for name in ("CLAUDE_CODE_PLUGIN_DIRS", "PLAYWRIGHT_MCP_OUTPUT_DIR"):  # paths of this machine
         if name in (live.get("env") or {}):
             base["env"][name] = live["env"][name]
+    # limits that version 5 computed are ours, not a change of the user: the merge lets today's take their place
+    base["env"].update({k: v for k, v in v5_limits().items() if (live.get("env") or {}).get(k) == v})
     return base
 
 

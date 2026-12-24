@@ -1,9 +1,9 @@
 """jcodemunch_config.py: the keys of ~/.code-index/config.jsonc the package depends on.
 
 With its own defaults jcodemunch offers six menu tools and caps an index at a size below the owner's repositories. The keys
-come from manifest.json ``jcodemunch_config.keys``: numbers are minimums (a larger cap on the machine stays), lists are
-minimum members, a map of texts gets the entries it lacks, everything else must match. Writes go only through ``jcodemunch-mcp config set``, its own validating
-editor that keeps comments; this module only reads the file.
+come from manifest.json ``jcodemunch_config.keys``, and ``SEARCH_QUERY`` below: numbers are minimums (a larger cap on the machine stays), lists are
+minimum members, a map of texts (also of maps of texts) gets the entries it lacks, everything else must match. Writes go only through
+``jcodemunch-mcp config set``, its own validating editor that keeps comments; this module only reads the file.
 """
 
 from __future__ import annotations
@@ -23,6 +23,10 @@ NAME = "jcodemunch-config"
 _STRING = r'"(?:\\.|[^"\\])*"'
 _COMMENTS = re.compile(_STRING + r"|//[^\n]*|/\*.*?\*/", re.S)
 _TRAILING_COMMAS = re.compile(_STRING + r"|,(?=\s*[}\]])")
+# `compact_schemas` publishes search_symbols without `semantic`, `semantic_only` and `semantic_weight`, so no agent searched by meaning. The full schemas cost
+# about 2,000 tokens more in every session and agent; the server takes the three although they are not listed, so this sentence about them is enough (about 60).
+SEARCH_QUERY = ("Search query (matches symbol names, signatures, summaries, docstrings). If the code may use other words than yours, add semantic_only=true to "
+                "search by meaning, or semantic=true (semantic_weight 0-1) to mix both; the first such search of a repository computes its vectors.")
 
 
 def config_path() -> Path:
@@ -39,8 +43,17 @@ def load_jsonc(text: str) -> dict:
 def required() -> dict:
     keys = (deps.load_manifest().get("jcodemunch_config") or {}).get("keys") or {}
     home = str(Path.home())
-    return {k: [home if x == "{HOME}" else x for x in v] if isinstance(v, list) else v
-            for k, v in keys.items()}
+    return {"descriptions": {"search_symbols": {"query": SEARCH_QUERY}},
+            **{k: [home if x == "{HOME}" else x for x in v] if isinstance(v, list) else v for k, v in keys.items()}}
+
+
+def _texts(value) -> bool:
+    return isinstance(value, str) or isinstance(value, dict) and all(map(_texts, value.values()))
+
+
+def _filled(want: dict, have: dict) -> dict:
+    """``have`` with the texts of ``want`` that it lacks, also inside a map of its own."""
+    return {**want, **have, **{k: _filled(v, have[k]) for k, v in want.items() if isinstance(v, dict) and isinstance(have.get(k), dict)}}
 
 
 def changes(current: dict, want: dict) -> dict:
@@ -52,10 +65,10 @@ def changes(current: dict, want: dict) -> dict:
             have = have if isinstance(have, list) else []
             if missing := [x for x in val if x not in have]:
                 out[key] = have + missing
-        elif isinstance(val, dict) and all(isinstance(x, str) for x in val.values()):
+        elif isinstance(val, dict) and _texts(val):
             have = have if isinstance(have, dict) else {}
-            if set(val) - set(have):
-                out[key] = {**val, **have}
+            if (filled := _filled(val, have)) != have:
+                out[key] = filled
         elif isinstance(val, int) and not isinstance(val, bool) and isinstance(have, int):
             if have < val:
                 out[key] = val

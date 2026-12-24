@@ -2,11 +2,12 @@
 """session-ledger.py: which Claude Code sessions are alive (SessionStart / SessionEnd link).
 
   start   writes state/live-sessions/<sid>.json: {"sid","pid","cwd","transcript","tmux","scope","kind","boot_id","source","started",
-          "seen","ended":null,"restores":[times]}
+          "seen","ended":null,"restores":[times]}. When another process has the session open, `twin` keeps that one's entry, and a resume tells
+          him and Claude (lib/twin_session.py)
   end     removes the entry (SessionEnd has 1.5 s for all links); when that fails, marks it `ended`. A saved usage-limit stop goes too: he
           closed the session or its window and does not expect it back. It stays when the PC shuts down, which closes every window. The
-          entry stays when another process holds the same session, and when the memory guard stopped it (`<sid>.stopped` beside the entry,
-          until the next start), because then it has to come back.
+          entry stays when the memory guard stopped it (`<sid>.stopped` beside the entry, until the next start), because then it has to
+          come back; it goes over to another process that holds the same session.
 
 SessionEnd does not run on SIGKILL, so an entry whose pid is dead and whose `ended` is null is a session that nobody closed.
 scripts/restore_sessions.py imports this file and brings those back; the memory guard (hooks/tools/memwatch.py) reads the entries. A
@@ -24,7 +25,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import limit_resume  # noqa: E402
+from lib import limit_resume, twin_session  # noqa: E402
 from lib import platform as plat  # noqa: E402
 
 _SID_RE = re.compile(r"[^A-Za-z0-9._-]")
@@ -93,15 +94,23 @@ def _claude_pid() -> int | None:
         return None
 
 
-def is_live(e: dict, boot: str | None = None) -> bool:
-    """Not ended, the same boot, and its process is there."""
+def _alive(e: dict, boot: str | None) -> bool:
     pid = e.get("pid")
     if e.get("ended") is not None or not isinstance(pid, int) or isinstance(pid, bool):
         return False
-    boot = boot or plat.boot_id()
     if e.get("boot_id") and boot and e["boot_id"] != boot:
         return False
     return plat.pid_alive(pid)
+
+
+def _holders(e: dict | None, boot: str | None = None) -> list[dict]:
+    """The entry itself and its `twin`, as far as they are not ended, of the same boot, and their process is there."""
+    boot = boot or plat.boot_id()
+    return [one for one in (e, (e or {}).get("twin")) if isinstance(one, dict) and _alive(one, boot)]
+
+
+def is_live(e: dict, boot: str | None = None) -> bool:
+    return bool(_holders(e, boot))
 
 
 def _entries():
@@ -161,10 +170,10 @@ def amend(sid, known: dict, **fields) -> None:
     write_entry({**(read_entry(sid) or blank), **fields})
 
 
-def mode_start(payload: dict) -> None:
+def mode_start(payload: dict) -> dict:
     sid = payload.get("session_id")
     if plat.IS_WINDOWS or os.environ.get("CLAUDE_HOOK_DOCTOR") or not _UUID_RE.match(str(sid or "")):
-        return
+        return {}
     source = payload.get("source") or "startup"
     now = _now()
     new = {"sid": sid, "pid": _claude_pid(), "cwd": payload.get("cwd") or os.getcwd(), "transcript": payload.get("transcript_path"),
@@ -174,8 +183,13 @@ def mode_start(payload: dict) -> None:
     for k in ("started", "restores"):
         if old and old.get(k):
             new[k] = old[k]
+    # without its own number it cannot tell itself from another one; `/resume` inside a running program keeps the number
+    twin = next((e for e in _holders(old) if e["pid"] != new["pid"] and twin_session.holds(e)), None) if old and new["pid"] else None
+    if twin:
+        new["twin"] = {k: v for k, v in twin.items() if k != "twin"}
     mark_file(sid).unlink(missing_ok=True)
     write_entry(new)
+    return twin_session.said(twin, new["kind"]) if twin and source == "resume" else {}
 
 
 def _going_down() -> bool:
@@ -196,9 +210,11 @@ def mode_end(payload: dict) -> None:
     p = entry_path(sid)
     if p is None:
         return
-    entry, mine = read_entry(sid) or {}, _claude_pid()
-    if mine and entry.get("pid") != mine and is_live(entry):
-        return  # another process has the same session open
+    mine = _claude_pid()
+    other = next((e for e in _holders(read_entry(sid)) if mine and e["pid"] != mine), None)
+    if other:  # another process has the same session open: the entry is that one's now
+        write_entry({k: v for k, v in other.items() if k != "twin"})
+        return
     if payload.get("reason") in HIS_OWN_EXIT:
         mark_file(sid).unlink(missing_ok=True)
     limit = plat.state_dir() / f"{p.stem}{limit_resume.SUFFIX}"
@@ -216,14 +232,14 @@ def mode_end(payload: dict) -> None:
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    print("{}")
+    argv, answer = sys.argv[1:] if argv is None else argv, None
     try:
         payload = json.load(sys.stdin)
         if isinstance(payload, dict):
-            (mode_end if argv[:1] == ["end"] else mode_start)(payload)
+            answer = (mode_end if argv[:1] == ["end"] else mode_start)(payload)
     except Exception:  # noqa: BLE001 - fail open
         pass
+    print(json.dumps(answer or {}))
     return 0
 
 

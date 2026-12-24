@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -420,6 +421,37 @@ def test_python_without_rules_of_its_own_gets_the_mistakes_only(tmp_path, sessio
     assert check(root, "calc.py").kind == "test" and "--isolated" not in (root / "ran").read_text(encoding="utf-8").splitlines()[1]
     tool(root, "pytest", "E   ModuleNotFoundError: No module named 'numpy'\n1 error in 0.05s", 2, ".venv/bin")
     assert "numpy" in check(root, "calc.py").skipped[0]
+
+
+LATE = ("lint", "types", "test")  # the checks that passed already, so that only the security scan runs
+
+
+@posix
+def test_only_scripts_are_also_scanned_with_the_rules_for_web_servers(repo):
+    tool(repo, "semgrep", '{"results": [], "errors": []}', 0, ".venv/bin")
+    for name in ("src/auth.ts", "auth.py"):
+        put(repo / name, "x = 1\n")
+    check(repo, "src/auth.ts", done=LATE)
+    check(repo, "auth.py", done=LATE)
+    script, python = (line.split() for line in (repo / "ran").read_text(encoding="utf-8").splitlines())
+    assert "p/expressjs" in script and "p/default" in script
+    assert "p/expressjs" not in python and "p/default" in python
+
+
+@posix
+def test_the_real_rules_find_a_query_built_from_a_request(repo, tmp_path, monkeypatch):
+    """p/default alone says nothing about this, in Express and in Fastify."""
+    if not shutil.which("semgrep"):
+        pytest.skip("semgrep is not installed")
+    try:  # the rules come from the registry
+        urllib.request.urlopen(urllib.request.Request("https://semgrep.dev/c/p/expressjs", headers={"User-Agent": "semgrep"}), timeout=10).close()
+    except OSError:
+        pytest.skip("the semgrep registry does not answer")
+    monkeypatch.setenv("HOME", str(tmp_path))  # semgrep writes its settings there
+    put(repo / "src/auth.ts", "import { Pool } from 'pg';\nconst pool = new Pool();\n"
+        "export async function login(request: any) {\n  return pool.query(\"SELECT * FROM users WHERE name = '\" + request.query.name + \"'\");\n}\n")
+    result = check(repo, "src/auth.ts", done=LATE)
+    assert result.kind == "security" and "src/auth.ts:4" in result.failure and "SQL injection" in result.failure, result
 
 
 @posix

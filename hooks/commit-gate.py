@@ -233,7 +233,7 @@ def main() -> int:
     for args, directory in commits:
         root = repo_root(directory) if "--amend" not in args else None
         missing = missing_docs(root, args, bool(adds)) if root else []
-        if missing and gate_state.first_time(session, "commit-docs", command):
+        if missing and gate_state.first_time(session, "commit-docs", str(payload.get("as_written") or command)):
             return _deny("This repository keeps its docs next to the code, and this commit changes code without them: " + "; ".join(missing)
                          + ". The same commit passes when it is sent again, for a change that makes no doc wrong.")
     if pushes:

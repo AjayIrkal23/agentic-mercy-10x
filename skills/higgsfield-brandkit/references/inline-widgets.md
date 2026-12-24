@@ -9,7 +9,7 @@ Show every Brandkit review directly in chat when the client can render local ima
 1. Screenshot it to PNG with Playwright:
 
    ```bash
-   npx --yes playwright@1.62.1 screenshot \
+   ~/.claude/bin/mercy-run npx --yes playwright@1.62.1 screenshot \
      --viewport-size=1200,900 --wait-for-timeout=2000 --full-page \
      "file://$PWD/brandkit/reviews/<board>.html" \
      "$PWD/brandkit/reviews/<board>.png"

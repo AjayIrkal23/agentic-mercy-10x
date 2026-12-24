@@ -25,8 +25,13 @@ repository root in every MCP call: without it the server answers from the graph 
 ## Build a graph over something that is not code
 
 For a folder of PDFs, notes, pictures or recordings, when he asks for it. The installed package carries its own guide, always for the version
-that is installed: `skill.md` in the package folder (`uv tool dir`, then `graphifyy/**/graphify/skill.md`), with details in
-`skills/<platform>/references/` beside it. Read it and follow it, with these differences:
+that is installed. This prints its path, from the program that `command -v graphify` finds:
+
+```bash
+python3 -I -c "import os,subprocess,sys; sys.path.insert(0, os.path.expanduser('~/.claude/hooks')); from lib.tool_env import python_of; subprocess.run([python_of('graphify','graphifyy','graphify'), '-I', '-c', 'import graphify,pathlib; print(pathlib.Path(graphify.__file__).with_name(\'skill.md\'))'])"
+```
+
+Details are in `skills/<platform>/references/` beside that `skill.md`. Read it and follow it, with these differences:
 
 - No `install`, `hook install`, `claude install`, `--watch` or `--mcp`: they write settings of their own or keep running.
 - No API key is needed. Do not ask for one.

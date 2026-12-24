@@ -1,17 +1,17 @@
 {
  "_about": "What a machine needs so that everything in this package works. Read by installer/*.py. Versions of downloads stand in tools.lock.json, of Python tools in python/<id>.txt, of npm packages in node/package-lock.json; `installer/CLAUDE.md` explains the rules. Tokens: {PYTHON} {NODE} {NPM} {CLAUDE_DIR} {OLLAMA_URL} {BIN:<program>}. No secrets here.",
- "version": "6.0.7",
+ "version": "6.1.0",
  "dependencies": [
   {"id": "git", "source": "lock", "kind": "git", "systems": ["windows"], "min": "2.34", "needed": true, "note": "With its bash.exe, which Claude Code's Bash tool uses. Linux and macOS bring their own git."},
   {"id": "uv", "source": "lock", "bins": ["uv", "uvx"], "min": "0.13.4", "needed": true, "note": "Installs Python and the Python tools. Older than 0.13.4 trusts a stolen certificate authority (GHSA-hq85-5cpj-mr62)."},
-  {"id": "node", "source": "lock", "kind": "node", "min": "22.22.2", "needed": true, "note": "Runs the npm tools; `min` is the highest `engines` in node/package-lock.json. Whatever Node the user has stays their `node` (node_js.py)."},
+  {"id": "node", "source": "lock", "kind": "node", "min": "22.22.2", "needed": true, "note": "Runs the npm tools; `min` is the highest `engines` in node/package-lock.json. Whatever Node the user has stays their `node` (node_js.py); the skills reach a new enough one with bin/mercy-run."},
   {"id": "claude", "source": "lock", "kind": "claude", "min": "2.1.348", "needed": true, "note": "The floor. Claude Code updates itself above it."},
   {"id": "jcodemunch-mcp", "source": "pypi", "version": "1.108.543", "spec": ["jcodemunch-mcp[openai]==1.108.543"], "without": "the code index: symbols, callers and impact across a repository"},
   {"id": "jdocmunch-mcp", "source": "pypi", "version": "1.153.2", "spec": ["jdocmunch-mcp[openai]==1.153.2"], "without": "search in large documentation folders"},
   {"id": "graphifyy", "source": "pypi", "version": "0.9.130", "spec": ["graphifyy[mcp]==0.9.130", "mcp==1.30.0"], "bin": "graphify", "bins": ["graphify"], "without": "the map of how modules connect", "note": "The builder and the server share one environment; hooks/graphify_launcher.py runs its interpreter."},
   {"id": "semgrep", "source": "pypi", "version": "1.189.0", "spec": ["semgrep==1.189.0"], "bins": ["semgrep", "pysemgrep"], "note": "It starts `pysemgrep` by name: without our link an older copy on the PATH answers instead.","not_for": {"darwin-x64": "semgrep has no build for Intel Macs after 1.182.1"}, "without": "the security scan of changed files"},
   {"id": "ruff", "source": "pypi", "version": "0.17.7", "spec": ["ruff==0.17.7"], "min": "0.12.0", "without": "the check of changed Python files"},
-  {"id": "npm-tools", "source": "npm", "commands": {"pyright": "pyright/index.js", "pyright-langserver": "pyright/langserver.index.js", "typescript-language-server": "typescript-language-server/lib/cli.mjs", "tsc": "typescript/bin/tsc", "higgsfield": "@higgsfield/cli/bin/higgsfield.js"}, "scripts": ["@higgsfield/cli/install.js"], "without": "language servers, browser tests, Higgsfield assets", "note": "typescript stays at 6: version 7 has no tsserver, which the language server drives."},
+  {"id": "npm-tools", "source": "npm", "commands": {"pyright": "pyright/index.js", "pyright-langserver": "pyright/langserver.index.js", "typescript-language-server": "typescript-language-server/lib/cli.mjs", "tsc": "typescript/bin/tsc", "higgsfield": "@higgsfield/cli/bin/higgsfield.js"}, "scripts": ["@higgsfield/cli/install.js"], "without": "language servers, browser tests, Higgsfield assets, the whiteboard", "note": "typescript stays at 6: version 7 has no tsserver, which the language server drives. mcp-excalidraw-server is the whiteboard (MIT, no install scripts; installer/excalidraw_run.py starts it); its @modelcontextprotocol/server is raised to 2.3.1 because 2.0.0 has four published advisories. parse5 7.3.0 and zod 3.25.76 stay: the fixed versions do not fit, and the advisories are crashes by hostile input."},
   {"id": "gopls", "source": "go", "version": "0.25.0", "min": "0.23.0", "module": "golang.org/x/tools/gopls", "probe": ["version"], "only_if": "go", "without": "Go type errors right after an edit"},
   {"id": "golangci-lint", "source": "lock", "min": "1.0.0", "only_if": "go", "without": "the check of changed Go files", "note": "Any version the user has stays: 2.x does not read a 1.x config."},
   {"id": "gh", "source": "lock", "min": "2.80.0", "without": "pull requests, releases and CI results from GitHub"},
@@ -19,7 +19,7 @@
   {"id": "ast-grep", "source": "lock", "bins": ["ast-grep"], "min": "0.51.0", "without": "definitions and outlines in repositories without an index"},
   {"id": "lightpanda", "source": "lock", "min": "1.0.5", "probe": ["version"], "without": "the small headless browser (the full one still works)"},
   {"id": "osv-scanner", "source": "lock", "min": "2.7.0", "without": "the weekly look for known holes in dependencies"},
-  {"id": "ffmpeg", "source": "lock", "bins": ["ffmpeg", "ffprobe"], "probe": ["-version"], "min": "4.4", "without": "video and audio editing"},
+  {"id": "ffmpeg", "source": "lock", "bins": ["ffmpeg", "ffprobe"], "probe": ["-version"], "min": "4.4", "skill_min": "6.1", "without": "video and audio editing", "note": "A copy of the user from `min` on stays their `ffmpeg`. Below `skill_min` (what skills/ffmpeg-skill takes) ours is unpacked beside it, on no PATH, for bin/mercy-run."},
   {"id": "ollama", "source": "lock", "kind": "ollama", "min": "0.32.0", "without": "search by meaning and code summaries"}
  ],
  "ollama_models": ["all-minilm", "qwen2.5-coder:3b"],
@@ -37,7 +37,8 @@
   {"name": "semgrep", "alwaysLoad": true, "needs": "semgrep", "ours": "semgrep mcp", "entry": {"command": "{BIN:semgrep}", "args": ["mcp"], "env": {"SEMGREP_MCP_DISABLE_TRACING": "true", "SEMGREP_FINDINGS_DISABLED": "true", "SEMGREP_SCAN_SUPPLY_CHAIN_DISABLED": "true", "SEMGREP_SCAN_WITH_CUSTOM_RULE_DISABLED": "true", "SEMGREP_RULE_SCHEMA_DISABLED": "true", "GET_SUPPORTED_LANGUAGES_DISABLED": "true", "GET_ABSTRACT_SYNTAX_TREE_DISABLED": "true","SEMGREP_MCP_ALLOW_SCAN_OUTSIDE_WORKSPACE": "true"}}, "note": "Since 1.183 it refuses files outside the session's folder; sessions here often start elsewhere."},
   {"name": "playwright", "alwaysLoad": false, "ours": "npx -y @playwright/mcp@\\d|npm/[0-9a-f]+/node_modules/@playwright/mcp/", "entry": {"command": "{NODE}", "args": ["{NPM}/@playwright/mcp/cli.js", "--browser", "chromium"]}, "note": "The real browser: pixels, layout, and the only one on Windows. Its browser build comes with the post step."},
   {"name": "lightpanda", "alwaysLoad": false, "systems": ["linux", "darwin"], "needs": "lightpanda", "ours": "lightpanda mcp", "entry": {"command": "{BIN:lightpanda}", "args": ["mcp", "--watchdog-ms", "600000"], "env": {"LIGHTPANDA_DISABLE_TELEMETRY": "true"}}, "note": "Without the option a page that hangs for 30 seconds, as on a computer out of memory, costs a full core until the session ends, and no script runs in it any more (measured with 1.0.9 on 2026-12-22: 99.9 % of a core, with the option 0.0 %). Its watchdog stops the page's scripts for good, and the waiting loop keeps asking for a timer that can never run."},
-  {"name": "openart", "alwaysLoad": false, "ours": "mcp\\.openart\\.ai", "entry": {"type": "http", "url": "https://mcp.openart.ai/mcp"}, "login": "/mcp in Claude Code"}
+  {"name": "openart", "alwaysLoad": false, "ours": "mcp\\.openart\\.ai", "entry": {"type": "http", "url": "https://mcp.openart.ai/mcp"}, "login": "/mcp in Claude Code"},
+  {"name": "excalidraw", "alwaysLoad": false, "ours": "installer/excalidraw_run\\.py", "entry": {"command": "{PYTHON}", "args": ["{CLAUDE_DIR}/installer/excalidraw_run.py"]}, "note": "The local whiteboard. The launcher runs it on the package's Node by path, never through npx, which would open a second board on port 3000 without the guard. Registered only where the package set the board up (excalidraw_setup.blocked)."}
  ],
  "plugins": {
   "marketplaces": [
@@ -87,6 +88,7 @@
  },
  "post_steps": [
   {"id": "browser", "cmd": ["{NODE}", "{NPM}/@playwright/mcp/cli.js", "install-browser", "chrome-for-testing", "--no-remove"], "network": true, "note": "The browser build of exactly this playwright version; other projects' browsers stay."},
+  {"id": "design-engine", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/installer/sources.py"], "network": true, "note": "The engine of the skill impeccable, fetched and checked by its own launcher. hooks/ui-quality-autorun.py only measures with one that is there."},
   {"id": "plan-tier", "cmd": ["{PYTHON}", "{CLAUDE_DIR}/hooks/plan-tier-detect.py", "--quiet"], "note": "Which plan the login has decides the models."}
  ],
  "human_only": ["Run `claude` once and sign in.", "In Claude Code, run /mcp and authorize openart (images and video). Higgsfield is a connector you switch on at claude.ai.", "Run `gh auth login` if you use GitHub."]

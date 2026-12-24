@@ -144,6 +144,13 @@ def test_ours_steps_back_for_a_good_one_that_the_user_installs_later(world, tmp_
     assert world.ensure() == status and world.says() == f"tool {runs}" and world.ensure() == status
 
 
+def test_our_own_folder_on_the_path_is_not_the_users_copy(world, monkeypatch):
+    """bin/mercy-run puts the package's folder on the PATH: an installer started behind it took our program for theirs and removed the command."""
+    world.ensure()
+    monkeypatch.setenv("PATH", os.pathsep.join([str((world.bin / "tool").resolve().parent), str(world.bin), "/usr/bin", "/bin"]))
+    assert world.ensure() == "PRESENT 2.0.0" and (world.bin / "tool").exists()
+
+
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
 def test_a_program_that_only_a_terminal_sees_is_not_replaced(world, monkeypatch, shell):
     """A daily run that an editor or a service started has a short PATH. Ours in front would give all their projects another version."""

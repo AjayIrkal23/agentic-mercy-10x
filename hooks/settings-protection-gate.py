@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """settings-protection-gate.py: PreToolUse question before a change to what grants permissions or wires the checks.
 
-Files: any `.claude/settings.json`, `settings.local.json`, `settings.user.json` (a new one too), `~/.claude.json`, and in the installed package
-`hooks/model-policy.json`, `hooks/dispatch.config.json`, every Python file under `hooks/` except the tests, `settings.template.json`,
-`installer/manifest.json`; also through a link.
+Files: any `.claude/settings.json`, `settings.local.json`, `settings.user.json` (a new one too), `~/.claude.json`, and in the installed package `hooks/model-policy.json`,
+`hooks/dispatch.config.json`, every Python file under `hooks/` except the tests, `settings.template.json`, `installer/manifest.json`; also through a link, of any name.
 A session that skips permission prompts could otherwise be talked into widening its own rights by a web page or a file it reads.
 
-A shell command counts when it writes one: a redirect, tee, a copy, move or removal, `sed -i`, an interpreter that writes, `git checkout|
-restore|rm|mv`, also after a `cd` earlier on the line, and also when the whole `hooks/` or `.claude/` folder is moved or removed. A read is not a write.
-Not covered: `git checkout <branch>`, `git stash`.
+A shell command counts when it writes one: a redirect, tee, a copy, move or removal, `sed -i`, an interpreter that writes, `git checkout|restore|rm|mv`, also after a
+`cd` earlier on the line, in a loop or behind `xargs` (`lib/reached.py`), and also when the whole `hooks/` or `.claude/` folder is moved or removed. A read is not a write. Not covered: `git checkout <branch>`, `git stash`.
 
-The owner decided on a question here, never a silent refusal. It is not asked when his words name the file or a permission
-rule, or, for the package's own files, when the running task is work on the package; and one yes is enough for one of these files and one task. A question stops
-the session until somebody answers, also one that bypasses permissions. So when his last message is older than eight minutes (`turns.THERE_S`), the change is refused instead, and the
-work goes on and tells him.
+The owner decided on a question here, never a silent refusal. It is not asked when his words name the file or a permission rule, or, for the package's own files, when the
+running task is work on the package; and one yes is enough for one of these files and one task. A question stops the session until somebody answers, also one that bypasses
+permissions. So when his last message is older than eight minutes (`turns.THERE_S`), the change is refused instead, and the work goes on and tells him.
 """
 from __future__ import annotations
 
@@ -28,7 +25,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib import platform as plat  # noqa: E402
+from lib import platform as plat, reached  # noqa: E402
+from lib.shell_steps import SHELL_WORDS  # noqa: E402
 from tool_compat import is_shell_tool  # noqa: E402
 
 _SETTINGS = frozenset({"settings.json", "settings.local.json", "settings.user.json"})
@@ -39,14 +37,12 @@ _CODE_RE = re.compile(r"^hooks/(?!tests/)(?:[\w-]+/)*[\w-]+\.py$")  # a gate, th
 
 # what may be a protected file, as a shell token (no quotes, spaces or shell metachars inside); `protected` decides
 _PROT_TOK = r"(?P<path>[^\s'\"|;&<>()`]*\.(?:json|py)(?![\w.]))"
-# write shapes whose TARGET is the token: redirects (both heredoc orders), tee, copy-like last arg
-# (touch/truncate create or empty a file: same family), in-place editors, PowerShell writers.
-# A read (`cat settings.json`, `jq . settings.json > /tmp/x`) is not one.
+# write shapes whose TARGET is the token: redirects (both heredoc orders), tee, copy-like last arg (touch/truncate create or empty a file:
+# same family), in-place editors, PowerShell writers. A read (`cat settings.json`, `jq . settings.json > /tmp/x`) is not one.
 _SHELL_WRITE_RES = (
     re.compile(r">>?\s*['\"]?" + _PROT_TOK),
     re.compile(r"\btee\b(?:\s+-\S+)*\s+['\"]?" + _PROT_TOK),
-    re.compile(r"\b(?:cp|mv|install|ln|rsync|touch|truncate)\b[^|;&\n]*?\s['\"]?" + _PROT_TOK
-               + r"['\"]?\s*(?:$|[|;&\n])"),
+    re.compile(r"\b(?:cp|mv|install|ln|rsync|touch|truncate)\b[^|;&\n]*?\s['\"]?" + _PROT_TOK + r"['\"]?\s*(?:$|[|;&\n])"),
     re.compile(r"\b(?:sed|perl|ruby)\b(?:\s+-\S+)*?\s+-[A-Za-z]*i\S*[^|;&\n]*?\s['\"]?" + _PROT_TOK),
     re.compile(r"(?:Set-Content|Out-File|Add-Content|\[(?:System\.)?IO\.File\]::Write\w*)[^\n]*?" + _PROT_TOK),
 )
@@ -55,25 +51,27 @@ _SHELL_WRITE_RES = (
 _INTERP_WRITE_RE = re.compile(r"\b(?:python3?(?:\.\d+)?|node|ruby|perl|php|deno|bun)\b.*?"
                               r"(?:\bopen\([^)]*?,\s*(?:mode\s*=\s*)?['\"][rbt]*[wax+]"
                               r"|os\.O_(?:WRONLY|RDWR|CREAT|APPEND|TRUNC)"
-                              r"|write_text|write_bytes|writeFile|appendFile|createWriteStream|\.write\b"
-                              r"|json\.dump\b)", re.S)
+                              r"|write_text|write_bytes|writeFile|appendFile|createWriteStream|\.write\b|json\.dump\b)", re.S)
 _ANY_PROT_RE = re.compile(_PROT_TOK)
+# a link with a name of its own (`> notes`): what stands behind a sign of writing, and counts when it is a link
+_THROUGH_RE = re.compile(r">[|&]?\s*['\"]?[^\s'\"|;&<>()`]+|\bof=[^\s;|&]+|\b(?:tee|truncate|touch|Set-Content|Add-Content|Out-File)\b[^;|&<>\n]*")
+_WORD_RE = re.compile(r"[^\s'\"|;&<>()`=,]+")
 
 
-def _shell_targets(cmd: str) -> list[str]:
-    hits = [m.group("path") for rx in _SHELL_WRITE_RES for m in rx.finditer(cmd)]
+def _shell_targets(cmd: str, cwd: str) -> list[str]:
+    hits, written = [m.group("path") for rx in _SHELL_WRITE_RES for m in rx.finditer(cmd)], _THROUGH_RE.findall(cmd)
     if _INTERP_WRITE_RE.search(cmd):
-        hits += [m.group("path") for m in _ANY_PROT_RE.finditer(cmd)]
+        hits, written = hits + [m.group("path") for m in _ANY_PROT_RE.finditer(cmd)], [cmd]
+    hits += [w for part in written for w in _WORD_RE.findall(part) if os.path.islink(os.path.join(cwd, os.path.expanduser(w)))]
     return [h.replace("${HOME}", "~").replace("$HOME", "~") for h in hits if h]
 
 
 # FIX2 item 1 (REVERIFY R3): every argument of these is a target (a removed or moved SOURCE switches a gate off)
-_ANY_ARG = frozenset({"mv", "rm", "unlink", "truncate", "shred", "remove-item", "ri", "del", "erase", "move-item",
-                      "mi", "move", "rename-item", "ren", "rni", "clear-content", "clc"})
+_ANY_ARG = frozenset({"mv", "rm", "unlink", "truncate", "shred", "remove-item", "ri", "del", "erase", "move-item", "mi", "move", "rename-item", "ren", "rni", "clear-content", "clc"})
 # the last argument may be a directory: `cp x ~/.claude/hooks/` writes hooks/<basename of x>
 _COPY_LIKE = frozenset({"cp", "mv", "install", "ln", "rsync", "copy-item", "cpi", "copy", "move-item", "mi", "move"})
 _GIT_PATH_SUBS = frozenset({"checkout", "restore", "rm", "mv"})
-_WRAPPERS = frozenset({"sudo", "doas", "env", "command", "exec", "nohup", "time", "nice", "builtin"})
+_WRAPPERS = frozenset({"sudo", "doas", "env", "command", "exec", "nohup", "time", "nice", "builtin", "mercy-run"})
 _ASSIGN_RE = re.compile(r"^[A-Za-z_]\w*=")
 _FALLBACK_SEP = re.compile(r"&&|\|\||[;&|\n(){}]")
 
@@ -95,13 +93,15 @@ def _walk_targets(cmd: str, cwd: str, depth: int = 0) -> list[str]:
         return []
     start = here = cwd
     out: list[str] = []
-    for seg in _segs(cmd.replace("${HOME}", "~").replace("$HOME", "~"), _segments):
-        while seg and (_ASSIGN_RE.match(seg[0]) or _program(seg[0]) in _WRAPPERS):
+    steps, how = _segs(cmd.replace("${HOME}", "~").replace("$HOME", "~"), _segments), reached.handed_on(cmd)
+    for at, seg in enumerate(steps):
+        while seg and (_ASSIGN_RE.match(seg[0]) or seg[0] in SHELL_WORDS or _program(seg[0]) in _WRAPPERS):  # `then rm x`, `! rm x`
             seg = seg[1:]
             while seg and seg[0].startswith("-"):  # sudo -n, env -i
                 seg = seg[1:]
         if not seg:
             continue
+        seg = reached.past_parallel(seg) if _program(seg[0]) == "parallel" else seg
         head, args = _program(seg[0]), seg[1:]
         if head in _DIR_COMMANDS:
             d = _dir_arg(args)
@@ -109,16 +109,15 @@ def _walk_targets(cmd: str, cwd: str, depth: int = 0) -> list[str]:
             continue
         body = _payload(head, args) if depth < 2 else None
         if body:  # bash -c '…', eval, cmd /c, powershell -c
-            out += _walk_targets(body if isinstance(body, str) else " ".join(body), here, depth + 1)
+            out += [path for text in reached.readings(body if isinstance(body, str) else " ".join(body)) for path in _walk_targets(text, here, depth + 1)]
             continue
-        words = [a for a in args if not a.startswith("-")]
         base, found = here, []
-        if head in _ANY_ARG:
-            found += words
-        if head in _COPY_LIKE and len(words) >= 2:
-            dest = words[-1]
-            if dest.endswith(("/", "\\")) or os.path.isdir(_join(here, dest)):
-                found += [dest.rstrip("/\\") + "/" + os.path.basename(w.rstrip("/\\")) for w in words[:-1]]
+        in_place = head in ("sed", "perl", "ruby") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args)
+        if head in _ANY_ARG or in_place and any(a.startswith("--fol") for a in args):  # `sed -i --follow-symlinks s/a/b/ notes`
+            found += reached.words(args)[0]
+        found += reached.fed(steps, at, here, how) if head in _ANY_ARG or in_place else []
+        found += reached.copied(head, args, lambda folder: os.path.isdir(_join(here, folder))) if head in _COPY_LIKE else []
+        found += reached.find_takes(args, here) if head == "find" else []
         if head == "dd":
             found += [a[3:] for a in args if a.startswith("of=")]
         if head == "git":
@@ -134,7 +133,7 @@ def _walk_targets(cmd: str, cwd: str, depth: int = 0) -> list[str]:
             if i < len(args) and args[i].lower() in _GIT_PATH_SUBS:
                 found += [a for a in args[i + 1:] if not a.startswith("-")]
         if here != start:  # the regex families, now that the directory is known
-            found += _shell_targets(" ".join(seg))
+            found += _shell_targets(" ".join(seg), base)
         for w in found:
             out.append(_join(base, w))
             if base != start and not os.path.isabs(os.path.expanduser(w)):
@@ -161,7 +160,7 @@ def protected(abs_path: str) -> str | None:
             rel = fold(p[len(cd) + 1:].rstrip("/"))
             if rel in ("hooks", "hooks/lib"):  # hooks/ itself: every gate goes with it (R3)
                 return rel + "/"
-            if rel in {fold(w) for w in _WIRING} or _CODE_RE.match(rel):
+            if rel in {fold(w) for w in _WIRING} | _SETTINGS | {".claude.json"} or _CODE_RE.match(rel):  # also where CLAUDE_CONFIG_DIR puts them
                 return rel.rsplit("/", 1)[-1]
     return None
 
@@ -221,10 +220,12 @@ def main() -> int:
     cwd = str(payload.get("cwd") or "")
     if is_shell_tool(str(payload.get("tool_name") or "")):
         command = str(args.get("command") or "")
-        paths = _shell_targets(command) + _walk_targets(command, cwd)
-    else:
-        paths = [str(args.get("file_path") or args.get("notebook_path") or "")]
-    full = [os.path.abspath(os.path.join(cwd, os.path.expanduser(path))) for path in paths if path]
+        paths = [p for text in reached.readings(command) for p in _shell_targets(text, cwd) + _walk_targets(text, cwd)]
+    else:  # `filePath`: a tool of the whiteboard's server, which stands in the folder the session was started in
+        paths = [str(args.get("file_path") or args.get("notebook_path") or args.get("filePath") or "")]
+        paths += [os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or cwd, paths[0])] if args.get("filePath") else []
+    full = [os.path.abspath(os.path.join(cwd, os.path.expanduser(path))) for path in dict.fromkeys(paths) if path]
+    full += [hit for path in full for hit in reached.matches(path)]  # `rm *.py`: the shell puts the names in
     bases = {base: None for base in (protected(p) or protected(os.path.realpath(p)) for p in full) if base}  # also through a link
     if not bases:
         return 0

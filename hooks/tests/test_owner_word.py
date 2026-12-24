@@ -1,5 +1,7 @@
 """His own words open the gates in front of production and of what has no undo; nobody else's do, and no word that means something else."""
+import itertools
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,7 +15,8 @@ from lib import gate_state, gate_words, owner_word, turns  # noqa: E402
 
 LEVELS = ("release", "change", "rows", "stop", "delete")
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
-PAGE = "now build a page with a table of all vehicles, filters for the type and the site, an export button, and pagination like on the other pages we have"
+_WRITINGS = itertools.count(int(START.timestamp()))
+PAGE ="now build a page with a table of all vehicles, filters for the type and the site, an export button, and pagination like on the other pages we have"
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +35,9 @@ def transcript(tmp_path, *rows, minutes=1):
             row = {"type": "assistant", "message": {"content": [{"type": "text", "text": row[1]}]}}
         out.append(json.dumps({"timestamp": (START + timedelta(minutes=i * minutes)).isoformat().replace("+00:00", "Z"), **row}, separators=(",", ":")))
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    # a real transcript only grows. This one is rewritten, at times to the same size within one tick of the kernel clock, so each writing gets a time of its own
+    at = next(_WRITINGS) * 1_000_000_000
+    os.utime(path, ns=(at, at))
     return path
 
 

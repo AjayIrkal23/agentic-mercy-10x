@@ -1,7 +1,7 @@
 ---
 name: release-engineer
 description: 'Deploys and looks after servers: push and deploy to dev, CI, Docker, Coolify, env names, domains, logs, health, rollback, mobile builds. Use proactively, before running the first command yourself, for "commit push and deploy", "server is down", "check the logs" or a failing pipeline. Changes production only on the user''s word for the running task.'
-disallowedTools: Agent, Workflow, NotebookEdit, mcp__jcodemunch, mcp__jdocmunch, mcp__graphify, mcp__lightpanda, mcp__playwright, mcp__openart, mcp__claude_ai_Higgsfield
+disallowedTools: Agent, Workflow, NotebookEdit, mcp__jcodemunch, mcp__jdocmunch, mcp__graphify, mcp__lightpanda, mcp__playwright, mcp__openart, mcp__claude_ai_Higgsfield, mcp__claude_ai_higgsfield
 model: sonnet
 effort: xhigh
 skills: [shipping-and-launch]

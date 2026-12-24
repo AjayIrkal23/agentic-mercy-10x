@@ -5,8 +5,12 @@
  "dependencies": {
   "@higgsfield/cli": "1.2.2",
   "@playwright/mcp": "0.0.87",
+  "mcp-excalidraw-server": "2.2.0",
   "pyright": "1.1.414",
   "typescript": "6.0.3",
   "typescript-language-server": "6.1.0"
+ },
+ "overrides": {
+  "@modelcontextprotocol/server": "2.3.1"
  }
 }

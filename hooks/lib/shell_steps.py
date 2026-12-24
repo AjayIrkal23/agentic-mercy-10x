@@ -20,6 +20,8 @@ from itertools import islice
 from typing import Iterator
 
 PATH = r"(?:[\w.~$/-]{0,200}/)?(?:(?:npx|bunx|pnpx)\s+(?:-\S+\s+)*)?"  # what may stand before the name of a program
+# in front of a tool of a Node project, for a pattern that names the tool and its verb: `npm exec --yes --`, `pnpm --filter api exec`, `yarn workspace api`; and behind its name
+NODE_RUN, VERSION = r"(?:(?:npx|bunx|pnpx|npm|pnpm|yarn|bun)[ \t]+(?:[^\s;|&]+[ \t]+){0,6}?)?", r"(?:@[^\s;|&]{1,40})?(?:[ \t]+--)?"
 SHELL_WORDS = frozenset("then do else elif if while until ! {".split())
 _SPLIT = re.compile(r"(&&|\|\||[;|\n]|(?<!>)&(?!>)|\$\(|`)")
 _INNER = re.compile(r"\$\(([^()`]*)\)|`([^`]*)`")
@@ -28,7 +30,7 @@ _ASSIGNS = re.compile(r"[A-Za-z_]\w*\+?=")
 _CARRIERS = {  # a program that starts another one: its options whose value is the next word
     "sudo": "-u -g -p -C -T -R -D -h -U --user --group --prompt", "doas": "-u -C", "env": "-u -C --unset --chdir", "exec": "-a", "nice": "-n --adjustment", "ionice": "-c -n",
     "timeout": "-k -s --kill-after --signal", "flock": "-w -E --timeout --wait --conflict-exit-code", "stdbuf": "-i -o -e", "xargs": "-n -P -I -L -d -a -E -s",
-    "systemd-run": "-p -u --property --unit --slice", **dict.fromkeys("command builtin nohup setsid unbuffer time".split(), "")}
+    "systemd-run": "-p -u --property --unit --slice", **dict.fromkeys("command builtin nohup setsid unbuffer time mercy-run".split(), "")}  # `mercy-run`: bin/ of this package
 _OWN_WORDS = {"timeout": 1, "flock": 1}  # `timeout 30`, `flock /run/x.lock`
 _BEHIND_DASHES = frozenset("dotenv dotenvx doppler infisical op aws-vault chamber teller".split())  # `dotenv -e .env.production -- prisma migrate deploy`
 _RUNNERS, _RUNNER_VALUES = {"bundle": "exec", **dict.fromkeys("poetry uv pipenv pdm hatch rye".split(), "run")}, frozenset("--with --python -p --project --directory --group --extra --env-file".split())  # `uv run python x.py`
@@ -58,7 +60,7 @@ def _in_front(words: list[str], containers: bool) -> tuple[int, list[tuple[int, 
     at, front = 0, []
     while at < len(words):
         word, start = words[at], at
-        name = word.rsplit("/", 1)[-1].lstrip("\\").lower()
+        name = word.strip("\"'").rsplit("/", 1)[-1].lstrip("\\").lower()  # `"$HOME/.claude/bin/mercy-run" git push`
         if word in SHELL_WORDS:
             at += 1
             continue
@@ -210,4 +212,4 @@ def statement_ends(text: str) -> set[int]:
     return ends
 
 
-__all__ = ["PATH", "SHELL_WORDS", "segments", "steps", "to_the_verb", "shown", "bare", "pieces", "pipelines", "statement_ends"]
+__all__ = ["PATH", "NODE_RUN", "VERSION", "SHELL_WORDS", "segments", "steps", "to_the_verb", "shown", "bare", "pieces", "pipelines", "statement_ends"]

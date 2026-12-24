@@ -162,3 +162,19 @@ def test_the_way_back_by_hand(automatic, capsys):
     assert self_update.main(["--back"]) == 1 and "no earlier version" in capsys.readouterr().out
     automatic.release("1.2.0", sign=automatic.key)
     assert automatic.look() == "updated to v1.2.0"
+
+
+@pytest.mark.parametrize("back_to, stays", [("1.0.0", False), ("1.1.0", True)])
+def test_a_version_from_before_the_whiteboard_comes_back_without_it(automatic, back_to, stays):
+    """Its service, menu entry and command would lead to files that are gone. Version 1.1.0 is the first one with the board."""
+    import excalidraw_setup
+    import self_update
+    for version in ("1.1.0", "1.2.0") if stays else ("1.1.0",):
+        automatic.release(version, {"installer/excalidraw_setup.py": "the board"}, sign=automatic.key)
+        assert automatic.look() == f"updated to v{version}"
+    files = [excalidraw_setup._service_file(), excalidraw_setup.desktop_file(), *excalidraw_setup.command_files()]
+    for f in files:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(f"# {excalidraw_setup.MARK}\n", encoding="utf-8")
+    assert self_update.main(["--back"]) == 0 and automatic.version() == back_to
+    assert [f.exists() for f in files] == [stays] * len(files)

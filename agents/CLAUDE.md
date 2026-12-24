@@ -26,6 +26,8 @@ What the files do not show:
   tool is skipped, and an unknown field is ignored, each without a message (tried on Claude Code 2.1.354).
 - With `ToolSearch` in the list, the tools of deferred servers cost only their names. Without it they are loaded in full.
 - `release-engineer` has a deny list, because hosting servers have a different name in every project.
+- Tool names are case sensitive and the claude.ai connector is seen as `claude_ai_Higgsfield` and as `claude_ai_higgsfield`: every list and denial
+  names both.
 - `omitClaudeMd` also drops the project's `CLAUDE.md`; these agents are told to read the part they need.
 - A skill with `paths:` is not preloaded. The structure skills of the implementors must therefore stay without it.
 - Lines that every agent needs are in `hooks/subagent-context.py`, not in thirteen files.

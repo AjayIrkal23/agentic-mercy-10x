@@ -6,7 +6,7 @@
 
 ### A complete setup for Claude Code: agents, skills, checks and tools, installed with one command
 
-![Version](https://img.shields.io/badge/version-6.0.7-2E7D32?style=flat-square)
+![Version](https://img.shields.io/badge/version-6.1.0-2E7D32?style=flat-square)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-2.1.348%2B-D97757?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-E95420?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-000000?style=flat-square)
@@ -39,7 +39,9 @@ are kept in `~/.claude/backups/`, your first `settings.json` also as `settings.j
 your dotfiles, becomes a folder with a link to each thing you have there. Your permission mode stays as it was; a new
 machine starts in Claude Code's `auto` mode. Outside that folder your shell's start files get one marked block for the PATH (on Windows the PATH of
 your account gets the folders of the programs), `~/.claude.json` the servers, and jcodemunch its settings in `~/.code-index`. An ollama that the
-installer brought starts with your login. On Linux two user services guard the memory, also while you are logged out.
+installer brought starts with your login. On Linux two user services guard the memory, also while you are logged out. The whiteboard starts with
+the computer (a user service on Linux, a LaunchAgent on macOS, a Run entry on Windows), with a command `excalidraw-canvas` and on Linux a menu entry
+"Whiteboard".
 
 **Read [`CLAUDE.md`](CLAUDE.md) first.** It holds the working rules of one developer, and they become the rules of every session on your machine: Claude
 starts no dev server, commits only when told, keeps source files under 250 lines, makes every new app an installable PWA and takes images from paid
@@ -98,10 +100,18 @@ it states a fact that Claude cannot see.
 
 **Servers.** jcodemunch finds symbols, callers and the impact of a change; jdocmunch searches documentation; graphify shows how modules
 connect; context7 has current library documentation; semgrep looks for security faults. These five are there from the first message on.
-lightpanda and playwright drive a browser, OpenArt makes images and video; they load when a task needs them. What only one project needs is added there: `python3 ~/.claude/scripts/add-db-mcp.py` for its database
+lightpanda and playwright drive a browser, OpenArt makes images and video, excalidraw draws on the whiteboard; they load when a task needs them. What only one project needs is added there: `python3 ~/.claude/scripts/add-db-mcp.py` for its database
 (read-only), with `--reticle` for a look into a running web app, with `--drawio` for diagrams.
 
 **Skills** for back ends, front ends, reviews, video, releases and more. They load when a task needs them.
+
+**A whiteboard** that you and Claude draw on together: an Excalidraw board on your own computer at `http://127.0.0.1:3939`
+([mcp_excalidraw](https://github.com/yctimlin/mcp_excalidraw), MIT). Say "draw this" or "look at the board". The drawings are yours and stay in
+`~/.local/share/excalidraw-canvas` (Windows `%LOCALAPPDATA%\excalidraw-canvas`). The board has no login. Every program you run can reach it; other
+websites cannot, and on Linux no other account of the computer can. macOS and Windows do not say whose a connection is, so there everybody with an
+account on the same computer can read and change your board, and Claude reads what they write on it: switch it off on a computer you share. `excalidraw-canvas stop` ends it until the next
+command or start. To switch it off for good, set `"AGENTIC_MERCY_WHITEBOARD": "off"` in `settings.user.json`, `env`; the next run of the installer takes away what it set up. Disabling
+the service or removing the server `excalidraw` also lasts. A board of your own under the same name stays, and the package sets none up beside it.
 
 **The mod `mercy`** draws inside Claude Code: a pane with git, CI, usage and tasks, sounds when Claude waits, and the commands that worked in
 this repository before. [mods/CLAUDE.md](mods/CLAUDE.md)
@@ -131,7 +141,7 @@ overwritten.
 | `auto` | installs it a day after its release |
 | `off` | does not look |
 
-`self_update.py --back` returns to the version before. By hand: pull the clone and run the installer again.
+`self_update.py --back` returns to the version before; to one from before the whiteboard, it takes the board away first and your drawings stay. By hand: pull the clone and run the installer again.
 
 ## Uninstall
 
@@ -140,13 +150,14 @@ python3 ~/.claude/installer/uninstall.py            # shows what would go and wh
 python3 ~/.claude/installer/uninstall.py --apply
 ```
 
-It removes what the installer brought and puts back what it replaced. Your conversations, memory, `settings.user.json` and Claude Code itself
-stay. So do three things that can be large: the browser in `~/.cache/ms-playwright`, the code index in `~/.code-index`, and the models in `~/.ollama`.
+It removes what the installer brought and puts back what it replaced; the whiteboard's service, command and menu entry go too. Your conversations,
+memory, `settings.user.json`, your drawings and Claude Code itself stay. So do three things that can be large: the browser in `~/.cache/ms-playwright`, the code index in `~/.code-index`, and the models in `~/.ollama`.
 
 ## What leaves your computer
 
 Claude Code itself, as always. The browser servers open the pages Claude visits; context7, OpenArt and Higgsfield are hosted services that get
-what is asked of them. The weekly look for known holes in your dependencies runs on your machine. The package sends no statistics and switches
+what is asked of them. The whiteboard stays on your computer, and opening it loads nothing from the internet, its fonts included; only its `share`
+command and tool `export_to_excalidraw_url` upload a drawing to excalidraw.com (encrypted), and Claude uses them only on your word. The weekly look for known holes in your dependencies runs on your machine. The package sends no statistics and switches
 off those of the programs it brings, except one: when semgrep fetches rules for a scan, it tells its maker which ones ran, on how many files and
 for how long, without code or file names.
 

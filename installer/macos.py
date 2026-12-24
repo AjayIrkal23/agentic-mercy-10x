@@ -1,8 +1,8 @@
 """macos.py: the parts of the install only macOS has.
 
 Programs, Python tools and npm packages come from the same lock files as on Linux; ``shellpath`` writes ``~/.zprofile``.
-What is left: the ollama background service (a LaunchAgent, where Linux uses a systemd unit) and the few programs that only
-Homebrew offers. Homebrew is used when it is there and never installed by us. Tested by CI on Apple silicon and Intel;
+What is left: the background services of ollama and of the whiteboard (LaunchAgents, where Linux uses systemd units) and the few programs
+that only Homebrew offers. Homebrew is used when it is there and never installed by us. Tested by CI on Apple silicon and Intel;
 the login window, the keychain and a person's own Mac are not covered by that. Pure standard library.
 """
 from __future__ import annotations
@@ -36,12 +36,16 @@ def _sandbox(home: Path) -> bool:
 
 
 def start_ollama(exe: Path, run: Callable = plat.run, home: Path | None = None, up: bool = False) -> bool | None:
-    """A LaunchAgent that keeps ``ollama serve`` running. True: a server runs. False: nothing may start one (the user
-    disabled it, or this is a rehearsal). None: launchd could not. ``up``: a server answers already."""
+    """A LaunchAgent that keeps ``ollama serve`` running (``start_agent``)."""
     home = home or Path.home()
     wanted = plistlib.dumps({"Label": LABEL, "ProgramArguments": [str(exe), "serve"], "RunAtLoad": True,
                              "KeepAlive": True, "ProcessType": "Background"})
-    f = agent_file(home)
+    return start_agent(agent_file(home), wanted, run, home, up)
+
+
+def start_agent(f: Path, wanted: bytes, run: Callable, home: Path, up: bool = False) -> bool | None:
+    """Write the LaunchAgent ``f`` (its name is its label) and load it. True: it is loaded. False: nothing may start it (the user
+    disabled it, or this is a rehearsal). None: launchd could not. ``up``: its server answers already."""
     changed = not f.is_file() or f.read_bytes() != wanted
     if up and (not changed or not f.is_file()):
         return True
@@ -53,7 +57,7 @@ def start_ollama(exe: Path, run: Callable = plat.run, home: Path | None = None, 
         return False
     domain = f"gui/{os.getuid()}"
     if changed:
-        run(["launchctl", "bootout", f"{domain}/{LABEL}"], timeout=30)
+        run(["launchctl", "bootout", f"{domain}/{f.stem}"], timeout=30)
     rc = run(["launchctl", "bootstrap", domain, str(f)], timeout=30).returncode
     return {0: True, 37: True, 119: False}.get(rc)  # 37: already loaded, 119: "Service is disabled"
 

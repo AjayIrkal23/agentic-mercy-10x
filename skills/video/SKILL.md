@@ -26,15 +26,16 @@ nothing is paid for twice. Keys are never asked for in chat; without a key, a pr
 
 ```bash
 export HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1
-npx -y hyperframes@0.10.46 init my-film --skip-skills --non-interactive </dev/null
-npx -y hyperframes@0.10.46 check --json      # lint, runtime, layout, contrast
-npx -y hyperframes@0.10.46 render --output out.mp4
+~/.claude/bin/mercy-run npx -y hyperframes@0.10.46 init my-film --skip-skills --non-interactive </dev/null
+~/.claude/bin/mercy-run npx -y hyperframes@0.10.46 check --json      # lint, runtime, layout, contrast
+~/.claude/bin/mercy-run npx -y hyperframes@0.10.46 render --output out.mp4
 ```
 
-- Node 22.19 or newer, FFmpeg and Chrome. The version is exact because there are several releases a day; a 10-second sample at 1920 x 1080
-  took about 50 seconds here (December 2026).
+- Node 22.19 or newer, FFmpeg and Chrome. The machine's own `node` and `ffmpeg` may be older; `~/.claude/bin/mercy-run` puts the
+  package's first on the PATH. The version is exact because there are several releases a day; a 10-second sample at 1920 x 1080 took
+  about 50 seconds here (December 2026).
 - Animations are GSAP timelines the renderer can seek, registered on `window.__timelines`; anything that only plays by itself stays
-  still. `npx hyperframes@0.10.46 docs` explains it, `catalog` lists about 450 ready blocks.
+  still. `~/.claude/bin/mercy-run npx hyperframes@0.10.46 docs` explains it, `catalog` lists about 450 ready blocks.
 - `preview`, `play` and `present` start a server; `share` and `publish` upload the film. `usage` reads the user's Claude login. None of these
   is needed. `check` keeps a hidden Chrome for five minutes and then ends it.
 - The `CLAUDE.md` that `init` writes asks for HeyGen's own skills; they are not installed, and this page replaces them.

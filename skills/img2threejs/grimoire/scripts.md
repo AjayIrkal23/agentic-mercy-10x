@@ -302,8 +302,8 @@ passes. This is the geometric check that can see it. Reports `sampledVertexCount
 weaker claim than a clean verdict over the whole mesh. `undecided` samples (grazing rays) are counted
 separately and never folded into either answer.
 
-Input is the same mesh shape `geometry_integrity.py` accepts. Produce it from a live scene with
-`runtime/scripts/export_mesh_geometry.mjs` (below).
+Input is the same mesh shape `geometry_integrity.py` accepts. The exporter `runtime/scripts/export_mesh_geometry.mjs` is not shipped, so write it from the live scene yourself:
+`{"meshes": [{"name": "head", "vertices": [[x, y, z], ...], "indices": [...]}]}`, vertices in world space.
 
 `measure_geometry_integrity` calls this automatically for every mesh that supplies `vertices` and
 `indices`, reporting a `selfIntersection` block per mesh and raising a `self-intersection` failure.
@@ -330,7 +330,10 @@ listed under `unmeasuredAttachments` instead of counting as passes — "0 violat
 never ran is the failure this repository keeps rediscovering. A spec with no attachment metadata
 passes cleanly, so existing specs are unaffected.
 
-### runtime/scripts/export_mesh_geometry.mjs
+### runtime/scripts/export_mesh_geometry.mjs (not shipped)
+
+The file is not part of this package; this is what upstream's version does.
+
 `node runtime/scripts/export_mesh_geometry.mjs --url URL --out meshes.json [--include RE] [--exclude RE] [--max-triangles N] [--ready-flag F] [--viewer-handle H]`
 Dumps a running model's meshes as the JSON `self_intersection.py` reads. Vertices are emitted in
 **world** space on purpose: a parent's non-uniform scale can fold a mesh through itself even when its

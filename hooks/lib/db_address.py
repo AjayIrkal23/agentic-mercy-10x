@@ -29,7 +29,7 @@ _HOST_OPTION = re.compile(r"\s(?:-h\s*|--host[= ]\s*|-S\s+(?=\S*\.))['\"]?([^\s'
 _VARIABLE = re.compile(r"(?:\$\{?|\benv(?:iron)?(?:\.get|\.|\[|\(|\s)[\s(\[\"'\\]*|\bgetenv\([\s\"'\\]*)([A-Za-z_]\w*)")
 _AN_ADDRESS = re.compile(r"(?=\w*(?:DB|DATA|PG|POSTGRES|SQL|MONGO|REDIS))\w*(?:UR[LI]|DSN|HOST|CONN\w*)$")
 _SAYS_AWAY = re.compile(r"(?:^|[_.-])(?:prod|prd|production|live|staging|stg|remote|supabase|neon|atlas|rds)(?=[_.-]|$)", re.I)  # the last ones: databases of a hosting service
-_SAYS_OURS = re.compile(r"(?:^|_)(?:TEST\w*|LOCAL\w*|DEV|DEVELOPMENT|CI|SHADOW|MEMORY)(?=_|$)", re.I)
+_SAYS_OURS = re.compile(r"(?:^|_)(?:TEST(?!IMON|AMENT)\w*|LOCAL\w*|DEV|DEVELOPMENT|CI|SHADOW|MEMORY)(?=_|$)", re.I)
 _OF_THE_TEST = re.compile(r"MongoMemoryServer|MongoMemoryReplSet|mongodb-memory-server|testcontainers|pg-mem|ioredis-mock")  # brings its own database
 _SQL = ("postgres", "postgresql", "mysql", "mariadb", "mssql", "sqlserver", "host")
 _KINDS = (("mongo", ("mongodb",)), ("redis", ("redis", "rediss")), ("prisma|sequelize|typeorm|knex|drizzle|alembic|sql|psycopg|asyncpg|\\bpg\\b|artisan|manage\\.py|(?:rails|rake) db", _SQL))

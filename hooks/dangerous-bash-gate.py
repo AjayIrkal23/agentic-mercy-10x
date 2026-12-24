@@ -51,8 +51,8 @@ Patterns blocked:
     option value between a wrapper and git (`sudo -u user git commit -n`); deleting `.git/hooks/*`
     (a visible tree change, and the workbench secret scan still runs)
   - force push spellings: bundled `-fu`, `+refspec`; the backup/wip suppressor judges each segment
-  - dev-server / long-running service start (`npm run dev`, `vite`, `uvicorn`, `pm2 start`, ...): denied until the
-    owner asks for the start
+  - dev-server, watcher or other long-running start (`npm run dev`, `vite`, `uvicorn`, `pm2 start`, `tsc -w`,
+    `vitest` without `run`, `manage.py runserver`, `streamlit run`, ...): denied until the owner asks for the start
   - every deny / override-allow writes a telemetry row
 
 An exception is not caught here: dispatch.py denies the call when this link crashes.
@@ -64,7 +64,8 @@ import os
 import re
 import shlex
 import sys
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from collections import Counter
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -75,6 +76,7 @@ STATE_DIR = Path(os.environ.get("CLAUDE_HOOK_DOTSTATE_DIR") or SCRIPT_DIR / ".st
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 import gate_win  # noqa: E402
+from lib.shell_steps import NODE_RUN, VERSION  # noqa: E402
 from tool_compat import is_shell_tool  # noqa: E402
 
 
@@ -204,15 +206,31 @@ _STEP = r"(?:^|[;&|\n({]|(?<![\w./$-])(?:then|do|else|elif|if|while|until)(?=\s)
 _FIRST_RM = re.compile(_STEP + r"\s*(?:sudo\s+)?(rm)\b")
 
 
-def _and_chained(cmd: str, start: int, name: str) -> bool:
-    """The assignment at ``start`` sits in a plain `a && b && c` list that also holds every use of the variable:
-    then a use runs only when the assignment ran. One `;`, newline, `||`, `|`, `&` or bracket ends the proof."""
-    begin = max(cmd.rfind(";", 0, start), cmd.rfind("\n", 0, start)) + 1
-    last = max(cmd.rfind("$" + name), cmd.rfind("${" + name))
-    if last < start:
-        return False
-    body = re.sub(r"\$\(mktemp[^)\n]*\)|&&", " ", cmd[begin:last])
-    return not re.search(r"[;|&()\n]", _REDIRECT_RE.sub(" ", body))
+_USE = re.compile(r"\$\{?(\w+)")
+_MKTEMP = re.compile(r"\$\(mktemp(?:(?!\$\(mktemp)[^)\n])*\)")  # not over the next one: many without `)` took the square of the length
+_IN_A_CHAIN = re.compile(_MKTEMP.pattern + r"|&&")
+
+
+def _chains(cmd: str, names: set):
+    """`(start, name)`: does the assignment at ``start`` sit in a plain `a && b && c` list that also holds every use of the variable? Then a use runs only when the
+    assignment ran. One `;`, newline, `||`, `|`, `&` or bracket ends the proof. Where each name is used last and where a list ends is read once for the whole command:
+    a reading for every name took the square of the length."""
+    lengths, last = sorted(set(map(len, names))), {}
+    for use in _USE.finditer(cmd):
+        for size in lengths[:bisect_right(lengths, len(use[1]))]:
+            last[use[1][:size]] = use.start()  # `$v10` counts as a use of `v1` too
+    def blank(m):
+        return " " * len(m[0])
+    clean = "".join(part if i % 2 else _REDIRECT_RE.sub(blank, _IN_A_CHAIN.sub(blank, part)) for i, part in enumerate(re.split(r"([;\n])", cmd)))
+    ends = [m.start() for m in re.finditer(r"[;|&()\n]", clean)]
+    # a use that is the target of `&>`, or stands inside `$(mktemp …)`: what comes in front of it holds a `&` or a `(` that nothing has closed
+    open_there = {m.end() for m in re.finditer(r"&>\s*(?=\$)", cmd)} | {m.start() + d.start() for m in _MKTEMP.finditer(cmd) for d in re.finditer(r"(?<!^)\$", m[0])}
+
+    def chained(start: int, name: str) -> bool:
+        at = last.get(name, -1)
+        i = bisect_left(ends, max(cmd.rfind(";", 0, start), cmd.rfind("\n", 0, start)) + 1)
+        return at >= start and at not in open_there and (i == len(ends) or ends[i] >= at)
+    return chained
 
 
 def _blank_heredocs(cmd: str) -> tuple[str, set]:
@@ -236,7 +254,7 @@ def _literal_vars(cmd: str) -> dict:
     """This command's own `NAME=value` statements that surely run before the first `rm`: assigned
     once, before that `rm`, with no `&&` / `||` / `|` ahead of the assignment (or as a statement of its own
     behind the one that holds them, `_statement_ends`, or with every use in the
-    same `&&` chain, `_and_chained`), and the bare name nowhere else (`unset R`, `for R in`, `read R`,
+    same `&&` chain, `_chains`), and the bare name nowhere else (`unset R`, `for R in`, `read R`,
     `R+=`, `R[0]=`, `local R` ...). The value must be a plain path (no `$`, backtick, glob or `..`;
     `$(mktemp …)` allowed). Anything else stays unknown and is never expanded (santa review
     2026-10-31: order, control flow and reassignment)."""
@@ -244,6 +262,7 @@ def _literal_vars(cmd: str) -> dict:
     parts = _SEPS.split(cmd[: rm.start(1)] if rm else cmd)
     seen: dict = {}
     ends: set | None = None
+    named = chained = None  # read from the whole command once, when the first name needs it
     listed, pos, before = False, 0, -1
     for i, part in enumerate(parts):
         start, pos = pos, pos + len(part)
@@ -257,10 +276,14 @@ def _literal_vars(cmd: str) -> dict:
         if name in seen:  # assigned twice: unknown, and no second scan of the whole command
             seen[name] = None
             continue
-        bare = len(re.findall(rf"(?<![\w${{]){re.escape(name)}(?!\w)", cmd)) - len(re.findall(rf"\s-{name}(?=\s)", cmd))  # `git -C` is no use of a `C`
+        if named is None:
+            named = Counter(re.findall(r"(?<![\w${])\w+", cmd))
+            named.subtract(re.findall(r"(?<=\s-)\w+(?=\s)", cmd))  # `git -C` is no use of a `C`
         plain = val.startswith("$(mktemp") or not any(c in val for c in "$`*?[")
-        ok = plain and ".." not in val and bare == 1
-        if ok and listed and not _and_chained(cmd, start, name):
+        ok = plain and ".." not in val and named[name] == 1
+        if ok and listed and chained is None:
+            chained = _chains(cmd, {found[1] for p in parts[::2] if (found := _ASSIGN_SEG.fullmatch(p.strip()))})
+        if ok and listed and not chained(start, name):
             ends = _statement_ends(cmd) if ends is None else ends
             ok = before in ends and parts[i + 1:i + 2] != ["|"]  # a pipe runs it in a shell of its own
         seen[name] = val if ok else None
@@ -607,7 +630,7 @@ _COMMIT_VALUE_LETTERS = frozenset("mFCct")        # -mn is a message "n"; scanni
 _COMMIT_OPTIONAL_VALUE_LETTERS = frozenset("uS")   # -uno is --untracked-files=no
 _GIT_ENV = re.compile(r"^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)=")
 _ASSIGN = re.compile(r"^[A-Za-z_]\w*=")
-_WRAPPERS = frozenset({"env", "sudo", "command", "exec", "nohup", "time", "nice"})
+_WRAPPERS = frozenset({"env", "sudo", "command", "exec", "nohup", "time", "nice", "mercy-run"})
 # husky off / pre-commit's skip list; `HUSKY=` is a quoted value after quote stripping (`HUSKY="0"`): judged a switch
 _HOOK_SWITCH_ENV = re.compile(r"^(?:HUSKY=0?|SKIP=\S*)$")
 _EXPORTERS = frozenset({"export", "declare", "typeset"})
@@ -678,7 +701,7 @@ class _GitBypass:
                 continue
             toks = _tokens(seg)
             env_hit, switch, i = False, False, 0
-            while i < len(toks) and (_ASSIGN.match(toks[i]) or toks[i].lower() in _WRAPPERS
+            while i < len(toks) and (_ASSIGN.match(toks[i]) or _prog(toks[i]) in _WRAPPERS
                                      or (i and toks[i - 1].lower() in ("sudo", "env") and toks[i].startswith("-"))):
                 env_hit = env_hit or bool(_GIT_ENV.match(toks[i]))
                 switch = switch or bool(_HOOK_SWITCH_ENV.match(toks[i]))
@@ -735,10 +758,11 @@ _WIN_DELETE_NAME = "Remove-Item -Recurse / rd /s / del /s (recursive delete)"
 _PIPE_DELETE_NAME = "pipeline into Remove-Item / del (deletes whatever the producer lists)"
 _AT_THE_START = _STEP + r"[ \t]*(?:sudo[ \t]+(?:-\w+[ \t]+){0,4})?"
 # Not here: `git worktree remove --force`. It was clean-up in all 15 cases of 15 days, one stop a day for nothing
-_A_DATABASE_GOES = re.compile(_AT_THE_START + r"(?:(?:npx|bunx|pnpx|pnpm\s+exec|yarn)\s+(?:-\S+\s+){0,3})?(?:prisma\s+(?:migrate\s+reset|db\s+push\s[^\n;|&]{0,200}?--force-reset)|sequelize(?:-cli)?\s+db:drop|(?:rails|rake)\s+db:(?:drop|reset)"
-                             r"|php\s+artisan\s+(?:migrate:(?:fresh|reset)|db:wipe)|python[\d.]*\s+\S{0,100}manage\.py\s+(?:flush|reset_db)|drizzle-kit\s+drop|typeorm\S{0,20}\s[^\n;|&]{0,200}?schema:drop"
+_A_DATABASE_GOES = re.compile(_AT_THE_START + NODE_RUN + rf"(?:[\w.~$/-]{{0,200}}/)?(?:prisma{VERSION}\s+(?:migrate\s+reset|db\s+push\s[^\n;|&]{{0,200}}?--force-reset)|sequelize(?:-cli)?{VERSION}\s+db:drop|(?:rails|rake)\s+db:(?:drop|reset)"
+                             rf"|php\s+artisan\s+(?:migrate:(?:fresh|reset)|db:wipe)|python[\d.]*\s+\S{{0,100}}manage\.py\s+(?:flush|reset_db)|drizzle-kit{VERSION}\s+drop|typeorm\S{{0,20}}\s[^\n;|&]{{0,200}}?schema:drop"
                              r"|mongorestore\s[^\n;|&]{0,400}?--drop\b|dropdb\s)", re.MULTILINE)
-_A_TEST_DATABASE = re.compile(r"(?i)(?<![a-z])(?:e2e|scratch|tmp|temp|shadow|ci|\w{0,40}test\w{0,20})(?![a-z])")
+# "test" inside another word is none: the version "latest" of a tool, a database `contest_entries`. `shoptest` and `testdb` are. `CI=1` only keeps a tool from asking
+_A_TEST_DATABASE = re.compile(r"(?i)(?<![a-z])(?:e2e|scratch|tmp|temp|shadow|ci(?!=)|(?![a-z]*(?:latest|greatest|fastest|contest|protest|attestat|testimon|testament))[a-z]{0,40}test[a-z]{0,20})(?![a-z])")
 _PORT_ENDS = re.compile(_AT_THE_START + r"(?:kill\s[^\n;|&]{0,40}?(?:\$\(|`)\s*(?:sudo\s+)?(?:lsof|fuser)\s|fuser\s+(?:-\w+\s+){0,3}?-\w*k|(?:npx\s+)?(?:kill-port|fkill)\s)|\blsof\s[^\n;&|]{0,200}\|\s*(?:xargs\s[^\n;&|]{0,40})?kill\b", re.MULTILINE)
 
 
@@ -1125,12 +1149,16 @@ def _dquoted(s: str):
             i = _DQUOTE_OPEN.match(s, j).end() + 1
 
 
+# the package's `bin/mercy-run` in quotes: dropped as a string it would leave `""` in front of the command, and no step would begin at its program
+_QUOTED_WRAPPER = re.compile(r"""(?<![^\s;&|(])(["'])(?:[^"'\s]*/)?mercy-run\1""")
+
+
 def _strip_quoted(cmd: str) -> str:
     """Remove heredoc bodies and single/double-quoted strings before matching, so
     `git commit -m "switch from rm -rf to trash"` or a heredoc that merely
     mentions `DROP TABLE` is not a destructive command."""
     try:
-        s = _strip_heredocs(cmd)
+        s = _strip_heredocs(_QUOTED_WRAPPER.sub("mercy-run", cmd))
         out, i = [], 0
         for a, b in _dquoted(s):
             out.append(s[i:a])
@@ -1295,62 +1323,142 @@ def _lost_elsewhere(norm: str, scan: str, far: str, raw: str, ps: bool, deploys:
     return None
 
 
-# --- dev-server / long-running service start: ASK (Python twin of the mercy mod's guard.ts) ---
-_PMS = frozenset({"npm", "pnpm", "yarn", "bun", "npx"})
+# --- dev server, watcher or other long-running start: ASK (the mod's `commands.ts` names the same for its evidence; only this refuses) ---
+_PMS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _PM_VALUE_FLAGS = frozenset({"--prefix", "-C", "--dir", "--cwd", "--filter", "-F"})
 _NPM_VALUE_FLAGS = frozenset({"-w", "--workspace"})
-_SERVER_SCRIPT = re.compile(r"^(dev|start|serve|server|preview|develop|storybook)$|^(dev|start|serve)[:_-]")
+_SERVER_SCRIPT = re.compile(r"^(dev|start|serve|server|preview|develop|storybook|watch)$|^(dev|start|serve|watch)[:_-]|.*(?<![:_-]no)[:_-]watch$")  # `test:watch`, not `test:no-watch`
 _SERVER_TOOLS = frozenset({"vite", "next", "nuxt", "astro", "remix", "expo", "uvicorn", "gunicorn", "hypercorn",
                            "daphne", "nodemon", "ts-node-dev", "http-server", "live-server", "webpack-dev-server",
-                           "json-server", "serve", "pm2", "flask", "air", "start-storybook"})
-_SERVER_SUBCOMMANDS = {"next": {"dev", "start"}, "nuxt": {"dev", "start", "preview"}, "astro": {"dev", "preview"},
+                           "json-server", "serve", "pm2", "flask", "air", "start-storybook", "http.server",
+                           "ptw", "pytest-watch", "watchexec", "chokidar", "entr", "tsc-watch", "onchange"})
+# only these words of a tool start something that stays; "" = the bare tool
+_SERVER_SUBCOMMANDS = {"next": {"", "dev", "start"}, "nuxt": {"dev", "start", "preview"}, "astro": {"dev", "preview"},
                        "remix": {"dev"}, "expo": {"start"}, "pm2": {"start", "restart", "reload"}, "flask": {"run"},
-                       "vite": {"", "dev", "serve", "preview"}}   # "" = bare `vite`
-_WRAP_SKIP = frozenset({"env", "sudo", "nohup", "exec", "command", "time", "nice", "npx", "pnpx", "bunx"})
+                       "vite": {"", "dev", "serve", "preview"}, "webpack": {"serve", "watch"}, "streamlit": {"run"},
+                       "ng": {"serve"}, "rails": {"s", "server"}, "hugo": {"server", "serve"}, "mkdocs": {"serve"},
+                       "jekyll": {"s", "serve"}, "fastapi": {"dev", "run"}, "cargo": {"watch"}, "dotnet": {"watch"},
+                       "tsx": {"watch"}, "gulp": {"watch", "serve"}, "grunt": {"watch", "serve"}, "storybook": {"dev"},
+                       "react-scripts": {"start"}, "vue-cli-service": {"serve"}, "gatsby": {"develop", "serve"},
+                       "docusaurus": {"start", "serve"}, "manage.py": {"runserver"}, "django-admin": {"runserver"},
+                       "django": {"runserver"}, "artisan": {"serve"}}
+_WATCH_TOOLS = frozenset({"tsc", "vue-tsc", "tsgo", "jest", "vitest", "mocha", "ava", "tsup", "tsdown", "esbuild", "sass", "babel",
+                          "swc", "rollup", "webpack", "vite", "node", "tsx", "deno", "nest", "ng", "tailwindcss", "postcss"})
+_SHORT_W = frozenset({"tsc", "vue-tsc", "tsgo", "vitest", "mocha", "sass", "babel", "swc", "rollup", "webpack", "tailwindcss"})  # not jest: -w is workers
+_WATCH_FLAG = re.compile(r"--watch(?:All|-all|-path)?(?:=(?!(?:false|0)$).*)?$")  # not jest's `--watchman`
+_VITEST_ONCE = frozenset({"run", "list", "init", "--run", "--no-watch", "--watch=false", "--watch=0"})
+_CI = re.compile(r"CI=(?!(?:0|false)$)")  # `CI="true"` is `CI=` here: the quotes are gone
+_WRAP_SKIP = frozenset({"env", "sudo", "nohup", "exec", "command", "time", "nice", "npx", "pnpx", "bunx", "cross-env", "mercy-run"})
+_RUNS = {"uv": "run", "poetry": "run", "pipenv": "run", "pdm": "run", "hatch": "run", "rye": "run", "bundle": "exec"}
+_VALUE_FLAGS = {"npx": {"-p", "--package"}, "sudo": {"-u", "-g", "--user", "--group"}, "nice": {"-n"}, "env": {"-u", "-C"},
+                "uv": {"-p", "--python", "--with", "--extra", "--group", "--env-file", "--directory", "--project"}}
 _HELP_FLAGS = frozenset({"--help", "-h", "--version", "-v", "-V"})
+
+
+def _serves(toks: list, ci: bool) -> bool:
+    """Do the words of one step start a server or a watcher? Each runner in front (`sudo -u x`, `uv run`, `python -m`, `pnpm exec`) is stepped over by its index:
+    a copy of the rest for every runner would take the square of the length."""
+    n, i = len(toks), 0
+    watching = any(_WATCH_FLAG.match(t) and not ("=" not in t and toks[k + 1:k + 2] == ["false"]) for k, t in enumerate(toks))
+    hot, short_w = "--hot" in toks, "-w" in toks
+    passed = toks.index("--") if "--" in toks else n  # `npm run build -- -w`; `-- -w 4` is a number of workers
+    w_passed = any(toks[k] == "-w" and not "".join(toks[k + 1:k + 2])[:1].isdigit() for k in range(passed, n))
+    helps = max((k for k, t in enumerate(toks) if t in _HELP_FLAGS), default=-1)  # behind the program it prints and ends
+
+    def over(k: int, runner: str) -> int:
+        while k < n and toks[k].startswith("-"):
+            k += 2 if toks[k] in _VALUE_FLAGS.get(runner, ()) else 1
+        return k
+
+    while i < n:
+        if _ASSIGN.match(toks[i]):
+            ci, i = ci or bool(_CI.match(toks[i])), i + 1
+            continue
+        if toks[i] == "timeout":  # `timeout 30 npm run dev` ends on its own
+            try:
+                if float(re.sub(r"[a-z]$", "", toks[i + 1])) <= 60:
+                    return False
+            except (IndexError, ValueError):
+                pass
+            i += 2
+            continue
+        prog = _prog(toks[i]).partition("@")[0]  # `npx -y vite@6.0.0`: a pinned version is the same program
+        if prog in _WRAP_SKIP:
+            if prog == "command" and toks[i + 1:i + 2] in (["-v"], ["-V"]):
+                return False  # a question where a program is, no start
+            i = over(i + 1, prog)
+            continue
+        if prog in _RUNS and toks[i + 1:i + 2] == [_RUNS[prog]]:
+            i = over(i + 2, prog)
+            continue
+        if prog in ("py", "php") or prog.startswith("python"):
+            i += 1
+            while i < n and toks[i].startswith("-") and toks[i] != "-m":
+                if toks[i] in ("-c", "-r"):
+                    return False  # code, not a program with words
+                if prog == "php" and toks[i] == "-S":
+                    return True
+                i += 2 if toks[i] in ("-W", "-X") else 1
+            i += toks[i:i + 1] == ["-m"]
+            continue
+        if prog in _PMS:
+            if helps > i:
+                return False
+            j = i + 1
+            while j < n and (toks[j].startswith("-") or prog == "yarn" and toks[j] == "workspace"):
+                valued = toks[j] in _PM_VALUE_FLAGS or toks[j] == "workspace" or prog == "npm" and toks[j] in _NPM_VALUE_FLAGS
+                j += 2 if valued and "=" not in toks[j] else 1
+            if watching or w_passed or hot and prog == "bun":
+                return True
+            word = toks[j] if j < n else ""
+            if word in ("exec", "x", "dlx"):
+                i = over(j + 1, "npx")
+                continue
+            if word in ("start", "restart"):
+                return True
+            if word in ("run", "run-script"):
+                j = over(j + 1, prog)
+                word = toks[j] if j < n else ""
+            if _SERVER_SCRIPT.match(word):
+                return True
+            if prog == "npm":
+                return False  # npm runs a script by its name; the others run a tool as well: `yarn vite`
+            i = j
+            continue
+        if helps > i:
+            return False
+        after = toks[i + 1:]  # the program is found: from here on the words are read once
+        if prog == "cli" and "tailwindcss" in toks[i]:
+            prog = "tailwindcss"
+        if prog == "vitest":  # watches unless it is told to run once
+            return not (ci or _VITEST_ONCE.intersection(after) or "--watch false" in " ".join(after))
+        if watching and prog in _WATCH_TOOLS or short_w and prog in _SHORT_W:
+            return True
+        if prog == "turbo":
+            return any(_SERVER_SCRIPT.match(a) for a in after)
+        if prog == "parcel":
+            return "build" not in after
+        if prog == "webpack":
+            return bool(_SERVER_SUBCOMMANDS[prog].intersection(after))
+        if prog == "vite" and {"build", "optimize"}.intersection(after):
+            return False
+        subs = _SERVER_SUBCOMMANDS.get(prog)
+        first = after[0] if after and not after[0].startswith("-") else ""
+        return prog in _SERVER_TOOLS if subs is None else first in subs
+    return False
 
 
 def _dev_server_hit(cmd: str):
     """The segment text that starts a dev server / long-running service, or None. Runs on the
     quote-stripped scan, so `echo 'flask run'` never reaches it; a tmux/screen pane command is a quoted
     payload body appended to the scan, judged here as its own segment."""
+    ci = False
     for seg in _GIT_SEG.split(cmd):
-        toks = [t for t in _tokens(seg) if t]
-        i = 0
-        while i < len(toks) and (_ASSIGN.match(toks[i]) or toks[i].lower() in _WRAP_SKIP):
-            i += 1
-        if i < len(toks) and toks[i] == "timeout":          # `timeout 30 npm run dev` ends on its own
-            try:
-                if float(re.sub(r"[a-z]$", "", toks[i + 1])) <= 60:
-                    continue
-            except (IndexError, ValueError):
-                pass
-            i += 2
-        if i >= len(toks):
-            continue
-        prog, rest = _prog(toks[i]), toks[i + 1:]
-        if any(t in _HELP_FLAGS for t in rest):
-            continue
-        if prog in _PMS:
-            j = 0
-            while j < len(rest) and rest[j].startswith("-"):
-                valued = rest[j] in _PM_VALUE_FLAGS or (prog == "npm" and rest[j] in _NPM_VALUE_FLAGS)
-                j += 2 if (valued and "=" not in rest[j]) else 1
-            args = rest[j:]
-            script = args[1] if args[:1] and args[0] in ("run", "run-script") and len(args) > 1 else (
-                args[0] if args else "")
-            if args[:1] and args[0] in ("start", "restart"):
-                script = "start"
-            if _SERVER_SCRIPT.match(script):
-                return seg.strip()
-            continue
-        if prog in ("python", "python3", "py") and "http.server" in rest:
+        toks = [t for t in (word.strip("(){}") for word in _tokens(seg)) if t]
+        if toks[:1] == ["export"]:
+            ci = ci or any(map(_CI.match, toks))
+        elif _serves(toks, ci):
             return seg.strip()
-        if prog in _SERVER_TOOLS:
-            subs = _SERVER_SUBCOMMANDS.get(prog)
-            first = rest[0] if rest and not rest[0].startswith("-") else ""
-            if subs is None or first in subs:
-                return seg.strip()
     return None
 
 
@@ -1359,23 +1467,63 @@ _ENV_GOES = re.compile(r"(?:(?<![0-9&>])>(?!>)|\btee\s(?!\s*-a\b))\s*([^\s;|&<>]
 _DATA_FILE = re.compile(r"(?i)(?!.*(?:test|tmp|temp|scratch|probe|e2e|fixture)).+\.(?:db|sqlite3?|rdb|bson|dump|archive|(?:dump|archive|sql)\.gz)$")  # what a test makes is made again
 
 
+_COPY_STEP = re.compile(r"\b(?:cp|mv)\s+")
+_WORD_AND_NEXT = re.compile(r"(\S+)\s+(?=\S)")  # a word that another one follows
+
+
+def _copies(scan: str) -> dict:
+    """{name: where the first `cp` / `mv` that takes a file of this name has been read, up to the start of its target}."""
+    ends, done = {}, 0
+    for step in _COPY_STEP.finditer(scan):
+        if step.start() < done:  # a `-cp` among the options of an earlier one: its words are noted
+            continue
+        at = step.end()
+        while word := _WORD_AND_NEXT.match(scan, at):
+            ends.setdefault(word[1].rsplit("/", 1)[-1], word.end() + 1)
+            if len(word[1]) < 2 or word[1][0] != "-":
+                break
+            at = done = word.end()
+    return ends
+
+
+_STEP_TEXT, _COPY_WORD = re.compile(r"[^\n;|&]+"), re.compile(r"\b(?:cp|mv|install)(?=\s)")
+_TARGET_BELOW = re.compile(r"\n[^\s;|&]+[ \t]*(?![^\n;|&])")  # in `_ENV_GOES` the white space in front of a target may be the line end, and the target the only word below
+
+
+def _without_copies_to_nowhere(scan: str) -> str:
+    """The scan without the `cp` words of a step that ends in other white space than blanks, such as a carriage return: `_ENV_GOES` reads no target there, and it tried
+    each of those words to the end of the line. Every character stays in its place."""
+    def step(m):
+        nowhere = m[0].rstrip(" \t")[-1:].isspace() and not _TARGET_BELOW.match(scan, m.end())
+        return _COPY_WORD.sub(lambda w: "_" * len(w[0]), m[0]) if nowhere else m[0]
+    return _STEP_TEXT.sub(step, scan)
+
+
 def _secrets_file_lost(scan: str, cwd: str) -> str:
     """The secrets file, database or dump of this machine that the command empties, replaces or removes: what it holds is in no git history. "" when there is none, or when
-    the line makes a copy of it first."""
+    the line makes a copy of it first. Linear: what stands before a step is read once, not once for every name it takes."""
     from lib import run_files, secret_text
     if not re.search(r"(?i)\.env|credential|pgpass|netrc|id_|\.(?:pem|key|p12|jks|keystore|db|sqlite3?|rdb|bson|dump|archive|sql\.gz)", scan):
         return ""
-    for m in _ENV_GOES.finditer(scan):
+    known, copied = _literal_vars(scan), _copies(scan)
+    moves, at, seen, folder = list(run_files._CD.finditer(scan)), 0, None, ""
+    for m in _ENV_GOES.finditer(_without_copies_to_nowhere(scan)):
         if "--cached" in (m[3] or "") and re.search(r"\bgit\b[^\n;|&]*$", scan[max(0, m.start() - 200):m.start()]):
             continue  # `git rm --cached .env` takes it out of git and leaves the file
-        for word in (m[1] or m[2] or m[3] or m[4]).split():
+        while at < len(moves) and moves[at].start() < m.start():
+            at += 1
+        upto = min(m.start(), moves[at - 1].end()) if at else 0
+        if seen != (at, upto):  # where this step stands, after the `cd`s before it; "" when one holds an unknown variable
+            seen = at, upto
+            folder = run_files.path(".", "\n".join(scan[c.start():min(c.end(), upto)] for c in moves[max(0, at - 5):at]), cwd, known)
+        for word in (m[1] or m[2] or m[3] or m[4] or "").split():  # `xargs rm && …` takes no name of its own
             word = word.strip("\"'()")
             name = re.split(r"[/\\]", word)[-1]
             if word.startswith("-") or not (secret_text.SECRETS_FILE.match(name) or _DATA_FILE.match(name)):
                 continue
-            path = run_files.path(word, scan[:m.start()], cwd, _literal_vars(scan))
-            copied = re.search(rf"\b(?:cp|mv)\s+(?:-\S+\s+)*(?:\S*/)?{re.escape(name)}\s+\S", scan[:m.start()])
-            if path and not copied and not path.startswith(_SAFE_RM_PREFIXES) and os.path.isfile(path) and os.path.getsize(path):
+            own = run_files.path(word, "", "", known)
+            path = own if not own or os.path.isabs(own) else folder and os.path.join(folder, own)
+            if path and copied.get(name, m.start() + 1) > m.start() and not path.startswith(_SAFE_RM_PREFIXES) and os.path.isfile(path) and os.path.getsize(path):
                 return word
     return ""
 
@@ -1462,6 +1610,7 @@ def main() -> int:
 
     from lib import run_files
     from lib.shell_steps import bare
+    sent = str(payload.get("as_written") or cmd)  # one second look for a command, also when `dispatch.py` has it judged once more for what `npx -c '…'` runs
     norm = gate_win.normalise(_own_files("without_own", cmd, payload))  # a quoted path to git / powershell / cmd becomes the bare program
     flat = bare(norm)  # without `sudo -A`, `A=b`, `timeout 5` in front of a program
     scan, bodies = _runs_here(norm, bare)
@@ -1488,7 +1637,7 @@ def main() -> int:
     if lost in _RM_NAMES and _asked(payload, "release"):
         lost = _lost_elsewhere(norm, scan, far, far_raw, ps, deploys=True)
     if lost and not _asked(payload, "delete"):
-        _telemetry(decision="deny", hard=True, pattern=lost, fingerprint=_fingerprint(cmd, lost), head=head,
+        _telemetry(decision="deny", hard=True, pattern=lost, fingerprint=_fingerprint(sent,lost), head=head,
                    session=cid, tool=tool)
         _emit_deny(lost, cmd, hard=True)
         return 0
@@ -1519,7 +1668,7 @@ def main() -> int:
             continue  # the step says so itself, often in front of the program: `DATABASE_URL=postgres://localhost/shop_test npx prisma migrate reset`
 
         # Generate fingerprint for override tracking
-        fp = _fingerprint(cmd, name)
+        fp = _fingerprint(sent,name)
         row = {"pattern": name, "fingerprint": fp, "head": head, "session": cid, "tool": tool}
 
         if fp in overridden and name not in _NO_OVERRIDE:
@@ -1529,7 +1678,8 @@ def main() -> int:
                 _emit_deny(nl[0], cmd, nl[1])
                 return 0
             _telemetry(decision="override_allow", **row)
-            _own_files("note_command", cmd, payload)
+            if sent == cmd:
+                _own_files("note_command", cmd, payload)
             return 0
 
         # First occurrence — block and record in state (git-bypass: block every time, record nothing)
@@ -1542,7 +1692,7 @@ def main() -> int:
         _emit_deny(name, cmd, hit)
         return 0
 
-    env, fp = _secrets_file_lost(own, str(payload.get("cwd") or "")), _fingerprint(cmd, "secrets file")
+    env, fp = _secrets_file_lost(own, str(payload.get("cwd") or "")), _fingerprint(sent,"secrets file")
     if env and fp not in overridden:
         state["overridden_commands"] = [*overridden, fp]
         _save_state(cid, state)
@@ -1553,7 +1703,7 @@ def main() -> int:
 
     hit = _dev_server_hit(typed)
     if hit and not _asked(payload, "serve"):
-        _telemetry(decision="deny", pattern="dev-server", fingerprint=_fingerprint(cmd, "dev-server"), head=head,
+        _telemetry(decision="deny", pattern="dev-server", fingerprint=_fingerprint(sent,"dev-server"), head=head,
                    session=cid, tool=tool)
         _deny(f"`{hit[:90]}` starts a dev server or a long-running service. The owner runs the apps himself: a second copy "
               "takes the port and has broken his sessions. Builds, tests, linters and a look at the app he already runs "
@@ -1561,7 +1711,8 @@ def main() -> int:
         return 0
 
     # No dangerous pattern found
-    _own_files("note_command", cmd, payload)
+    if sent == cmd:
+        _own_files("note_command", cmd, payload)
     print("{}")
     return 0
 

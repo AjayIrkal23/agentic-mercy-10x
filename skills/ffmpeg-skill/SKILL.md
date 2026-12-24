@@ -5,13 +5,15 @@ description: 'Work on video and audio files with FFmpeg through small tools: pro
 
 > **In this setup** `<skill-dir>` is `~/.claude/skills/ffmpeg-skill`. Its MCP server, installer and `docs/` are not copied; `--help` and `scripts/_contract.py --json` show the contract of a tool. The project's own rules (frame size, logo, loudness, delivery) win over the defaults here.
 >
+> The tools need FFmpeg 6.1 or newer and the machine's own may be older, so every script runs through `~/.claude/bin/mercy-run`, which puts the package's FFmpeg first on the PATH. A short `cut.py ...` below means `~/.claude/bin/mercy-run python3 <skill-dir>/scripts/cut.py ...`.
+>
 > Since version 4, platform presets correct the loudness themselves, an export that misses its limits ends with an error, and `join.py` cuts hard unless you ask for a fade.
 
 # ffmpeg-skill
 
 ## Quick start
 
-Run `python3 <skill-dir>/scripts/<name>.py`; the table below routes requests, `--help` lists every flag.
+Run `~/.claude/bin/mercy-run python3 <skill-dir>/scripts/<name>.py`; the table below routes requests, `--help` lists every flag.
 
 Shared flags (the rest, codec defaults and `--hw`: `references/flags.md`):
 `--dry-run` (plan, write nothing), `--json` (output, probe, commands), `--json-brief` (status + `summary`),
@@ -37,7 +39,7 @@ overwrites, and an edit that changes what the picture shows (text, graphics, a c
 subject, colour, a transition).
 
 0. **Environment, only on failure:** after `kind: missing_tool` or an ffmpeg error, run
-   `scripts/_contract.py doctor` and report what is missing. Never start with it;
+   `~/.claude/bin/mercy-run python3 <skill-dir>/scripts/_contract.py doctor` and report what is missing. Never start with it;
    `contract --json` is for planners.
 1. **Probe what you plan from** (`probe.py`); plan from real numbers, never assumptions.
 2. **Prefer lossless:** no re-encode when a cut, remux or audio-only change suffices.
@@ -98,7 +100,7 @@ A failure starts `Failed:` and quotes `error.message`; with nothing to check or 
 These fillers are sentences, not labels: a Japanese report says `Check: 検証するものなし` / `Look: 不要`.
 Never describe a fix you did not run. Full Japanese example and more rules: `references/report.md`.
 
-Report the completed edit first. For standalone use, offer a review page when useful: `python3 scripts/_review.py project.json --result run.json` (a numbered editor screen: press what to change, copy the instruction it writes back to the agent). Prepare it only if the user requests or accepts it. Velisa and other callers that own the review handle their own presentation.
+Report the completed edit first. For standalone use, offer a review page when useful: `~/.claude/bin/mercy-run python3 scripts/_review.py project.json --result run.json` (a numbered editor screen: press what to change, copy the instruction it writes back to the agent). Prepare it only if the user requests or accepts it. Velisa and other callers that own the review handle their own presentation.
 
 ## Request → script
 

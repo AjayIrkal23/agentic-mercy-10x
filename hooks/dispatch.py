@@ -8,6 +8,8 @@ you start the script by hand. That keeps a tool call at one Python start. Fields
   id, cmd      the name in telemetry, and `["{PY}", "{HOOKS}/<script>.py", args...]`
   tools        regex that has to match the whole tool name
   command_re   regex that has to occur in a shell command (or a Grep call has to be the tool)
+  near_config  runs as well when a word of the command, read from the session's folder, leads to the configuration (`_leads_to_config`)
+  opens        "npx" or "npx|sh": the link also judges what `npx -c '…'` (and `bash -c '…'`) runs, each line for itself (`_views`)
   async        started as its own detached process; its output is dropped
   fail         "closed": when the link crashes, the call is denied. For the checks of what cannot be undone.
 
@@ -51,6 +53,9 @@ TAKES_CONTEXT = {"session-start", "user-prompt-submit", "pre-tool-use", "post-to
                  "subagent-start", "stop-checks"}
 MAX_CONTEXT = 7800  # Claude Code shows the model a 2,000 character preview of anything over 10,000
 SLOW_MS = 200
+MAX_LOOK = 8192  # characters of a command whose words are looked up one by one
+WORD_RE = re.compile(r"[^\s\x00'\"=;|&<>()`{}]+")
+CONFIG_NAMES = ("settings.json", "settings.local.json", "settings.user.json", ".claude.json", "model-policy.json")
 
 
 def _log(event: str, link: str, **fields) -> None:
@@ -66,8 +71,27 @@ def _matches(link: dict, tool: str, payload: dict) -> bool:
         return False
     if link.get("command_re"):
         command = (payload.get("tool_input") or {}).get("command")
-        return tool == "Grep" or (isinstance(command, str) and bool(re.search(link["command_re"], command)))
+        return tool == "Grep" or isinstance(command, str) and (bool(re.search(link["command_re"], command))
+                                                               or bool(link.get("near_config")) and _leads_to_config(command, str(payload.get("cwd") or "")))
     return True
+
+
+def _leads_to_config(command: str, cwd: str) -> bool:
+    """The text alone does not tell: `rm dispatch.py` in the hooks folder, `> notes` where notes is a link to the settings. True when a word of the command,
+    read from `cwd` with its links resolved, lies in the configuration folder or is one of the files that grant permissions."""
+    if len(command) > MAX_LOOK:
+        return True  # the gate costs less than a look at thousands of words
+    from lib import platform as plat
+    fold = str.lower if plat.FOLDS_CASE else str
+    home = fold(os.path.realpath(plat.claude_dir()))
+    for word in set(WORD_RE.findall(command)):
+        try:
+            at = fold(os.path.realpath(os.path.join(cwd, os.path.expanduser(word))))
+        except (OSError, ValueError):  # half a character, a name that Windows refuses: an error here would refuse the whole call
+            return True
+        if at == home or at.startswith(home + os.sep) or os.path.basename(at) in CONFIG_NAMES:
+            return True
+    return False
 
 
 def _script(link: dict) -> tuple[Path, list[str]]:
@@ -131,6 +155,17 @@ def _run(link: dict, event: str, payload: dict, text: str) -> dict:
     return answer
 
 
+def _views(link: dict, payload: dict) -> list[dict]:
+    """The payload, and for a link with `opens` one more for each line in quotes that the command runs; `as_written` keeps the command itself. The payload comes first and is
+    untouched, and the strictest answer counts, so a further one can add a refusal and never take one away."""
+    args = payload.get("tool_input")
+    command = args.get("command") if link.get("opens") and isinstance(args, dict) else None
+    if not isinstance(command, str):
+        return [payload]
+    from lib import package_runners
+    return [payload, *({**payload, "tool_input": {**args, "command": reading}, "as_written": command} for reading in package_runners.readings(command, link["opens"])[1:])]
+
+
 def run_chain(event: str, payload: dict, links: list[dict]) -> dict:
     """Runs the matching links and returns the one answer for Claude Code."""
     tool, text = str(payload.get("tool_name") or ""), json.dumps(payload)
@@ -138,30 +173,31 @@ def run_chain(event: str, payload: dict, links: list[dict]) -> dict:
     for link in links:
         if not _matches(link, tool, payload):
             continue
-        answer = _run(link, event, payload, text)
-        if answer.get("decision") == "block":
-            return {"decision": "block", "reason": str(answer.get("reason") or "")}
-        decision = answer.get("permissionDecision")
-        if decision == "deny":
-            return _answer(event, permissionDecision="deny",
-                           permissionDecisionReason=str(answer.get("permissionDecisionReason") or ""))
-        if decision == "ask":  # he sees one question and answers all of them
-            asks.append(str(answer.get("permissionDecisionReason") or ""))
-        if answer.get("updatedInput"):
-            changed = answer["updatedInput"]
-            payload = {**payload, "tool_input": changed}
-            text = json.dumps(payload)
-        if answer.get("additionalContext"):
-            contexts.append(str(answer["additionalContext"]).strip())
-        if answer.get("systemMessage"):
-            notices.append(str(answer["systemMessage"]).strip())
+        for view in _views(link, payload):
+            answer = _run(link, event, view, text if view is payload else json.dumps(view))
+            if answer.get("decision") == "block":
+                return {"decision": "block", "reason": str(answer.get("reason") or "")}
+            decision = answer.get("permissionDecision")
+            if decision == "deny":
+                return _answer(event, permissionDecision="deny",
+                               permissionDecisionReason=str(answer.get("permissionDecisionReason") or ""))
+            if decision == "ask":  # he sees one question and answers all of them
+                asks.append(str(answer.get("permissionDecisionReason") or ""))
+            if answer.get("updatedInput"):
+                changed = answer["updatedInput"]
+                payload = {**payload, "tool_input": changed}
+                text = json.dumps(payload)
+            if answer.get("additionalContext"):
+                contexts.append(str(answer["additionalContext"]).strip())
+            if answer.get("systemMessage"):
+                notices.append(str(answer["systemMessage"]).strip())
     fields = {}
     if asks:
-        fields = {"permissionDecision": "ask", "permissionDecisionReason": "\n".join(filter(None, asks))}
+        fields = {"permissionDecision": "ask", "permissionDecisionReason": "\n".join(filter(None, dict.fromkeys(asks)))}
     if changed is not None:
         fields["updatedInput"] = changed
     if contexts and event in TAKES_CONTEXT:
-        fields["additionalContext"] = _cut("\n\n".join(contexts))
+        fields["additionalContext"] = _cut("\n\n".join(dict.fromkeys(contexts)))
     out = _answer(event, **fields) if fields else {}
     if notices:
         out["systemMessage"] = "\n".join(notices)

@@ -1,0 +1,40 @@
+#!/bin/sh
+# mercy-run <command> [arguments]: one command with the Node (22.22.2 or newer) and the FFmpeg that the skills need first on the PATH.
+# The user's own node and ffmpeg stay what every other command finds. The installer notes where to look in state/mercy-run.paths, one
+# "<program> <folder>" per line (installer/sources.py): a program without a line is the user's own and good enough. `?` before the name
+# marks a folder of the user's own, and the line "= <folder>" before it names the one of ours that holds only node, npm and npx of it.
+[ $# -gt 0 ] || { echo "usage: mercy-run <command> [arguments]" >&2; exit 2; }
+
+root=$(dirname -- "$0")/..
+missing() { echo "mercy-run: $1; the installer repairs this: python3 \"$root/install.py\"" >&2; exit 127; }
+note=$root/state/mercy-run.paths
+[ -f "$note" ] || missing "$note is missing"
+
+first= alone=
+while read -r name folder; do
+  [ -n "$name" ] || continue  # else a blank line would put the current folder on the PATH
+  # Git Bash on Windows: the note holds Windows folders
+  if command -v cygpath >/dev/null 2>&1; then folder=$(cygpath -u "$folder"); fi
+  case $name in
+    =) alone=$folder; continue ;;
+    \?*)
+      name=${name#?}
+      # nvm, fnm and mise keep a folder per version, so an upgrade takes theirs away: the one on the PATH is the current one
+      [ -x "$folder/$name" ] || continue
+      # theirs can be /usr/bin: its python3 would win over an active virtualenv, and its old ffmpeg over ours
+      [ "$(command -v "$name")" = "$folder/$name" ] || folder=$alone ;;
+  esac
+  if [ ! -x "$folder/$name" ]; then
+    # ours is gone: who asks for it by name must not get an old one from the PATH, and every other command runs
+    program=${1##*/}
+    case $name:${program%.exe} in node:node | node:npm | node:npx | ffmpeg:ffmpeg | ffmpeg:ffprobe) missing "no $name in $folder" ;; esac
+    echo "mercy-run: no $name in $folder, so the PATH decides; the installer repairs this: python3 \"$root/install.py\"" >&2
+    continue
+  fi
+  # one that the command would find anyway moves nothing else to the front
+  [ "$(command -v "$name")" = "$folder/$name" ] || first=$first$folder:
+done < "$note"
+
+PATH=$first$PATH
+export PATH
+exec "$@"

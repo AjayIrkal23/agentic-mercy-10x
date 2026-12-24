@@ -7,7 +7,7 @@
 Only what the receipt names as ours goes: servers, plugins and marketplaces in Claude Code, the commands in ``~/.local/bin``
 with the tools folder behind them, services, the lines in shell and package files, the package's own files. A thing the user
 changed since then stays and is named. Files the first install replaced come back. Conversations, memory, notes, settings
-of the user and Claude Code itself are never touched. Pure standard library.
+of the user, the drawings of the whiteboard and Claude Code itself are never touched. Pure standard library.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ for _p in (str(_ROOT / "installer"), str(_ROOT / "hooks")):
         sys.path.insert(0, _p)
 from lib import platform as plat  # noqa: E402
 import deps  # noqa: E402
+import excalidraw_setup  # noqa: E402
 import landing  # noqa: E402
 import lock  # noqa: E402
 import mcps  # noqa: E402
@@ -66,8 +67,13 @@ def services() -> list[Step]:
     out: list[Step] = []
     for name in receipt.of("unit"):
         f = Path(name)
-        if f.is_file():
+        if excalidraw_setup.taken_over(f):
+            out.append((f"stays: the whiteboard's service {f}, you made it yours", lambda: True))
+        elif f.is_file():
             out.append((f"service file {f}", lambda f=f: _stop(f)))
+    out += excalidraw_setup.remove(plat.run, services=False)  # after its service: the command, the menu entry, the Windows login item
+    if excalidraw_setup.board.data_dir().is_dir():
+        out.append((f"stays: your drawings in {excalidraw_setup.board.data_dir()}", lambda: True))
     if plat.IS_WINDOWS:
         import windows  # noqa: PLC0415
         out.append(("entries in the user's PATH and the ollama autostart", lambda: windows.remove_environment() is None))
@@ -152,6 +158,13 @@ def _fold(folder: Path, to: str) -> None:
     folder.symlink_to(to)
 
 
+def only_here(root: Path) -> bool:
+    """The repository in ``root`` holds commits or stashes that are neither ours nor on a server: work of the user."""
+    ours = [c for c in receipt.of("commit") if package.git(root, "cat-file", "-e", c).returncode == 0]
+    more = package.git(root, "rev-list", "--count", "HEAD", "--branches", "--not", "--remotes", "--tags", *ours)
+    return (more.stdout or "").strip() != "0" or package.git(root, "rev-parse", "--quiet", "--verify", "refs/stash").returncode == 0
+
+
 def files(root: Path) -> list[Step]:
     if package.is_repo(root):
         mine = [f for f in package._blobs(root)]
@@ -160,7 +173,7 @@ def files(root: Path) -> list[Step]:
         known = (receipt.get("files", "package") or {}).get("sha256") or {}
         mine, changed = list(known), {f for f, h in known.items() if (root / f).is_file() and package._sha(root / f) != h}
     kept = [Path(row["path"]) for row in receipt.of("backup").values() if Path(row["path"]).is_dir()]
-    theirs = package.is_repo(root) and package.only_here(root)
+    theirs = package.is_repo(root) and only_here(root)
 
     def go() -> bool:
         live = root / "settings.json"

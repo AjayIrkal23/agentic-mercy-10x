@@ -1,6 +1,7 @@
 """memwatch_journal.py: what others killed for lack of memory: the kernel, systemd-oomd, the user's systemd. Read from the journal.
 
-One kill can show up three times (kernel, unit, "Stopped ... scope"). `Kills` makes one row of them.
+One kill is told several times: by the kernel, by systemd for the unit and again for each slice around it, and as "Stopped ... scope" when the unit
+ends with it. `Kills` makes one row of a kill; a scope that ends later because of it is a second one.
 """
 from __future__ import annotations
 
@@ -103,10 +104,16 @@ class Kills:
         return again
 
     def _behind(self, unit) -> dict | None:
-        """The kill that a "Stopped" line belongs to: of the same unit, or by the kernel in a process that was in it. Each kill is used once."""
-        free = [k for k in reversed(self.recent) if not k["_used"]]
-        return next((k for k in free if k.get("unit") == unit), None) or next(
-            (k for k in free if k.get("source") == "kernel" and not k.get("unit") and k["_last_unit"] == unit), None)
+        """The kill that a "Stopped" line belongs to, by its unit. Each kill is used once."""
+        return next((k for k in reversed(self.recent) if not k["_used"] and k.get("unit") == unit), None)
+
+    def _told_before(self, source, unit) -> bool:
+        """A kill in this unit that this source has not told yet: the kernel and systemd tell one kill each in their own words."""
+        for kill in self.recent:
+            if unit and kill.get("unit") == unit and source not in kill["_told"] and kill.get("note") != _AFTER:
+                kill["_told"].add(source)
+                return True
+        return False
 
     def rows(self, events: list[dict], now: float, last_unit: dict) -> list[dict]:
         """``last_unit``: the unit of each process at the last look; a process the kernel killed is gone by now."""
@@ -117,9 +124,11 @@ class Kills:
             if ev.get("kind") == "where":
                 self.where = {**dict([*self.where.items()][-50:]), ev["pid"]: ev["unit"]}
                 continue
-            unit = ev.get("unit") or self.where.get(ev.get("pid"))
+            unit = ev.get("unit") or self.where.get(ev.get("pid")) or last_unit.get(ev.get("pid"))
             if str(unit or "").startswith(("claude-test-", "claude-check-")):
                 continue  # a test of this package fills it on purpose; a check of the finish check reached its own limit, and that check says so itself
+            if ev.get("source") == "user-manager" and str(unit).endswith(".slice"):
+                continue  # a slice holds no process of its own: systemd repeats for it what it said about a unit inside, also about a contained check
             ev = {**ev, "unit": unit}
             if ev.get("kind") == "stopped":
                 kill = self._behind(unit)
@@ -129,10 +138,10 @@ class Kills:
                 if self._again("user-manager", unit, now):
                     continue
                 ev = {**{k: v for k, v in kill.items() if not k.startswith("_")}, "source": "user-manager", "unit": unit, "note": _AFTER}
-            elif ev.get("kind") != "kill" or self._again(ev.get("source"), ev.get("pid") or unit, now):
-                continue
+            elif ev.get("kind") != "kill" or self._told_before(ev.get("source"), unit) | self._again(ev.get("source"), ev.get("pid") or unit, now):
+                continue  # `|`: both have to note it, a second unit line marks the second kill although it repeats the first
             row = {**ev, "ts": round(now, 3)}
             out.append(row)
             # a row made from a "Stopped" line never explains another one
-            self.recent.append({**row, "_last_unit": last_unit.get(row.get("pid")), "_used": row.get("note") == _AFTER})
+            self.recent.append({**row, "_told": {row.get("source")}, "_used": row.get("note") == _AFTER})
         return out

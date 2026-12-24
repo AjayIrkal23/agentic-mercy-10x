@@ -84,6 +84,8 @@ def forward(root: Path, commit: str) -> None:
     if git(root, "merge-base", "--is-ancestor", "HEAD", commit).returncode != 0:
         raise Refused(f"{root} has commits that this version does not contain. Merge them first. Nothing was changed.")
     here = head(root)
+    for rel in landing.in_the_way(root, here, commit):
+        _keep(root, rel, _backup_folder(root))
     if why := landing.land(root, commit, here):
         landing.land(root, here, commit)
         raise Refused(f"git could not move {root} forward: {why}. The version before is in place.")
@@ -240,10 +242,3 @@ def place(src: Path, target: Path, say=print) -> None:
         _plain_copy(src, target, say)
     if is_repo(target):
         receipt.add("commit", head(target))
-
-
-def only_here(root: Path) -> bool:
-    """The repository in ``root`` holds commits or stashes that are neither ours nor on a server: work of the user."""
-    ours = [c for c in receipt.of("commit") if git(root, "cat-file", "-e", c).returncode == 0]
-    more = git(root, "rev-list", "--count", "HEAD", "--branches", "--not", "--remotes", "--tags", *ours)
-    return (more.stdout or "").strip() != "0" or git(root, "rev-parse", "--quiet", "--verify", "refs/stash").returncode == 0

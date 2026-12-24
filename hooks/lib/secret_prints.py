@@ -18,7 +18,7 @@ COPIES = frozenset("scp rsync sftp".split())
 SEARCHERS = frozenset("grep egrep rg awk".split())
 SECRETISH = re.compile(r"pass|secret|token|key|pwd|cred|(?:mongo|postgres|pg|redis|database|db|amqp|smtp)\w*_?(?:uri|url|dsn)|\s-v\b|\s['\"]?[.^]['\"]?\s", re.I)
 KEY_OPTIONS = frozenset("-i --key --cert --cacert --netrc-file --env-file -e --exclude --include".split())
-SKIP_WORDS = re.compile(r"sudo$|time$|nohup$|command$|env$|-\w$|\w+=")
+SKIP_WORDS = re.compile(r"sudo$|time$|nohup$|command$|env$|(?:\S*/)?mercy-run$|-\w$|\w+=")
 # filters after which no value is left: names only, a count, a hash, a file
 NO_VALUES = re.compile(r"\bcut\b[^|]*-f\s*1\b|\bwc\b|\b(?:sha|md5)\w*sum\b|\bgrep\s+-\w*[cqlo]\w*\b|\bsed\b[^|]*(?:=|\s-\w*i)|\bawk\b[^|]*\$1\b"
                        r"|(?<![0-9&])>\s*(?!&)\S|\bjq\b.*\bkeys\b")

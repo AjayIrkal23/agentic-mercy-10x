@@ -1,5 +1,52 @@
 # Changelog
 
+## v6.1.0 2026-12-24 A whiteboard, and many things that did not work
+
+- **A whiteboard.** An Excalidraw board on your own computer (`http://127.0.0.1:3939`) comes with the package and starts with the computer. Say "draw
+  this" or "look at the board"; the command is `excalidraw-canvas`, on Linux there is a menu entry "Whiteboard". Your drawings stay in
+  `~/.local/share/excalidraw-canvas` (Windows `%LOCALAPPDATA%\excalidraw-canvas`), also after an uninstall. Other websites get no access to it, and
+  on Linux no other account of the computer; on macOS and Windows another account can reach it. Opening it loads nothing from the internet. Only
+  `share` uploads a drawing to excalidraw.com, and only on your word. `AGENTIC_MERCY_WHITEBOARD=off` in `settings.user.json`, `env`, switches it off
+  for good; a board you set up yourself under the same name stays as it is. `self_update.py --back` to 6.0 takes the board away and leaves the
+  drawings. A board that does not work never makes an update go back.
+- **Please update.** A redirect behind a copy hid where the file went, so `cp x ~/.claude/hooks/ 2>/dev/null` changed the guards without a question.
+  A bare file name or a pattern typed inside `~/.claude`, `find` with `-delete`, a link with a harmless name and a configuration folder under another
+  name are judged now too.
+- A server without a key is now registered inside a Claude Code session too. One with a key is never put on a command line and never removed; the
+  installer asks you to run it in a normal terminal. Nothing is removed that cannot be added again.
+- An upgrade from version 5 takes out the memory and agent limits that version 5 had written by itself, and a model that you had removed with
+  `/model`. A machine that moved to 6.0 earlier loses those limits now. What you set by hand stays, and `settings.user.json` is backed up first.
+- The daily update no longer takes a release back because a server with a key can only be changed from a normal terminal: the health check warns.
+- On Ubuntu 22.04 an update no longer rewrites every file. `settings.json.pre-install` is never committed.
+- From the next update on, a copy is kept in `~/.claude/backups/` when a file of yours stands where the new version brings its own, such as a skill of
+  the same name. This update is still made by the old updater, which writes over it: if you have a skill `whiteboard` or a file `bin/mercy-run` of your
+  own in `~/.claude`, copy it away first.
+- Your own `node` and `ffmpeg` stay, also when they are too old for the video skills: the new command `mercy-run` gives one command ours.
+  ghost-editor, video, ffmpeg-skill, shadcn, modern-web-guidance and higgsfield-brandkit use it. ghost-editor stopped at its first step on Linux.
+  Every guard reads a command behind `mercy-run` as the command itself. A program of the package that is missing stops only the command that asks
+  for it, and ghost-editor's transitions also run on an FFmpeg 6 of your own.
+- The design check of new screens was off after an install or an upgrade without a word. It comes with the install now, and `check.py` says when it is
+  missing.
+- Skills: higgsfield uploads no longer pass an option that the command refuses, graphify finds its guide, brand says what it did not write and fails
+  when its generator fails, and the Higgsfield connector is found under both spellings, in the agents too. The graphify guide's command runs nothing
+  of the open project.
+- Work on a login or sign-in counts as critical and gets the stronger model.
+- The guard for dev servers knows more ways to start one, and no longer stops a one-time `vite build`.
+- The security check of changed JavaScript knows Express, the memory guard counts one kill once, and the code index notices changes in a folder
+  without git before it says that something is safe to delete. A database server added to a project also starts where your Node is older than 22.22.2,
+  and an entry of your own of the same name, with your connection string, stays as it is. Its npx starts outside the repository, so a repository cannot
+  bring the program that gets your token. The script says which servers start without a question.
+- **One conversation open twice** says so, to you and to Claude. After a crash a session came back in tmux while its owner opened it in a terminal, and
+  both worked on the same files for 45 minutes. The message names the command that shows the other one.
+- A reset or migration of a database by prisma, drizzle-kit, sequelize or knex is stopped with a version in its name (`npx prisma@5 migrate reset`) and
+  behind npm, pnpm, yarn or bun too, and so is a deploy with a hosting tool started that way (`pnpm dlx vercel --prod`). Local work, dry runs, previews
+  and deploys that name dev keep passing there. The guards also read a package in quotes and the line behind `bash -c`, `npx -c` and `npm exec -c`. A
+  database named `contest_entries`, or `CI=1` in front of the command, no longer passes for a test database.
+- The guard of the setup also sees loops, `if`, `!`, variables, `xargs`, `$( )`, `cp -t`, `ln -sfn`, `rsync` and `sed --follow-symlinks`, and
+  names that come from a file, an array or `parallel`. It asks before the whiteboard writes a drawing over a protected file.
+- When the installer takes away a server it no longer ships, your keys are not written into `state/install-receipt.json` any more. Keys that an earlier
+  version wrote there go with the next pass. An installer started behind `mercy-run` no longer takes our ffmpeg for yours.
+
 ## v6.0.7 2026-12-23 A word that ends with its work
 
 - Your word for a deploy, a push or a deletion ends when you order other work. Before, it stayed open until you took it back.

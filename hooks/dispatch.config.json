@@ -15,13 +15,13 @@
       {"id": "hookify", "cmd": ["{PY}", "{HOOKS}/hookify-gate.py"]}
     ],
     "pre-tool-use": [
-      {"id": "production-gate", "fail": "closed", "tools": "Bash|PowerShell|Monitor|mcp__.*", "cmd": ["{PY}", "{HOOKS}/production-gate.py"], "_note": "before dangerous-bash-gate: \"passes when it is sent again\" is no answer to a change that waits for his word"},
-      {"id": "dangerous-bash-gate", "fail": "closed", "tools": "Bash|PowerShell|Monitor", "cmd": ["{PY}", "{HOOKS}/dangerous-bash-gate.py"]},
-      {"id": "settings-protection", "tools": "Bash|PowerShell|Monitor", "command_re": "settings|\\.claude|model-policy|dispatch\\.config|manifest\\.json|-gate\\.py|\\bhooks\\b", "cmd": ["{PY}", "{HOOKS}/settings-protection-gate.py"]},
-      {"id": "settings-protection-write", "tools": "Write|Edit|MultiEdit|NotebookEdit", "cmd": ["{PY}", "{HOOKS}/settings-protection-gate.py"]},
+      {"id": "production-gate", "fail": "closed", "tools": "Bash|PowerShell|Monitor|mcp__.*", "opens": "npx|sh", "cmd": ["{PY}", "{HOOKS}/production-gate.py"], "_note": "before dangerous-bash-gate: \"passes when it is sent again\" is no answer to a change that waits for his word"},
+      {"id": "dangerous-bash-gate", "fail": "closed", "tools": "Bash|PowerShell|Monitor", "opens": "npx", "cmd": ["{PY}", "{HOOKS}/dangerous-bash-gate.py"]},
+      {"id": "settings-protection", "tools": "Bash|PowerShell|Monitor", "command_re": "settings|\\.claude|model-policy|dispatch\\.config|manifest\\.json|-gate\\.py|\\bhooks\\b", "near_config": true, "opens": "npx", "cmd": ["{PY}", "{HOOKS}/settings-protection-gate.py"]},
+      {"id": "settings-protection-write", "tools": "Write|Edit|MultiEdit|NotebookEdit|mcp__excalidraw__export_scene|mcp__excalidraw__export_to_image", "cmd": ["{PY}", "{HOOKS}/settings-protection-gate.py"]},
       {"id": "write-gate", "tools": "Write|Edit|MultiEdit|NotebookEdit", "cmd": ["{PY}", "{HOOKS}/write-gate.py"]},
       {"id": "shell-write-gate", "tools": "Bash|PowerShell", "command_re": ">\\s{0,9}[\"']?[\\w@$~./-]{1,300}\\.\\w|\\btee\\b|\\b(?:sed|perl|ruby)\\s+(?:-\\S+\\s+){0,6}-\\w*i|\\bopen\\(|write_text|writeFile|WriteAllText|\\bapply\\b|\\bpatch\\b|-Content\\b|Out-File", "cmd": ["{PY}", "{HOOKS}/shell-write-gate.py"]},
-      {"id": "commit-gate", "tools": "Bash|PowerShell|Monitor", "command_re": "\\bgit\\b[\\s\\S]*\\b(commit|push)\\b", "cmd": ["{PY}", "{HOOKS}/commit-gate.py"]},
+      {"id": "commit-gate", "tools": "Bash|PowerShell|Monitor", "command_re": "\\bgit\\b[\\s\\S]*\\b(commit|push)\\b", "opens": "npx", "cmd": ["{PY}", "{HOOKS}/commit-gate.py"]},
       {"id": "hookify", "tools": "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit", "cmd": ["{PY}", "{HOOKS}/hookify-gate.py"]},
       {"id": "search-gate", "tools": "Bash|PowerShell|Grep", "command_re": "\\b(grep|egrep|fgrep|rg|ag|ack)\\b", "cmd": ["{PY}", "{HOOKS}/search-gate.py"]},
       {"id": "memory-note", "tools": "Agent|Task|Workflow", "cmd": ["{PY}", "{HOOKS}/memory-note.py"]},

@@ -10,6 +10,7 @@ Say what you want in your own words. There is nothing to learn, but these words 
 | a large feature, "write the spec first" | agents write the plan, and others who know nothing test it until they find nothing serious. 20 minutes or more, then it is built |
 | "is this app safe?", "scan it for security holes" | a scan beside your work. One line says how long it takes and how much of your week it uses |
 | `/invoke-review`, `/invoke-debug`, `/invoke-design`, anywhere in a message | exactly this kind of work, by the agent for it |
+| "draw this on my whiteboard", "look at the board" | Claude draws on the Excalidraw board of this computer, `http://127.0.0.1:3939`, or reads what you drew there |
 | "remember: ..." | later sessions in this project know it |
 | "stop caveman" | normal sentences |
 | "repair the Claude setup" | this setup itself. The first lines of a new session say when that is needed |

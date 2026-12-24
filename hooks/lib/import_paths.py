@@ -19,9 +19,10 @@ def module_of(path: str) -> str:
     return _END.sub("", path)
 
 
-def _stamp(file: Path) -> "int | None":
+def _stamp(file: Path) -> "tuple | None":
     try:
-        return file.stat().st_mtime_ns
+        at = file.stat()  # size and inode too: two writes within one tick of the kernel clock carry one time stamp
+        return at.st_mtime_ns, at.st_size, at.st_ino
     except OSError:
         return None
 

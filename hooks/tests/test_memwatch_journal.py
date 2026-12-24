@@ -76,6 +76,43 @@ def test_a_check_at_its_own_limit_is_no_news():
     assert Kills().rows([oom_line(unit), dict(KERNEL), told, stopped(unit)], NOW, {}) == []
 
 
+def unit_line(unit) -> dict:
+    """systemd 249 writes this for the unit of the killed process, and again for every slice around it."""
+    return parse_journal_line({"SYSLOG_IDENTIFIER": "systemd", "USER_UNIT": unit, "MESSAGE": f"{unit}: A process of this unit has been killed by the OOM killer."})
+
+
+def test_a_contained_check_stays_silent_about_the_slice_around_it():
+    """One kill at the limit of a check was announced as a kill of 'app.slice' (journal of 2026-12: the two lines, 0.3 s apart)."""
+    unit = "claude-check-58843-1798116805344792161.scope"
+    assert Kills().rows([unit_line(unit), unit_line("app.slice")], NOW, {}) == []
+    assert Kills().rows([oom_line(unit), dict(KERNEL), unit_line(unit), unit_line("app.slice")], NOW, {}) == []
+    assert Kills().rows([unit_line("-.slice")], NOW, {}) == []  # systemd told the outermost slice up to an hour later: six notices in one day
+    by_oomd = {"kind": "kill", "source": "oomd", "unit": "app-foo.slice", "victim": None, "pid": None}
+    assert len(Kills().rows([by_oomd], NOW, {})) == 1  # systemd-oomd can really end a whole slice
+
+
+def test_one_kill_in_a_scope_is_one_row_however_it_is_told():
+    told = [oom_line("claude-7.scope"), dict(KERNEL), unit_line("claude-7.scope"), unit_line("app.slice")]
+    assert [(r["source"], r["unit"], r["victim"]) for r in Kills().rows(told, NOW, {})] == [("kernel", "claude-7.scope", "node")]
+    k = Kills()  # the two journals are read side by side: systemd may come first, and in another pass
+    first = k.rows([unit_line("claude-7.scope"), unit_line("app.slice")], NOW, {})
+    assert [r["unit"] for r in first] == ["claude-7.scope"] and k.rows(told[:2], NOW + 5, {}) == []
+
+
+def test_a_second_kill_in_the_same_scope_is_counted_again():
+    k, unit = Kills(), "claude-7.scope"
+    both = [oom_line(unit), dict(KERNEL), unit_line(unit), oom_line(unit, 4343), {**KERNEL, "pid": 4343}, unit_line(unit)]
+    assert [r["pid"] for r in k.rows(both, NOW, {})] == [4242, 4343]
+    later = k.rows([unit_line(unit)], NOW + 30, {})  # without the line of the kernel, which not every user may read
+    assert [r["source"] for r in later] == ["user-manager"]
+
+
+def test_without_the_line_of_the_scope_the_last_look_says_where_it_was():
+    rows = Kills().rows([dict(KERNEL), unit_line("claude-7.scope")], NOW, {4242: "claude-7.scope"})
+    assert [(r["source"], r["unit"]) for r in rows] == [("kernel", "claude-7.scope")]  # the guard finds the session by this unit
+    assert Kills().rows([dict(KERNEL)], NOW, {4242: "claude-check-1-1.scope"}) == []
+
+
 def test_the_reader_follows_a_command_and_ends_when_told():
     text = (FIX / "journal" / "oomd.json").read_text(encoding="utf-8")
     out: queue.Queue = queue.Queue()

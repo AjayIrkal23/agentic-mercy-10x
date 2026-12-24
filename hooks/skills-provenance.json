@@ -6,7 +6,7 @@
   "brand": {
     "ref": "fc9f19d99ec868c690267eb457d82c90693ea998",
     "sha": "fc9f19d99ec868c690267eb457d82c90693ea998",
-    "baselineHash": "53843a1fe025bab23f8a6a3dbdad2308001debc0c88c5bbcc9a729b8b61a4500"
+    "baselineHash": "54e664af09104ebbc0731de3512a66dad55d71188bad3b0bec19215b630dd3d6"
   },
   "composition-patterns": {
     "ref": "18e8440f8e9eebe072fe1617bf19af957e942a97",
@@ -46,7 +46,7 @@
   "ffmpeg-skill": {
     "ref": "v4.40.16",
     "sha": "b94e605d6ed5deb0d89113c92dad1248013f6793",
-    "baselineHash": "9a935a96350c8cf9847e14f212913200c75054a8f8c21c01f90c04e7e00fedcf"
+    "baselineHash": "24ac6dee080d244052ad5287cd633c46bfdba453946c46d62e428b73ae929dc8"
   },
   "fixing-accessibility": {
     "ref": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
@@ -66,7 +66,7 @@
   "ghost-editor": {
     "ref": "ce172726c36293722b08eb57b5b307d4f06389e8",
     "sha": "ce172726c36293722b08eb57b5b307d4f06389e8",
-    "baselineHash": "4026a39e65dd6888f2403a337bc4e3051d59ae1d702a7104da6ce65edd509fac"
+    "baselineHash": "e4e3d9462c43366b89c73c4fc986654283363e91e3ea10f27be85f70210b588d"
   },
   "gsap-react": {
     "ref": "aed9cfd3277740755f6bfc1155c7aa645403b760",
@@ -86,42 +86,42 @@
   "higgsfield-brandkit": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "65edca94d53d6a28a708fe75c8cb574d1ea3bdd23e8001be9ab8d159d44361a1"
+    "baselineHash": "01992d8d7a4cb950552f0395f01204bfd99c1d546b8b1a138e60b7eea4cc0fb4"
   },
   "higgsfield-faceless-video": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "c6537b6192a331f517c707afbce2eaa7753844d43b77e017c5a643208d52a5c7"
+    "baselineHash": "6fa1f2818ee7c436390987b7131c12eb59e221b989bb7bb62db09d7ff607fb7e"
   },
   "higgsfield-generate": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "82ce34fe2b9dd536657a015f5182f9f70dd014849d7d733b855bf57f16bdf0fc"
+    "baselineHash": "2c69e28730cddf483b9fbc3ffef4e33c21ba3c6eba54661f543e1de1d07b66ba"
   },
   "higgsfield-marketplace-cards": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "bdc5fd1838767ef29df25ea03e98613e6737d95cfa7edbe1e64cd94596a65f8d"
+    "baselineHash": "ade4dd51627201d2e119d222eeac5ef4194917927b83e2745d40ae64882fd36e"
   },
   "higgsfield-product-photoshoot": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "a918b800db116fb3ed6cfddec03103fb85f61d354bf57fb980f4a854e42284d9"
+    "baselineHash": "413298f881c7ce143538dc335dc50b7b57bc60b3ce403c586621eab0102e53ff"
   },
   "higgsfield-soul-id": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "e6d0e489da0103b3de351f1f222bf07d3c1ddbe28fa92861c37e6c79c26b4d77"
+    "baselineHash": "0706c950bc0d283bcea46b42abebed94c58a0efdce8769a22683e5cb4437ce71"
   },
   "higgsfield-youtube-thumbnail": {
     "ref": "27000402070db19d958789d05b3b52b6f4718d7c",
     "sha": "27000402070db19d958789d05b3b52b6f4718d7c",
-    "baselineHash": "8ae09324febdd3367daba1d387bd412211d92b31103842dd759c358fe0bc49cd"
+    "baselineHash": "42a6b333d6d5f575f7ae9ae248c0a684608a74ae3eb5285bb714cab8ea70471f"
   },
   "img2threejs": {
     "ref": "v2.0.0",
     "sha": "a669e9a97cea4452b1c2310c5cca6aa0f6657c1f",
-    "baselineHash": "0cb0c1e4a636410adbb4a233970ccbe4e6a6168ae7c726a46959b20995872f50"
+    "baselineHash": "af55c439209f878cb518631760c8bb2cc547d70c911a03612af79937ee4f4d2f"
   },
   "impeccable": {
     "ref": "df119e726bdb4cb2d3a86a9c45b91eaaaabb5135",
@@ -146,7 +146,7 @@
   "modern-web-guidance": {
     "ref": "v1.0.5",
     "sha": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0",
-    "baselineHash": "209b8eafaa907d09e6d4cdfca1dee4de6a2e2c4f8ee70253f78b7d9a6c17c8a0"
+    "baselineHash": "f8cb032d9b41ae4a81c421a7b338e114819f202bd9381c032e0918b1f143bd14"
   },
   "mongoose-patterns/references/mongodb": {
     "ref": "v1.2.1",
@@ -171,7 +171,7 @@
   "shadcn": {
     "ref": "1ce6afd323885eb1844bf4812f1555ca9dba01fc",
     "sha": "1ce6afd323885eb1844bf4812f1555ca9dba01fc",
-    "baselineHash": "63ed5421ca1b249c85cb87b8caab2cb4d806eca4cd3e79ea48e200076ca03dfc"
+    "baselineHash": "02d3020c42d629e218ad9b4d27547c8902fa2e5db570c6085199d167e58e26fd"
   },
   "supabase": {
     "ref": "v0.1.9",
@@ -186,7 +186,7 @@
   "ui-ux-pro-max": {
     "ref": "fc9f19d99ec868c690267eb457d82c90693ea998",
     "sha": "fc9f19d99ec868c690267eb457d82c90693ea998",
-    "baselineHash": "12a244887e85faa8042bc9f5d14b3b65fd60079080915c98cde70a8f72768f29"
+    "baselineHash": "593900341010dbfbac1414e9d860482776d5f08a16044709d8381dfc85686ccb"
   },
   "verify-ui-change": {
     "ref": "v4.3.0",
@@ -197,5 +197,10 @@
     "ref": "e53dd6fcf06a3566b17cca33bfa4137bc3a81c81",
     "sha": "e53dd6fcf06a3566b17cca33bfa4137bc3a81c81",
     "baselineHash": "f30510a93a7a525a9976174a41ddfbbe417ee974450133f9227b51ad1c8eb8d0"
+  },
+  "whiteboard": {
+    "ref": "81720ac819d2325177cd6137c6ad41d52d0f5374",
+    "sha": "81720ac819d2325177cd6137c6ad41d52d0f5374",
+    "baselineHash": "2d1d12ef48bfc3c7ff781e5f6d16a47c393d3c82cda245fd8dc06df5e26c8984"
   }
 }

@@ -15,7 +15,7 @@
     }
   },
   "_texts": {
-    "higgsfield": "> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*`: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.\n>\n> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.",
+    "higgsfield": "> **In this setup** there are two ways in: the claude.ai connector (`mcp__claude_ai_Higgsfield__*` or `mcp__claude_ai_higgsfield__*`, as the account spells it: `generate_image`, `generate_video`, `generate_3d`, `generate_audio`, `models_explore`, `jobs_wait`) and the `higgsfield` command line tool this guide is written for. They can be signed in to different accounts, so look at the balance once (`balance`, or `higgsfield account status`) and use the one that has credits. The craft below holds for both.\n>\n> Model: `auto` on the connector unless the user names one. Model lists in this guide age; `models_explore` and `higgsfield model list` are current. Say the expected credits before a large batch. If neither way is signed in, ask the user once and report the assets as pending: logins and installers are the user's step.",
     "reticle": "> **In this setup** the user runs the app. Attach to the tab that is already open. Setting Reticle up in a project (`init` changes `package.json` and the build config) and starting a dev server are the user's steps: when the tools or a connected app are missing, say so in one line and use Playwright against the running app, or the project's own tests, instead."
   },
   "higgsfield-generate": {
@@ -41,7 +41,11 @@
         "file": "SKILL.md",
         "find": "   - A 3D asset within a playable game or game-wide asset system → use `higgsfield-websites` (game product type).\n",
         "replace": ""
-      }
+      },
+      { "file": "SKILL.md", "find": "higgsfield upload create ... --video", "replace": "higgsfield upload create <file>" },
+      { "file": "references/marketing-ad-references.md", "find": "upload create <video_path> --video", "replace": "upload create <video_path>" },
+      { "file": "references/marketing-ad-references.md", "find": "upload create <path> --video", "replace": "upload create <path>" },
+      { "file": "references/marketing-ad-references.md", "find": "upload create reel.mp4 --video --json", "replace": "upload create reel.mp4 --json" }
     ],
     "frontmatter_overrides": {
       "version": null,
@@ -68,7 +72,9 @@
         "file": "references/prerequisites.md",
         "find": "curl -fsSL https://raw.githubusercontent.com/higgsfield-ai/cli/main/install.sh | sh",
         "replace": "# the installer is the user's step"
-      }
+      },
+      { "file": "references/prerequisites.md", "find": "npx --yes playwright@1.62.1", "replace": "~/.claude/bin/mercy-run npx --yes playwright@1.62.1" },
+      { "file": "references/inline-widgets.md", "find": "npx --yes playwright@1.62.1", "replace": "~/.claude/bin/mercy-run npx --yes playwright@1.62.1" }
     ],
     "frontmatter_overrides": {
       "version": null,
@@ -173,8 +179,22 @@
     "license": "MIT",
     "license_files": ["LICENSE.md"],
     "prune": ["agents", "evals", "assets/shadcn-small.png", "assets/shadcn.png"],
-    "prepend_body": "> **The user wants the whole current kit in the project**, so that no component is written by hand because nobody knew it existed.\n>\n> - New components appear all the time. `npx shadcn@latest search --json` without a query lists every one there is today; compose from that list, not from memory.\n> - No `components.json` yet: `npx shadcn@latest init`, then `npx shadcn@latest add --all`.\n> - An existing project: `npx shadcn@latest add --all --dry-run` first. New files are safe to add; a component the project has customised is merged as in \"Updating Components\", never overwritten.\n> - Unused components of the kit are intended and are not dead code.",
+    "prepend_body": "> **The user wants the whole current kit in the project**, so that no component is written by hand because nobody knew it existed.\n>\n> - The command line tool needs Node 20.18 or newer and the machine's own may be older: run it through `~/.claude/bin/mercy-run`, as the commands below are written, which puts the package's Node first on the PATH. The same goes in front of `pnpm dlx` and `bunx --bun`.\n> - New components appear all the time. `~/.claude/bin/mercy-run npx shadcn@latest search --json` without a query lists every one there is today; compose from that list, not from memory.\n> - No `components.json` yet: `~/.claude/bin/mercy-run npx shadcn@latest init`, then `~/.claude/bin/mercy-run npx shadcn@latest add --all`.\n> - An existing project: `~/.claude/bin/mercy-run npx shadcn@latest add --all --dry-run` first. New files are safe to add; a component the project has customised is merged as in \"Updating Components\", never overwritten.\n> - Unused components of the kit are intended and are not dead code.",
+    "patches": [
+      { "file": "SKILL.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "cli.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "customization.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "design-system.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "mcp.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "registry.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "rules/base-vs-radix.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "rules/chat.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "rules/ui-sdk.md", "find": "npx shadcn@latest", "replace": "~/.claude/bin/mercy-run npx shadcn@latest" },
+      { "file": "SKILL.md", "find": "`pnpm dlx shadcn@latest`, or `bunx --bun shadcn@latest`", "replace": "`~/.claude/bin/mercy-run pnpm dlx shadcn@latest`, or `~/.claude/bin/mercy-run bunx --bun shadcn@latest`" },
+      { "file": "cli.md", "find": "`pnpm dlx shadcn@latest`, or `bunx --bun shadcn@latest`", "replace": "`~/.claude/bin/mercy-run pnpm dlx shadcn@latest`, or `~/.claude/bin/mercy-run bunx --bun shadcn@latest`" }
+    ],
     "frontmatter_overrides": {
+      "allowed-tools": "Bash(~/.claude/bin/mercy-run npx shadcn@latest *), Bash(~/.claude/bin/mercy-run pnpm dlx shadcn@latest *), Bash(~/.claude/bin/mercy-run bunx --bun shadcn@latest *), Bash(npx shadcn@latest *), Bash(pnpm dlx shadcn@latest *), Bash(bunx --bun shadcn@latest *)",
       "user-invocable": null,
       "description": "Add, update, theme and compose shadcn/ui components with its command line tool, on Radix, Base UI or React Aria. Use when a project has a components.json, when new React UI needs buttons, tables, dialogs or forms, or when shadcn, a registry or a preset is named."
     },
@@ -269,8 +289,10 @@
         "file": "SKILL.md",
         "find": "- **Attribution**: When retrieved guides shaped your code, weave a brief, one-line mention of **Modern Web Guidance** into your summary (skip headings, footers, guide slugs, detailed CSS/API rundowns, and follow-up repeats).\n",
         "replace": ""
-      }
+      },
+      { "file": "SKILL.md", "find": "npx -y modern-web-guidance@1.0.5", "replace": "~/.claude/bin/mercy-run npx -y modern-web-guidance@1.0.5" }
     ],
+    "prepend_body": "> **In this setup** the package needs Node 22, and the machine's own may be older: the commands below run through `~/.claude/bin/mercy-run`, which puts the package's Node first on the PATH. Put it in front of `pnpx` and `npx --offline` too.",
     "frontmatter_overrides": {
       "description": "Search the browser vendors' guides for what HTML, CSS and browser APIs can do without a library: dialog, popover, anchor positioning, container queries, view transitions, scroll animation, forms, loading speed, with browser support and fallbacks. Use before writing JavaScript or adding a package for such a thing.",
       "paths": ["**/*.{css,scss,html,tsx,jsx}"]
@@ -599,7 +621,8 @@
     "license": "MIT",
     "license_files": ["LICENSE"],
     "prune": ["scripts/tests"],
-    "prepend_body": "> **In this setup** run `~/.claude/skills/ui-ux-pro-max/scripts/search.py` with its full path. What it returns is a suggestion; the user's brief and the project's DESIGN.md come first, and its GSAP snippets are only for a project that has GSAP (`motion-dev`). Leave out `--persist` unless the user wants a `design-system/` folder.",
+    "patches": [{ "file": "SKILL.md", "find": "python scripts/search.py", "replace": "python3 scripts/search.py" }],
+    "prepend_body": "> **In this setup** run `python3 ~/.claude/skills/ui-ux-pro-max/scripts/search.py`, with the full path. What it returns is a suggestion; the user's brief and the project's DESIGN.md come first, and its GSAP snippets are only for a project that has GSAP (`motion-dev`). Leave out `--persist` unless the user wants a `design-system/` folder.",
     "frontmatter_overrides": {
       "description": "Searchable design data on this machine: styles, palettes per product type, font pairs, chart types, interface rules and notes for 23 stacks. Use when the user names UI UX Pro Max or wants several palettes, font pairs or styles to choose from."
     }
@@ -611,6 +634,18 @@
     "license": "MIT",
     "license_files": ["LICENSE"],
     "prune": ["scripts/tests"],
+    "patches": [
+      { "file": "scripts/sync-brand-to-tokens.cjs", "find": " * Syncs brand-guidelines.md colors → design-tokens.json → design-tokens.css\n", "replace": " * Syncs brand-guidelines.md colors → design-tokens.json. design-tokens.css is written only when a sibling\n * `design-system` skill is installed; this package ships none.\n" },
+      { "file": "scripts/sync-brand-to-tokens.cjs", "find": "function main() {\n", "replace": "function main() {\n  if (process.argv.includes('--help') || process.argv.includes('-h')) {\n    console.log('Usage: node sync-brand-to-tokens.cjs [--dry-run] [--force]\\n' +\n      `Writes ${BRAND_GUIDELINES} colors into ${DESIGN_TOKENS_JSON}; --dry-run writes nothing.`);\n    return;\n  }\n" },
+      { "file": "scripts/sync-brand-to-tokens.cjs", "find": "console.log(`✅ Regenerated: ${DESIGN_TOKENS_CSS}`);\n", "replace": "console.log(`✅ Regenerated: ${DESIGN_TOKENS_CSS}\\n\\n✨ Brand sync complete!`);\n" },
+      { "file": "scripts/sync-brand-to-tokens.cjs", "find": "console.error('⚠️  Failed to regenerate CSS:', e.message);\n", "replace": "console.error('⚠️  Failed to regenerate CSS:', e.message);\n      process.exitCode = 1;\n" },
+      { "file": "scripts/sync-brand-to-tokens.cjs", "find": "${DESIGN_TOKENS_CSS} not regenerated`);\n  }\n\n  console.log('\\n✨ Brand sync complete!');\n", "replace": "${DESIGN_TOKENS_CSS} not written: carry the colors over from ${DESIGN_TOKENS_JSON} by hand`);\n  }\n" },
+      { "file": "SKILL.md", "find": "- `assets/design-tokens.css` → CSS variables\n", "replace": "- `assets/design-tokens.css` → CSS variables: the script writes it only when a `design-system` skill is installed, and this package ships none, so carry the new values over yourself\n" },
+      { "file": "SKILL.md", "find": "Sync brand-guidelines.md → design-tokens.json/css", "replace": "Sync brand-guidelines.md → design-tokens.json" },
+      { "file": "references/update.md", "find": "3. `assets/design-tokens.css` - Generated CSS variables", "replace": "3. `assets/design-tokens.css` - CSS variables (the script writes them only with a `design-system` skill, which this package does not ship)" },
+      { "file": "references/update.md", "find": "- Regenerate `assets/design-tokens.css` with correct CSS variables", "replace": "- Leave `assets/design-tokens.css` to you: change its variables to match the new JSON (an installed `design-system` skill would regenerate it)" },
+      { "file": "references/update.md", "find": "- `design-system` - Token generation\n", "replace": "" }
+    ],
     "append_body": "## What a voice profile needs\n\nAudience and what they already know; three traits, each with its limit (\"confident, not arrogant\"); words we use and words we avoid; sentence length and person; one good and one bad example per channel.\n\nLeave out praise without proof (\"world-class\", \"revolutionary\"), claims without a source, and anything that contradicts a legal text. Logos and pictures come from `higgsfield-brandkit`.",
     "frontmatter_overrides": {
       "metadata": null,
@@ -623,7 +658,12 @@
     "subpath": ".",
     "license": "MIT",
     "prune": [".agents", ".claude", ".claude-plugin", ".clusterfuzzlite", ".codex-plugin", ".cursor-plugin", ".github", ".npmignore", ".snyk", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "PRIVACY.md", "SECURITY.md", "README.md", "README.ja.md", "assets", "benchmarks", "bin", "brand", "changelog.d", "demos", "docs", "evals", "examples", "fuzz", "gemini-extension.json", "glama.json", "mcp", "server.json", "site", "skills", "tests"],
-    "prepend_body": "> **In this setup** `<skill-dir>` is `~/.claude/skills/ffmpeg-skill`. Its MCP server, installer and `docs/` are not copied; `--help` and `scripts/_contract.py --json` show the contract of a tool. The project's own rules (frame size, logo, loudness, delivery) win over the defaults here.\n>\n> Since version 4, platform presets correct the loudness themselves, an export that misses its limits ends with an error, and `join.py` cuts hard unless you ask for a fade.",
+    "patches": [
+      { "file": "SKILL.md", "find": "Run `python3 <skill-dir>/scripts/<name>.py`", "replace": "Run `~/.claude/bin/mercy-run python3 <skill-dir>/scripts/<name>.py`" },
+      { "file": "SKILL.md", "find": "`scripts/_contract.py doctor`", "replace": "`~/.claude/bin/mercy-run python3 <skill-dir>/scripts/_contract.py doctor`" },
+      { "file": "SKILL.md", "find": "`python3 scripts/_review.py ", "replace": "`~/.claude/bin/mercy-run python3 scripts/_review.py " }
+    ],
+    "prepend_body": "> **In this setup** `<skill-dir>` is `~/.claude/skills/ffmpeg-skill`. Its MCP server, installer and `docs/` are not copied; `--help` and `scripts/_contract.py --json` show the contract of a tool. The project's own rules (frame size, logo, loudness, delivery) win over the defaults here.\n>\n> The tools need FFmpeg 6.1 or newer and the machine's own may be older, so every script runs through `~/.claude/bin/mercy-run`, which puts the package's FFmpeg first on the PATH. A short `cut.py ...` below means `~/.claude/bin/mercy-run python3 <skill-dir>/scripts/cut.py ...`.\n>\n> Since version 4, platform presets correct the loudness themselves, an export that misses its limits ends with an error, and `join.py` cuts hard unless you ask for a fade.",
     "frontmatter_overrides": {
       "description": "Work on video and audio files with FFmpeg through small tools: probe, cut, join, reframe, speed, captions, overlays, silence, sync, loudness, HDR, platform exports and delivery checks. Use when a task touches a clip, take, reel, film, voice track or subtitles. For new footage use higgsfield-generate."
     },
@@ -636,7 +676,26 @@
     "license": "MIT",
     "prune": ["docs/media", "tests", "tools"],
     "patches": [
-      { "file": "SKILL.md", "find": "file moves and commits.", "replace": "file moves and, only when the user asks, commits." }
+      { "file": "SKILL.md", "find": "file moves and commits.", "replace": "file moves and, only when the user asks, commits." },
+      { "file": "SKILL.md", "find": "bash $S/scripts/", "replace": "~/.claude/bin/mercy-run bash $S/scripts/" },
+      { "file": "SKILL.md", "find": "python3 $S/scripts/", "replace": "~/.claude/bin/mercy-run python3 $S/scripts/" },
+      { "file": "SKILL.md", "find": "node $S/scripts/", "replace": "~/.claude/bin/mercy-run node $S/scripts/" },
+      { "file": "SKILL.md", "find": "F=\"~/.claude/bin/mercy-run", "replace": "F=\"$HOME/.claude/bin/mercy-run" },
+      { "file": "SKILL.md", "find": "\nffmpeg -v error -i $P/assets/talk.mp4", "replace": "\n~/.claude/bin/mercy-run ffmpeg -v error -i $P/assets/talk.mp4" },
+      { "file": "scripts/prep.sh", "find": "tr -d ',- ')", "replace": "tr -d ', -')" },
+      { "file": "scripts/prep.sh", "find": "set -euo pipefail\n", "replace": "set -euo pipefail\n# The package's FFmpeg first: before FFmpeg 5 ffprobe cannot read a phone's rotation.\nmr=\"$HOME/.claude/bin/mercy-run\"; [ -x \"$mr\" ] && p=$(\"$mr\" printenv PATH) && PATH=\"$p\"\n" },
+      { "file": "scripts/rawcut_prep.sh", "find": "set -euo pipefail\n", "replace": "set -euo pipefail\n# The package's FFmpeg first: -fps_mode and a phone's rotation need FFmpeg 5 or newer.\nmr=\"$HOME/.claude/bin/mercy-run\"; [ -x \"$mr\" ] && p=$(\"$mr\" printenv PATH) && PATH=\"$p\"\n" },
+      { "file": "scripts/doctor.sh", "find": "ok=0; bad=0\n", "replace": "ok=0; bad=0\n# check what the commands really run on: the package's Node and FFmpeg first (mercy-run)\nmr=\"$HOME/.claude/bin/mercy-run\"; [ -x \"$mr\" ] && p=$(\"$mr\" printenv PATH) && PATH=\"$p\"\n" },
+      { "file": "scripts/doctor.sh", "find": "-ge 18 ] && pass \"node $(node -v)\" || fail \"node >= 18\"", "replace": "-ge 22 ] && pass \"node $(node -v)\" || fail \"node >= 22\"" },
+      { "file": "scripts/hf.sh", "find": "exec npx -y \"hyperframes@$v\" \"$@\"", "replace": "# HyperFrames needs Node 22 and a current FFmpeg: the package's first, the system's may be older.\nmr=\"$HOME/.claude/bin/mercy-run\"; [ -x \"$mr\" ] && p=$(\"$mr\" printenv PATH) && PATH=\"$p\"\nexec npx -y \"hyperframes@$v\" \"$@\"" },
+      { "file": "scripts/hf_version.py", "find": "# [\"npx\", \"-y\", \"hyperframes@<VERSION>\", \"render\", ...]", "replace": "# [..., \"npx\", \"-y\", \"hyperframes@<VERSION>\", \"render\", ...]" },
+      { "file": "scripts/hf_version.py", "find": "import os\n\nHERE", "replace": "import os\nimport subprocess\n\nHERE" },
+      { "file": "scripts/hf_version.py", "find": "def hf(*args):\n    return [\"npx\", \"-y\", f\"hyperframes@{VERSION}\", *args]", "replace": "# HyperFrames needs Node 22 and a current FFmpeg: the package's first where mercy-run is there, the system's may be older.\nMERCY = os.path.expanduser(\"~/.claude/bin/mercy-run\")\n\n\ndef hf(*args):\n    through = []\n    if os.name != \"nt\" and os.access(MERCY, os.X_OK):\n        # as hf.sh: take the PATH that mercy-run gives, and go on with the machine's own when it cannot give one\n        got = subprocess.run([MERCY, \"printenv\", \"PATH\"], capture_output=True, text=True)\n        through = [\"env\", \"PATH=\" + got.stdout.rstrip(\"\\n\")] if got.returncode == 0 else []\n    return [*through, \"npx\", \"-y\", f\"hyperframes@{VERSION}\", *args]" },
+      { "file": "scripts/transitions.py", "find": "def ff(cmd, **kw):\n", "replace": "def script_flag():\n    \"\"\"The option that reads a filter graph from a file: `-/` came with FFmpeg 7.0, and mercy-run leaves the user's own 6.1.\"\"\"\n    old = re.match(r\"ffmpeg version n?[1-6]\\.\", subprocess.run([\"ffmpeg\", \"-version\"], capture_output=True, text=True).stdout)\n    return \"-filter_complex_script\" if old else \"-/filter_complex\"\n\n\ndef ff(cmd, **kw):\n" },
+      { "file": "scripts/transitions.py", "find": "\"-/filter_complex\", str(", "replace": "script_flag(), str(" },
+      { "file": "templates/briefs/build-one-reel.txt", "find": "(or any python with numpy + opencv)\n", "replace": "(or any python with numpy + opencv)\nStart every command that runs a script, node or ffmpeg with ~/.claude/bin/mercy-run (the machine's own node and ffmpeg may be too old).\n" },
+      { "file": "templates/briefs/change-one-reel.txt", "find": "(or any python with numpy + opencv)\n", "replace": "(or any python with numpy + opencv)\nStart every command that runs a script, node or ffmpeg with ~/.claude/bin/mercy-run (the machine's own node and ffmpeg may be too old).\n" },
+      { "file": "templates/briefs/finish-one-reel.txt", "find": "(or any python with numpy + opencv)\n", "replace": "(or any python with numpy + opencv)\nStart every command that runs a script, node or ffmpeg with ~/.claude/bin/mercy-run (the machine's own node and ffmpeg may be too old).\n" }
     ],
     "runtime_paths": [
       ".env", ".venv-df/*", "library/audition.html", "library/sfx/*.wav", "!library/sfx/cc0-*.wav",
@@ -648,7 +707,7 @@
       "recipes/*/house.json", "library/music/manifest.json", "library/sfx/manifest.json",
       "library/memes/*/meta.json"
     ],
-    "prepend_body": "> **In this setup** `$S` is `~/.claude/skills/ghost-editor`. It is made for upright talking-head reels; for other films take its parts (choosing takes, trimming pauses, captions on the word, sound effects against the voice, checking all frames) and leave cutting and delivery to `ffmpeg-skill`.\n>\n> - `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` come from the environment. If one is missing, skip that step and say which; keys are never asked for in chat.\n> - Pictures come from the user's footage or from generation, not from stock, image search, trends or memes, unless the user asks.\n> - Renders are single commands through `scripts/hf.sh`. `hyperframes preview` and `--open` start a server and a browser: send file paths instead.\n> - Files the skill writes into its own folder hold the user's taste and people rules, and that folder is in a public repository: never stage them. Give `save_style.py` a `--verify-dir` inside the project.\n> - On Linux the caption reader in `broll_qa` reports \"OCR unavailable\"; that is normal.",
+    "prepend_body": "> **In this setup** `$S` is `~/.claude/skills/ghost-editor`. It is made for upright talking-head reels; for other films take its parts (choosing takes, trimming pauses, captions on the word, sound effects against the voice, checking all frames) and leave cutting and delivery to `ffmpeg-skill`.\n>\n> - The machine's own `node` and `ffmpeg` may be too old (HyperFrames needs Node 22; a phone's rotation and the transitions need a current FFmpeg). Run every command of this skill, its recipes and its references that starts a script, `node`, `ffmpeg` or `ffprobe` through `~/.claude/bin/mercy-run`, which puts the package's Node and FFmpeg first on the PATH.\n> - `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` come from the environment. If one is missing, skip that step and say which; keys are never asked for in chat.\n> - Pictures come from the user's footage or from generation, not from stock, image search, trends or memes, unless the user asks.\n> - Renders are single commands through `scripts/hf.sh`. `hyperframes preview` and `--open` start a server and a browser: send file paths instead.\n> - Files the skill writes into its own folder hold the user's taste and people rules, and that folder is in a public repository: never stage them. Give `save_style.py` a `--verify-dir` inside the project.\n> - On Linux the caption reader in `broll_qa` reports \"OCR unavailable\"; that is normal.",
     "split": [
       { "at": "### 1. Prep and look", "until": "## Rules that came from getting it wrong", "to": "pipeline.md" },
       { "at": "## Files", "to": "files.md" }
@@ -674,7 +733,10 @@
         "file": "SKILL.md",
         "find": "7. Render the current pass in a browser/preview, capture a screenshot at a review viewpoint.",
         "replace": "7. Capture the current pass at a review viewpoint from a preview the user already runs (Playwright, or `scripts/capture_threejs_playwright.py` with its address), from the build shown from its folder (how: the skill `ui-floor-check`), or ask for a screenshot. Starting a server is the user's step."
-      }
+      },
+      { "file": "SKILL.md", "find": "`node runtime/scripts/export_mesh_geometry.mjs --url <preview> --out meshes.json` then\n   `forge/stage4_review/self_intersection.py meshes.json --json`", "replace": "`forge/stage4_review/self_intersection.py meshes.json --json` (the exporter upstream names, `runtime/scripts/export_mesh_geometry.mjs`, is not shipped: write `meshes.json` yourself from the running scene,\n   `{\"meshes\": [{\"name\": \"head\", \"vertices\": [[x, y, z], ...], \"indices\": [...]}]}`, vertices in world space)" },
+      { "file": "grimoire/scripts.md", "find": "Produce it from a live scene with\n`runtime/scripts/export_mesh_geometry.mjs` (below).", "replace": "The exporter `runtime/scripts/export_mesh_geometry.mjs` is not shipped, so write it from the live scene yourself:\n`{\"meshes\": [{\"name\": \"head\", \"vertices\": [[x, y, z], ...], \"indices\": [...]}]}`, vertices in world space." },
+      { "file": "grimoire/scripts.md", "find": "### runtime/scripts/export_mesh_geometry.mjs\n", "replace": "### runtime/scripts/export_mesh_geometry.mjs (not shipped)\n\nThe file is not part of this package; this is what upstream's version does.\n\n" }
     ],
     "prepend_body": "> **In this setup** run the tools from `~/.claude/skills/img2threejs` (`python3 ~/.claude/skills/img2threejs/forge/next.py --state .img2threejs/state.json`); the state lies in the project. Downloading vision models or sending pictures to other services needs the user's yes. If a finished 3D file is enough, Higgsfield `generate_3d` is quicker.",
     "split": [
@@ -714,5 +776,92 @@
     "frontmatter_overrides": {
       "description": "Make a text sound like a person: cut stock phrases, empty emphasis and false drama and keep the writer's voice, or only mark such places. Use when the user shares a draft, says that something reads like AI, or when a page, README or document is written for other people."
     }
+  },
+  "whiteboard": {
+    "repo": "https://github.com/yctimlin/mcp_excalidraw.git",
+    "ref": "81720ac819d2325177cd6137c6ad41d52d0f5374",
+    "subpath": "skills/excalidraw-skill",
+    "sparse": true,
+    "license": "MIT",
+    "license_files": ["LICENSE"],
+    "prune": ["evals"],
+    "patches": [
+      {
+        "file": "SKILL.md",
+        "find": "## Step 0: Pick an Interface\n\nThree interfaces drive the same live canvas. Pick the first one that applies:\n\n1. **MCP tools** — if `excalidraw/*` tools (e.g. `batch_create_elements`) are in your tool list, prefer them: results land directly in your context, and screenshots come back as images without touching disk.\n2. **CLI** (default when no MCP tools are present):\n   ```bash\n   npx -y mcp-excalidraw-server <command>\n   ```\n   No setup needed — any canvas-touching command **auto-starts the canvas server** on `http://127.0.0.1:3000` (first `npx` run downloads the package). If the CLI is installed globally (`npm i -g mcp-excalidraw-server`), the shorter alias `excalidraw-canvas <command>` works too.\n3. **REST API** (last resort, e.g. from application code): HTTP endpoints on `http://127.0.0.1:3000` — see `references/cheatsheet.md` for payloads. The server must already be running.\n\n",
+        "replace": "## Step 0: In this setup\n\nTwo ways to the same board, `http://127.0.0.1:3939`: the MCP server `excalidraw` (its tools load when you search for them) and the command\n`excalidraw-canvas <command>`. Take the command for a whole diagram from a file and for scripts, the tools for small steps.\n\n- The board starts with the computer and any command brings it back after `stop` (on Linux it is the user service `excalidraw-canvas`). Never\n  start `dist/server.js` by hand or through `npx`: that opens a second, empty board without the guard, on port 3000.\n- The board has no login. It listens on 127.0.0.1 only and refuses other websites, host names and, on Linux, other accounts of the computer, so open it\n  as 127.0.0.1, not as localhost, and as the user who owns it, not with `sudo`.\n- The MCP tools read and write files only below the folder the session started in; the command has no such limit.\n- The board is one for all projects, and it survives a restart. It may hold the user's own drawing: run `describe` first, and before `clear`\n  or `import --replace` run `snapshot save <name>`.\n- `share` and `export_to_excalidraw_url` upload the drawing to excalidraw.com (encrypted). Only on the user's word.\n- Show the board with `xdg-open http://127.0.0.1:3939` (macOS `open`, Windows `start`); on Linux the user also has the app \"Whiteboard\".\n- No `excalidraw-canvas` command, or no answer: `python3 ~/.claude/check.py` says why in its `whiteboard` row. A user who switched the board\n  off keeps it off (`AGENTIC_MERCY_WHITEBOARD=off` in `~/.claude/settings.user.json`).\n\n"
+      },
+      {
+        "file": "SKILL.md",
+        "find": "| Install / upgrade this skill | `install-skill --dir <skills-root>` (agent chooses project/global root) |\n",
+        "replace": ""
+      },
+      {
+        "file": "SKILL.md",
+        "find": "(encrypted upload → excalidraw.com or a configured self-hosted URL) |",
+        "replace": "(encrypted upload → excalidraw.com or a configured self-hosted URL; only on the user's word) |"
+      },
+      {
+        "file": "SKILL.md",
+        "find": "- Share link: `share` — encrypts",
+        "replace": "- Share link, only on the user's word: `share` encrypts"
+      },
+      {
+        "file": "SKILL.md",
+        "find": "npx -y mcp-excalidraw-server ",
+        "replace": "excalidraw-canvas "
+      },
+      {
+        "file": "SKILL.md",
+        "find": "127.0.0.1:3000",
+        "replace": "127.0.0.1:3939"
+      },
+      {
+        "file": "SKILL.md",
+        "find": "VPC (10.0",
+        "replace": "VPC (private network"
+      },
+      {
+        "file": "SKILL.md",
+        "find": "private network.0.0/16)",
+        "replace": "private network)"
+      },
+      {
+        "file": "references/cheatsheet.md",
+        "find": "`npx -y mcp-excalidraw-server <command>` (or `excalidraw-canvas <command>` after `npm i -g`).",
+        "replace": "`excalidraw-canvas <command>`; never through `npx`, which opens a second board without the guard."
+      },
+      {
+        "file": "references/cheatsheet.md",
+        "find": "| `install-skill --dir <skills-root>` | Install this skill into an agent-chosen project/global skills root (replaces any existing copy) |\n",
+        "replace": ""
+      },
+      {
+        "file": "references/cheatsheet.md",
+        "find": "Encrypted upload → shareable URL (excalidraw.com or a configured self-hosted target)",
+        "replace": "Only on the user's word: encrypted upload → shareable URL (excalidraw.com or a configured self-hosted target)"
+      },
+      {
+        "file": "references/cheatsheet.md",
+        "find": "Upload & get shareable URL (default excalidraw.com; configurable)",
+        "replace": "Only on the user's word: upload & get shareable URL (default excalidraw.com; configurable)"
+      },
+      {
+        "file": "references/cheatsheet.md",
+        "find": "npx -y mcp-excalidraw-server ",
+        "replace": "excalidraw-canvas "
+      },
+      {
+        "file": "references/cheatsheet.md",
+        "find": "127.0.0.1:3000",
+        "replace": "127.0.0.1:3939"
+      }
+    ],
+    "frontmatter_overrides": {
+      "name": "whiteboard",
+      "description": "Draw on the local Excalidraw whiteboard that the user has open next to you, and read what they drew there. Use for a flowchart, brainstorming, mind map, architecture sketch or scratchpad, for \"draw this\", \"look at the board\" or \"change what I selected\", and for .excalidraw files."
+    },
+    "split": [{"at": "## Workflow: File I/O", "until": "## Workflow: Snapshots", "to": "references/files.md"}],
+    "notes": "The commit of mcp-excalidraw-server 2.2.0, the version in installer/node/package.json; raise both together. Not under upstream's name: the program's own `install-skill` writes skills/excalidraw-skill, and the updater of 6.0 would replace a user's copy there without keeping it. evals are upstream's own tests. The example network address of the text goes in two patches, so that no private address stands in this file either (scripts/grep_gates.py)."
   }
 }

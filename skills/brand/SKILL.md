@@ -60,7 +60,7 @@ intentional, re-run with `--force`.
 **Files synced:**
 - `docs/brand-guidelines.md` → Source of truth
 - `assets/design-tokens.json` → Token definitions
-- `assets/design-tokens.css` → CSS variables
+- `assets/design-tokens.css` → CSS variables: the script writes it only when a `design-system` skill is installed, and this package ships none, so carry the new values over yourself
 
 ## Subcommands
 
@@ -88,7 +88,7 @@ intentional, re-run with `--force`.
 | Script | Purpose |
 |--------|---------|
 | `scripts/inject-brand-context.cjs` | Extract brand context for prompt injection |
-| `scripts/sync-brand-to-tokens.cjs` | Sync brand-guidelines.md → design-tokens.json/css |
+| `scripts/sync-brand-to-tokens.cjs` | Sync brand-guidelines.md → design-tokens.json |
 | `scripts/validate-asset.cjs` | Validate asset naming, size, format |
 | `scripts/extract-colors.cjs` | Extract and compare colors against palette |
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -76,6 +77,40 @@ def test_a_map_keeps_the_users_entries_and_the_tool_list_is_exactly_ours(jc):
     todo = jc.changes(have, req)
     assert todo == {"extra_extensions": {".zsh": "text", ".mine": "go", ".pyi": "python"}, "tool_tier_bundles": {"core": ["a", "b"]}}
     assert jc.changes({**have, **todo}, req) == {}
+
+
+def test_search_by_meaning_is_told_where_agents_read_it_beside_the_users_own_texts(jc):
+    """The short tool list leaves out `semantic`, `semantic_only` and `semantic_weight`, so no agent used them."""
+    want = {"descriptions": jc.required()["descriptions"]}
+    assert all(word in want["descriptions"]["search_symbols"]["query"] for word in ("semantic=true", "semantic_only", "semantic_weight"))
+    theirs = {"descriptions": {"search_symbols": {"debug": ""}, "find_importers": "mine", "_shared": {"repo": ""}}}
+    todo = jc.changes(theirs, want)["descriptions"]
+    assert todo["search_symbols"] == {"debug": "", **want["descriptions"]["search_symbols"]} and todo["find_importers"] == "mine" and todo["_shared"] == {"repo": ""}
+    assert jc.changes({"descriptions": todo}, want) == {}
+    assert jc.changes({"descriptions": {"search_symbols": {"query": "their words"}}}, want) == {}
+    assert jc.changes({"descriptions": {"search_symbols": "their whole text"}}, want) == {}
+
+
+REAL = shutil.which("jcodemunch-mcp")
+
+
+@pytest.mark.skipif(not REAL, reason="jcodemunch is not installed")
+def test_the_real_server_publishes_the_sentence_and_keeps_its_short_list(jc, tmp_path):
+    assert jc.configure()[1].startswith("OK")
+    assert jc.gaps() == []
+    server = subprocess.Popen([REAL], cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
+    try:
+        for row in ({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
+                    {"method": "notifications/initialized", "params": {}}, {"id": 2, "method": "tools/list", "params": {}}):
+            server.stdin.write(json.dumps({"jsonrpc": "2.0", **row}) + "\n")
+            server.stdin.flush()
+        while (row := json.loads(server.stdout.readline())).get("id") != 2:
+            pass
+    finally:
+        server.kill()
+        server.communicate()
+    listed = next(t for t in row["result"]["tools"] if t["name"] == "search_symbols")["inputSchema"]["properties"]
+    assert "semantic_only=true" in listed["query"]["description"] and "semantic" not in listed
 
 
 def test_gaps_none_when_absent_and_lists_keys_off(jc):

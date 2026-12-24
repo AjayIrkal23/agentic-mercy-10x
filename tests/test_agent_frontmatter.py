@@ -26,8 +26,10 @@ FIELDS = {"name", "description", "tools", "disallowedTools", "model", "permissio
           "mcpServers", "hooks", "memory", "background", "omitClaudeMd", "effort", "isolation", "color", "initialPrompt"}
 NATIVE = {"Bash", "Read", "Edit", "Write", "Skill", "ToolSearch", "SendMessage", "Monitor", "TaskStop", "LSP", "WebFetch",
           "WebSearch"}
+# tool names are case sensitive and the connector is seen under both spellings, so a list or a denial names both
+SPELLINGS = ("claude_ai_Higgsfield", "claude_ai_higgsfield")
 # servers that are no part of the package: claude.ai connectors and per-project database servers
-OUTSIDE = {"claude_ai_Higgsfield", "supabase", "mongodb"}
+OUTSIDE = {*SPELLINGS, "supabase", "mongodb"}
 MAX_PRELOAD_BYTES = 20_000
 
 
@@ -95,6 +97,15 @@ def test_tools_are_named_in_a_form_that_resolves(name):
         m = re.fullmatch(r"mcp__([\w-]+?)(?:__([\w-]+|\*))?", tool)
         assert m and m.group(1) in servers, tool
     assert len(tools) == len(set(tools))
+
+
+@pytest.mark.parametrize("name", sorted(NAMES))
+def test_a_connector_is_named_in_both_spellings(name):
+    """With one spelling a maker gets no tools under the other, and the deploy agent keeps the paid ones."""
+    for field in ("tools", "disallowedTools"):
+        named = items(fields(name).get(field, ""))
+        one, other = ({t.replace(s, "") for t in named if s in t} for s in SPELLINGS)
+        assert one == other, field
 
 
 def test_only_the_main_session_starts_agents():

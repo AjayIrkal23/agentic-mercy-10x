@@ -39,7 +39,7 @@ export function words(segment: string): string[] {
 }
 
 const ASSIGN = /^(?:\$env:)?[A-Za-z_][A-Za-z0-9_]*=/i
-const WRAPPERS = new Set(['sudo', 'env', 'time', 'nice', 'nohup', 'exec', 'command', 'stdbuf', 'ionice'])
+const WRAPPERS = new Set(['sudo', 'env', 'time', 'nice', 'nohup', 'exec', 'command', 'stdbuf', 'ionice', 'mercy-run'])
 const WRAPPER_VALUE_FLAGS = new Set(['-n', '-u', '-o', '-e', '-c'])
 const RUNNERS = new Set(['uv', 'poetry', 'pipenv', 'hatch', 'pdm'])
 // `python`, `python3.12`, `python313`, `pythonw`; and the launcher's `-3`, `-3.12`, `-3.12-32`, `-V:3.12`, `-u`

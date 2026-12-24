@@ -160,14 +160,15 @@ def target_of(payload: dict) -> str:
 
 
 @lru_cache(maxsize=4)
-def _read(path: str, changed: int) -> tuple[turns.Message, ...]:
+def _read(path: str, state: tuple) -> tuple[turns.Message, ...]:
     return tuple(turns.messages(path, LOOK_BACK, asks_him))
 
 
 def _his(payload: dict) -> list[turns.Message]:
     path = str(turns.transcript(payload) or "")
     try:
-        return [*_read(path, os.stat(path).st_mtime_ns)]
+        at = os.stat(path)  # two writes within one tick of the kernel clock carry one time stamp
+        return [*_read(path, (at.st_mtime_ns, at.st_size, at.st_ino))]
     except (OSError, ValueError):
         return []
 

@@ -83,6 +83,18 @@ CASES = {
     "dotnet-open-flood": (_rep("[io.directory]::delete("), None),
     "dotnet-padded": (_rep("[io.directory]::delete(") + "\n[IO.Directory]::Delete('D:\\x', $true)", "deny"),
     "dotnet-delete-flood": (_rep("delete("), None),
+    # the secrets file check looked from the start of the line again for every name that the command takes
+    "secret-names-behind-text": ("echo " + "a " * 12_000 + "; rm " + ".env " * 5000, None),
+    "secret-statements": ("echo " + "a " * 12_000 + "; " + "rm .env; " * 3000, None),
+    "secret-names-behind-cds": ("cd a; " * 4000 + "rm " + "k.pem " * 4000, None),
+    "secret-statements-behind-a-long-cd": ("cd " + "a" * 25_000 + "; " + "rm .env; " * 2800, None),
+    "secret-copies": ("cp " + "-cp " * 12_000 + "; rm .env", None),
+    # every name that a line sets was looked for in the whole line again, and every `cp` of a line that ends in a carriage return was read to its end
+    "many-names": ("".join(f"v{i}=/tmp/a; " for i in range(2500)) + "rm -rf build", "deny"),
+    "many-names-chained": ("".join(f"v{i}=/tmp/a && " for i in range(2500)) + "rm -rf build", "deny"),
+    "many-names-chained-used": ("".join(f"v{i}=/tmp/a && " for i in range(2500)) + "rm -rf " + " ".join(f"$v{i}" for i in range(2500)), "allow"),
+    "cp-before-cr": ("cp x " * 8000 + ".env\r", "allow"),
+    "mv-before-cr": ("rm y.env; " + "mv x " * 8000 + "\r", "allow"),
     "cmd-slash-flood": (_rep("cmd //x "), None),
     "cmd-slash-padded": (_rep("cmd /x ") + "\ncmd //c rd //s D:\\x", "deny"),
     # SANTA2A-01: the payload-head option walks restarted at every repeated head word
@@ -185,6 +197,27 @@ def test_mongo_drop_and_rm_var_forms_keep_their_verdicts(gate):
     for cmd in ("db.users.drop(1)", "db.users.drop", "foo.drop()", "db.x foo.drop()", "mydb.x.drop()",
                 "rm ${}", "rm ${A", "rm x $A"):
         assert gate(cmd, tool="Bash")[0] == "allow", cmd
+
+
+def test_a_long_list_hides_no_secrets_file_and_a_copy_still_spares_it(gate, tmp_path, monkeypatch):
+    monkeypatch.setattr(gate.mod, "_SAFE_RM_PREFIXES", ("/nowhere/",))
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / ".env").write_text("A=1\n", encoding="utf-8")
+
+    def lost(cmd):
+        return gate.mod._secrets_file_lost(cmd, str(tmp_path))
+
+    many, far = "x.pem " * 2000, (tmp_path / "app" / ".env").as_posix()
+    assert lost("true; cd app && rm " + many + ".env") == ".env"
+    assert lost("cp app/.env keep; cd app && rm " + many + ".env") == ""
+    assert lost("rm app/.env; cp app/.env keep") == "app/.env"  # a copy counts only before the step
+    assert lost("cp -a -- app/.env keep && rm app/.env") == ""
+    assert lost("cd app && cd .. && rm .env") == ""
+    assert lost("rm .env; cd app && rm .env") == ".env"  # each step in the folder it stands in
+    assert lost("cd $X && rm .env") == "" and lost(f"cd $X && rm {far}") == far
+    assert lost(f"cd {'a' * 6000} && rm {far}") == far and lost(f"D={tmp_path.as_posix()}; rm $D/app/.env") == "$D/app/.env"
+    assert lost("ls app/*.db | xargs rm && echo done") == ""  # an `rm` with no name of its own crashed the check, and the call was denied
+    assert lost("mv x \r\napp/.env") == "app/.env"  # the line end may stand in front of a target, also behind a carriage return
 
 
 def test_redirect_stripping_is_linear_on_a_long_digit_run(gate):

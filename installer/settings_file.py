@@ -16,6 +16,7 @@ _HERE = Path(__file__).resolve().parent
 for _p in (str(_HERE), str(_HERE.parent / "hooks")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+import backups  # noqa: E402
 import receipt  # noqa: E402
 import render  # noqa: E402
 import settings_merge as sm  # noqa: E402
@@ -53,26 +54,42 @@ def migrate(target: Path) -> list[str]:
     """Version 5 to 6, once: the choices in the live file move to the overlay. Returns what moved.
 
     Version 5 could switch a stranger to ``bypassPermissions`` without asking (their file named no mode). Their first copy
-    shows it; that mode was never their choice and does not move."""
+    shows it; that mode was never their choice and does not move. Two things leave the overlay again: the limits version 5
+    wrote there by itself, and a model that the live file no longer names (``/model`` -> Default, which version 5 honoured).
+    A machine that moved to 6.0 before the limits left still has them: they leave once there too, noted in the receipt."""
     live = _read(target / "settings.json")
-    if not sm.is_ours(live) or render.base_file(target / "settings.json").is_file():
+    upgrade = not render.base_file(target / "settings.json").is_file()
+    late = receipt.from_v5() and not receipt.get("came-from", "v5").get("limits")
+    if not sm.is_ours(live) or not (upgrade or late):
         return []
     over, first, moved = _read(target / "settings.user.json"), _read(target / FIRST_COPY), []
     has_copy = (target / FIRST_COPY).is_file()
     mode = (live.get("permissions") or {}).get("defaultMode")
     imposed = has_copy and mode == "bypassPermissions" and not (first.get("permissions") or {}).get("defaultMode")
-    if mode and "defaultMode" not in (over.get("permissions") or {}):
+    if upgrade and mode and "defaultMode" not in (over.get("permissions") or {}):
         over.setdefault("permissions", {})["defaultMode"] = None if imposed else mode
         moved.append("the permission mode back to what it was before version 5" if imposed else f"permissions.defaultMode={mode}")
-    for key in CHOICES:
+    for key in CHOICES if upgrade else ():
         if key in live and key not in over:
             if imposed or (has_copy and key not in first):
                 over[key] = None
             else:
                 over[key] = live[key]
                 moved.append(key)
+    env = over.get("env") or {}
+    gone = [k for k, v in render.v5_limits().items() if env.get(k) == v]  # a value set by hand differs and stays
+    for key in gone:
+        del env[key]
+    if upgrade and over.get("model") and "model" not in live:
+        del over["model"]
+        gone.append("model")
+    if gone:
+        backups.backup(target / "settings.user.json")
+        moved.append(f"set by version 5 and taken out: {', '.join(gone)}")
     if moved and not _save_overlay(target, over):
         raise OSError("cannot write settings.user.json")
+    if receipt.from_v5():
+        receipt.add("came-from", "v5", limits=True)
     return moved
 
 

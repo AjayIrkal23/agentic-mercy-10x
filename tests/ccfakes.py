@@ -1,5 +1,6 @@
-"""A stand-in for `claude mcp` and `claude plugin`, with the refusals the real one was seen to give (2.1.355)."""
+"""A stand-in for `claude mcp` and `claude plugin`, with the refusals the real one was seen to give (2.1.355; standard input in a session: 2.1.358)."""
 import json
+import os
 import subprocess
 
 import pytest
@@ -21,6 +22,8 @@ def cc(machine, monkeypatch):
     machine.manifest = deps.load_manifest()
     monkeypatch.setattr(claude_code, "real", lambda *_a: "claude")
     monkeypatch.setattr(places, "which", lambda name: f"/opt/{name}")
+    for name in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"):  # a normal terminal, also when a session runs the tests
+        monkeypatch.delenv(name, raising=False)
 
     def servers():
         return json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"] if cfg.is_file() else {}
@@ -36,8 +39,13 @@ def cc(machine, monkeypatch):
         if args[0] == "remove":
             del rows[args[3]]
         else:
-            assert args[-1] == "-" and args[3] not in rows  # the JSON never stands in the command line
-            rows[args[3]] = json.loads(stdin)
+            assert args[3] not in rows
+            if args[-1] == "-" and os.environ.get("CLAUDE_CODE_CHILD_SESSION"):
+                return 1
+            rows[args[3]] = json.loads(stdin if args[-1] == "-" else args[-1])
+            if args[-1] != "-":  # everybody on the machine reads a command line: only where standard input is closed to us, never a header
+                assert os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_CHILD_SESSION")
+                assert "headers" not in rows[args[3]]
         cfg.write_text(json.dumps({"mcpServers": rows}), encoding="utf-8")
         return 0
 

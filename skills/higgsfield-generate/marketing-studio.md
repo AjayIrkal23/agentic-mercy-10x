@@ -33,7 +33,7 @@ higgsfield marketing-studio ad-formats list --json
 
 - One question per phase. Don't ask product+avatar+mode upfront.
 - **Two ad approaches are mutually exclusive.** Either the user gives an ad reference video (reference-driven) **or** picks hook/setting blocks (composed-from-blocks) — never both. If the user has an ad reference selected, do not offer hook/setting; if hook/setting are picked, do not offer to attach an ad reference.
-- **Ad reference source.** The only valid inputs are a local video file (uploaded via `higgsfield upload create ... --video`) or a prior video job. If the user provides anything else, ask for a local file.
+- **Ad reference source.** The only valid inputs are a local video file (uploaded via `higgsfield upload create <file>`) or a prior video job. If the user provides anything else, ask for a local file.
 - **`dtc-ads` ad format is mandatory.** Always ask the user to pick from `ad-formats list`. There is no auto-default — both the CLI and server reject calls without `--format-id`.
 - **`dtc-ads` optional inputs.** Suggest avatars, products, and reference media when the brief calls for them; only attach what the user picks.
 

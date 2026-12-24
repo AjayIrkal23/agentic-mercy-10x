@@ -7,7 +7,7 @@ Update brand colors, typography, and style - automatically syncs to all design s
 This command systematically updates:
 1. `docs/brand-guidelines.md` - Human-readable brand doc
 2. `assets/design-tokens.json` - Token source of truth
-3. `assets/design-tokens.css` - Generated CSS variables
+3. `assets/design-tokens.css` - CSS variables (the script writes them only with a `design-system` skill, which this package does not ship)
 
 ## Workflow
 
@@ -62,7 +62,7 @@ node scripts/sync-brand-to-tokens.cjs --force
 
 This will:
 - Update `assets/design-tokens.json` with new color names and values
-- Regenerate `assets/design-tokens.css` with correct CSS variables
+- Leave `assets/design-tokens.css` to you: change its variables to match the new JSON (an installed `design-system` skill would regenerate it)
 
 ### Step 4: Verify Sync
 
@@ -95,7 +95,6 @@ Output summary:
 ## Skills Used
 
 - `brand` - Brand context extraction and sync
-- `design-system` - Token generation
 
 ## Examples
 

@@ -228,6 +228,19 @@ def test_mod_tests_are_tried_twice_and_never_block_an_update(machine, monkeypatc
     assert "memory limit" in doctor_mods.check_mod_tests(machine.root, ["mercy"], lambda argv: (137, ""))[1]
 
 
+def test_a_design_check_without_its_engine_is_named(machine, monkeypatch):
+    """hooks/ui-quality-autorun.py says nothing without the engine, so after an upgrade the check was off and nobody knew."""
+    import doctor_machine as dm
+    monkeypatch.delenv("IMPECCABLE_BIN", raising=False)
+    monkeypatch.delenv("IMPECCABLE_HOME", raising=False)
+    write(machine.claude / "skills" / "impeccable" / "scripts" / "VERSION", "0.1.51\n")
+    assert dm.design_check(machine.claude)[0] == "WARN"
+    engine = machine.home / ".impeccable" / "bin" / "0.1.51" / ("impeccable.exe" if os.name == "nt" else "impeccable")
+    write(engine, "x")
+    write(engine.with_name(engine.name + ".verified"), "x")
+    assert dm.design_check(machine.claude) == ("PASS", "engine 0.1.51")
+
+
 def test_a_check_that_breaks_is_a_row_not_the_end(machine, monkeypatch, capsys):
     import doctor
     monkeypatch.setattr(doctor.dc, "palette", lambda root: 1 / 0)

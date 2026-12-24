@@ -84,6 +84,7 @@ def _post_steps(manifest: dict, dry: bool, daily: bool) -> Iterable[tuple[str, s
 def run_pass(target: Path, emit: Emit, *, ci: bool = False, daily: bool = False) -> list[str]:
     """All steps once. Returns the closing list for the user. The daily run never calls a package manager of the system."""
     import doctor_host  # noqa: PLC0415
+    import excalidraw_setup  # noqa: PLC0415
     import jcodemunch_config  # noqa: PLC0415
     import macos  # noqa: PLC0415
     import mcps  # noqa: PLC0415
@@ -132,6 +133,7 @@ def run_pass(target: Path, emit: Emit, *, ci: bool = False, daily: bool = False)
     step("config", lambda: outside.old_lines(dry_run=ci))
     if not offline:
         step("models", lambda: ollama_setup.setup(manifest["ollama_models"], dry_run=ci))
+    step("whiteboard", lambda: excalidraw_setup.ensure(dry_run=dry))  # before the servers: its server needs its command and service
     step("server", lambda: mcps.ensure(dry_run=dry))
     step("plugin", lambda: plugins.ensure(manifest, dry_run=dry))
     step("config", lambda: [jcodemunch_config.configure(dry_run=ci)])

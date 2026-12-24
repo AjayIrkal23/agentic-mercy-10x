@@ -23,7 +23,8 @@ _QUOTED = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\s*\2\s*$|\"(?:\\.|[^\"\\])*\"|
 _TOOL = r"(?:vitest|jest|playwright|tsc|pytest|webpack|turbo|gradlew?|graphify|esbuild)(?![\w./@-])"
 HEAVY = re.compile(
     r"(?<![\w-])(?:npx|bunx|uvx|exec|-m)\s+(?:-\S+\s+)*" + _TOOL +  # behind any wrapper: `flock x timeout 300 npx vitest run`
-    r"|(?:^|[;&|(\n])\s*(?:(?:sudo|env|nice|time|timeout\s+\S+|\w+=\S*)\s+)*(?:(?:\S*/)?" + _TOOL +
+    # no `=` in the path: `a=/x/mercy-run` could be read as an assignment and as the wrapper, and every repeat doubled the time
+    r"|(?:^|[;&|(\n])[ \t]*(?:(?:sudo|env|nice|time|timeout\s+\S+|\w+=\S*|(?:[^\s;&|(=]*/)?mercy-run)\s+)*(?:(?:\S*/)?" + _TOOL +
     r"|(?:cargo|go)\s+(?:build|test)\b|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|typecheck)\b)")
 
 

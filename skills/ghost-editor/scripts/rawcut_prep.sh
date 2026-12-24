@@ -16,6 +16,8 @@
 # The encode is libx264 with the fixed thread count either way (scripts/x264.py): the GPU decode and scale give the same
 # frames on both Macs, VideoToolbox's encoder gives a different file on every run.
 set -euo pipefail
+# The package's FFmpeg first: -fps_mode and a phone's rotation need FFmpeg 5 or newer.
+mr="$HOME/.claude/bin/mercy-run"; [ -x "$mr" ] && p=$("$mr" printenv PATH) && PATH="$p"
 usage() { sed -n 2,15p "$0" | sed 's/^# \{0,1\}//'; }
 case "${1:-}" in -h|--help) usage; exit 0;; esac
 [ "$#" -ge 2 ] || { usage; exit 2; }

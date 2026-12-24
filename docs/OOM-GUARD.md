@@ -64,7 +64,7 @@ Two journal readers report kills the sentinel did not make:
 - systemd-oomd: `Killed /user.slice/user-1000.slice/user@1000.service/app.slice/<unit> due to memory pressure for … being 91.07% > 50.00% for > 20s with reclaim activity`.
 - the user manager (`journalctl --user`): `<unit>: The kernel OOM killer killed some processes in this unit.` and `Stopped <unit>.` A `Stopped` line within 60 s of a kill for that scope records the scope's death; each kill is matched once, and a unit-less kernel kill only matches the scope its pid was last seen in.
 
-Units named `claude-test-*` are test scopes and `claude-check-*` are the project checks of the finish check at their own limit; neither becomes a kill row. The scope of a kill by the kernel comes from its line `oom-kill:… task_memcg=…`, one line before.
+Units named `claude-test-*` are test scopes and `claude-check-*` are the project checks of the finish check at their own limit; neither becomes a kill row. Neither does a line of the user manager about a slice (`app.slice`, `-.slice`): it repeats the kill of a unit below it, sometimes an hour later. The scope of a kill by the kernel comes from its line `oom-kill:… task_memcg=…`, one line before.
 
 Each tier change and each kill is announced once: `notify-send` (warn `normal`, crit and kills `critical`), one per machine; the mod toasts in its pane as well. `notify.quiet_hours` (`"23:00-07:00"`) silences warn only.
 
@@ -106,7 +106,8 @@ state/oomguard.events    one JSON per line:
    {"ts","kind":"shed","unit":"claude-index-graphify-ab12cd34.scope","dry_run":false,"ok":true}
    {"ts","kind":"restore","sid":"...","name":"<folder>","ok":true,"why":""}
 state/oomguard.cursor    {"reported_until": <ts>}
-state/live-sessions/<sid>.json  {"sid","pid","cwd","transcript","tmux","scope","kind":"terminal|bridge|print","started","seen","ended":null,"restores":[<ts>, ...]}
+state/live-sessions/<sid>.json  {"sid","pid","cwd","transcript","tmux","scope","kind":"terminal|bridge|print","started","seen","ended":null,"restores":[<ts>, ...],
+                                 "twin":{the same fields, of another process that has the session open; only while there is one}}
 state/live-sessions/<sid>.stopped   "idle" (stage 3) or "killed": the memory cost this session, and it has to come back
 state/<sid>.stop-failure.json   {"sid","reason","ts","resume_at","cwd","transcript"}  a session stopped by a usage limit
 state/session-bridge/<sid>.json {"context_pct","cost_usd","five_hour_pct","five_hour_resets_at","ts"}

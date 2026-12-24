@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import venv
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,22 +23,36 @@ spec.loader.exec_module(launcher)
 
 
 class Tool(SimpleNamespace):
-    """The parts of version 1.108.543 that are changed, and how they work together: git names the changed files, up to 50 of them are
-    handed to the index, and the answer to "may I delete this" knows only what the index holds."""
+    """The parts of version 1.108.543 that are changed, and how they work together: git says whether the folder is its own and names the
+    changed and the untracked files, up to 50 changed ones are handed to the index, and the answer to "may I delete this" knows only
+    what the index holds."""
 
-    def __init__(self, root: Path, files: int = 100):
+    def __init__(self, root: Path, files: int = 100, is_git: bool = True):
         super().__init__(REFRESH_COOLDOWN_SECONDS=30.0, REFRESH_BUDGET_SECONDS=2.0, REFRESH_MAX_FILES=50, READ_TOOLS=frozenset({"search_symbols"}))
-        self.root, self.changed, self.handed, self.started = root, [], [], []
-        self.index = SimpleNamespace(source_files=["x"] * files, file_hashes={})
+        self.root, self.changed, self.untracked, self.handed, self.started = root, [], [], [], []
+        self.index = SimpleNamespace(source_files=["x"] * files, file_hashes={}, file_mtimes={})
         self.refresh_before_read = lambda repo, storage_path=None: self.run()
-        self._changes = lambda root, head, index, deadline: (self._indexable(root, index, list(self.changed), deadline)[0], True)
-        self._indexable = lambda root, index, candidates, deadline: ([("modified", str(root / c)) for c in candidates], True)
+        said = {"rev-parse": b"true\n", "diff": b"", "ls-files": None} if is_git else {}  # outside a repository every git command fails
+        self._git = lambda root, deadline, *args: "\0".join(self.untracked).encode() if said.get(args[0], b"") is None else said.get(args[0])
+        self._changes = self.changes_of_the_tool
+        self._indexable = lambda root, index, candidates, deadline: (list(candidates), True)
         self.check_delete_safe = lambda repo, symbol: {"verdict": "safe_to_delete", "confidence": 1.0, "stop_rule": {"terminal": True},
                                                        "target": {"name": symbol, "file": "helper.ts"}}
         launcher.Look(self, self, lambda files: [f for f in files if f.endswith(".ts")], self.started.append)
 
+    def changes_of_the_tool(self, root, head, index, deadline):
+        """A file that git does not track is new when the index does not hold it, and never changed when it does."""
+        diff, listed = self._git(root, deadline, "diff"), self._git(root, deadline, "ls-files")
+        if diff is None or listed is None:
+            return None
+        new = [name for name in listed.decode().split("\0") if name and name not in index.source_files]
+        found = self._indexable(Path(root), index, dict.fromkeys([*self.changed, *new]), deadline)[0]
+        return [("modified", str(Path(root) / name)) for name in found], True
+
     def run(self):
-        got = self._changes(self.root, None, self.index, 0)
+        if (self._git(str(self.root), 0, "rev-parse", "--is-inside-work-tree") or b"").strip() != b"true":
+            return None
+        got = self._changes(self.root, None, self.index, time.monotonic() + 5)
         if got is None or not got[0]:
             return None
         if len(got[0]) > self.REFRESH_MAX_FILES:
@@ -107,8 +122,8 @@ def test_when_it_is_unclear_what_changed_nothing_is_called_deletable(tmp_path):
         assert t.check_delete_safe(repo="r", symbol="helper")["verdict"] == "index_is_older"
 
 
-NEW = {"refresh_on_read.py": "REFRESH_COOLDOWN_SECONDS, REFRESH_BUDGET_SECONDS, REFRESH_MAX_FILES, READ_TOOLS = 30.0, 2.0, 50, frozenset()\n"
-                             "def refresh_before_read(repo, storage_path=None): return None\n_changes = _indexable = refresh_before_read\n",
+NEW ={"refresh_on_read.py": "REFRESH_COOLDOWN_SECONDS, REFRESH_BUDGET_SECONDS, REFRESH_MAX_FILES, READ_TOOLS = 30.0, 2.0, 50, frozenset()\n"
+                             "def refresh_before_read(repo, storage_path=None): return None\n_changes = _indexable = _git = refresh_before_read\n",
        "tools/__init__.py": "", "tools/check_delete_safe.py": "def check_delete_safe(**k): return {}\n", "parser/__init__.py": "",
        "parser/imports.py": "import posixpath\ndef _load_tsconfig_aliases(root, known_files=None): return {}\ndef _resolve_specifier_uncached(spec, importer, files, table=None, psr4=None):\n"
                             "    path = posixpath.normpath(posixpath.join(posixpath.dirname(importer), spec)) + '.ts'\n    return path if path in files else None\n"
@@ -184,16 +199,21 @@ REAL = shutil.which("jcodemunch-mcp")
 
 
 @pytest.mark.skipif(not REAL or subprocess.run([sys.executable, str(FILE), "--check"], capture_output=True).returncode != 0, reason="no jcodemunch with these parts")
-def test_the_real_server_knows_a_use_that_was_written_a_moment_ago(tmp_path):
+@pytest.mark.parametrize("folder", ["a repository", "a folder without git", "a user that git does not track"])
+def test_the_real_server_knows_a_use_that_was_written_a_moment_ago(tmp_path, folder):
     root = tmp_path / "repo"
     (root / "src").mkdir(parents=True)
     (root / "src/helper.ts").write_text("export function lonelyHelper(x: number) {\n  const y = x + 1;\n  return y * 2;\n}\n", encoding="utf-8")
     env = {**os.environ, "HOME": str(tmp_path), "CODE_INDEX_PATH": str(tmp_path / "store"), "PATH": f"{Path(REAL).parent}{os.pathsep}{os.environ['PATH']}",
            "JCODEMUNCH_TRUSTED_FOLDERS": str(tmp_path), "JCODEMUNCH_TOOL_SURFACE": "full", "JCODEMUNCH_DEFAULT_FORMAT": "raw", "JCODEMUNCH_SHARE_SAVINGS": "0"}
-    for cmd in (["git", "init", "-q", str(root)], ["git", "-C", str(root), "add", "-A"],
-                ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one"],
-                [REAL, "index", "--no-ai-summaries", "--identity-mode", "local", str(root)]):
+    commit_all = [] if folder == "a folder without git" else [["git", "init", "-q", str(root)], ["git", "-C", str(root), "add", "-A"],
+                                                             ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one"]]
+    for cmd in commit_all:
         assert subprocess.run(cmd, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=120).returncode == 0, cmd
+    if folder == "a user that git does not track":
+        (root / "src/user.ts").write_text("export const result = 0;\n", encoding="utf-8")
+    cmd = [REAL, "index", "--no-ai-summaries", "--identity-mode", "local", str(root)]
+    assert subprocess.run(cmd, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=120).returncode == 0, cmd
     server = subprocess.Popen([sys.executable, str(FILE)], env=env, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
     number = 0
 

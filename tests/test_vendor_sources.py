@@ -94,6 +94,18 @@ def test_an_entry_with_a_slash_puts_files_into_our_own_skill(box):
     assert sl.skill_names() == ["ours"]
 
 
+def test_a_sparse_copy_keeps_the_root_files_where_cone_mode_is_not_the_default(box, tmp_path, monkeypatch):
+    """git before 2.37, or one set that way. A clone an earlier run left behind without cone mode is not used again."""
+    _, skills, entry = box
+    old_default = tmp_path / "gitconfig"
+    old_default.write_text("[core]\n\tsparseCheckoutCone = false\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(old_default))
+    left = vs.CACHE / f"{vs._slug(entry['repo'], entry['ref'])}-{vs.hashlib.sha256(b'skills/one').hexdigest()[:8]}"
+    (left / ".git").mkdir(parents=True)  # what the version before this one named its clone; nothing usable in it
+    vs.vendor("one", {**entry, "sparse": True, "license_files": ["LICENSE"]})
+    assert (skills / "one" / "LICENSE").read_text(encoding="utf-8") == "MIT\n"
+
+
 @pytest.mark.parametrize("change, says", [
     (("other/file.txt", "y\n"), "MOVED(repo)"),
     (("skills/one/extra.md", "changed\n"), "BEHIND"),

@@ -3,7 +3,7 @@
 Components for conversation and chat UI. Compose these instead of hand-rolling
 bubbles, scroll containers, dividers, or attachment cards.
 
-Install: `npx shadcn@latest add message-scroller message bubble attachment marker trace code-block`
+Install: `~/.claude/bin/mercy-run npx shadcn@latest add message-scroller message bubble attachment marker trace code-block`
 
 The same component names and props ship for both `base` and `radix`; only
 composition differs (`render` vs `asChild`). See [base-vs-radix.md](./base-vs-radix.md).

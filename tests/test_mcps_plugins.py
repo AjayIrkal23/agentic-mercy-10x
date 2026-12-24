@@ -72,6 +72,33 @@ def test_a_server_that_a_way_back_registered_again_goes_again(cc):
         assert cc.mcp()[THINK].startswith("REMOVED") and THINK not in cc.servers()
 
 
+def _written(cc) -> str:
+    return "".join(f.read_text(encoding="utf-8") for f in (cc.claude / "state").rglob("*") if f.is_file())
+
+
+def test_a_server_that_goes_leaves_no_key_of_the_user_behind(cc):
+    """Its whole entry went into the receipt, with every variable and header the user had put into it."""
+    entry = {**_of_six(cc), "env": {"MY_TOKEN": "EXAMPLE-secret"}, "headers": {"Authorization": "Bearer EXAMPLE-secret"}}
+    cc.put(**{THINK: entry})
+    cc.receipt.add("mcp", THINK, hash=cc.mcps._hash(entry))
+    assert cc.mcp()[THINK].startswith("REMOVED")
+    assert "EXAMPLE" not in _written(cc) and cc.receipt.taken_away("mcp", THINK)
+
+
+@pytest.mark.parametrize("program", ["claude", ""])  # also where Claude Code is not found
+def test_a_key_that_an_earlier_version_wrote_down_goes_with_the_next_pass(cc, monkeypatch, program):
+    monkeypatch.setattr(cc.mcps.claude_code, "real", lambda *_a: program)
+    cc.receipt.add("removed", f"mcp {THINK}", entry=_npx(NPX, MY_TOKEN="EXAMPLE-secret"), why="old")
+    cc.receipt.add("removed", "plugin x@y")
+    before = _written(cc)
+    cc.mcp(dry_run=True)
+    assert _written(cc) == before  # the doctor writes nothing
+    cc.mcp()
+    assert "EXAMPLE" not in _written(cc) and cc.receipt.get("removed", f"mcp {THINK}")["why"] == "old" and cc.receipt.taken_away("plugin", "x@y")
+    cc.put(**{THINK: _of_six(cc)})  # the user wants it back
+    assert THINK not in cc.mcp() and THINK in cc.servers()
+
+
 @pytest.mark.parametrize("theirs", [_npx(NPX + "@latest"), _npx(NPX, DISABLE_THOUGHT_LOGGING="true")])
 def test_a_sequential_thinking_the_user_made_stays_on_a_machine_of_version_5_too(cc, theirs):
     cc.receipt.add("came-from", "v5")

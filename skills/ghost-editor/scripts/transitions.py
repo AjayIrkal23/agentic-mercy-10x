@@ -451,6 +451,12 @@ def vprep(fps, W, H):
             f"setsar=1,format=yuv420p")
 
 
+def script_flag():
+    """The option that reads a filter graph from a file: `-/` came with FFmpeg 7.0, and mercy-run leaves the user's own 6.1."""
+    old = re.match(r"ffmpeg version n?[1-6]\.", subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout)
+    return "-filter_complex_script" if old else "-/filter_complex"
+
+
 def ff(cmd, **kw):
     r = subprocess.run(["ffmpeg", "-v", "error", "-y", *cmd], **kw)
     if r.returncode:
@@ -530,7 +536,7 @@ def win_expr(A, a0, B, b0, nf, fps, W, H, spec, ease, out, jobs=None):
                       f"[a][b]xfade=transition=custom:duration={m / fps:.6f}:offset=0:expr='{e}'[v]")
         o = tmp / f"c{k}.mkv"
         ff(["-filter_complex_threads", "1", "-i", str(wa), "-i", str(wb),
-            "-/filter_complex", str(fg), "-map", "[v]", "-frames:v", str(m), "-c:v", "ffv1", "-r", str(fps), str(o)])
+            script_flag(), str(fg), "-map", "[v]", "-frames:v", str(m), "-c:v", "ffv1", "-r", str(fps), str(o)])
         return o
 
     with cf.ThreadPoolExecutor(n_chunks) as ex_:
@@ -769,7 +775,7 @@ def assemble(segs, juncs, fps, W, H, out, audio_mode="cut", audio_from=None, crf
     fgp = tmp / "join.fg"
     fgp.write_text(";\n".join(fc))
     total = sum(s["n"] for s in segs)
-    cmd = [*inputs, "-/filter_complex", str(fgp), "-map", "[vout]"]
+    cmd = [*inputs, script_flag(), str(fgp), "-map", "[vout]"]
     cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"]
     cmd += ["-frames:v", str(total), "-c:v", "libx264", "-threads", X264_THREADS, "-preset", "medium", "-crf", str(crf), "-pix_fmt", "yuv420p",
             *TAGS, "-r", str(fps), "-g", str(max(1, round(fps))), "-movflags", "+faststart", str(out)]

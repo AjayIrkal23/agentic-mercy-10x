@@ -14,6 +14,7 @@ installs it, ``off`` does not look. Edits on the machine stop an update; they ar
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -129,10 +130,26 @@ def _snapshot(root: Path) -> None:
             shutil.copy2(f, folder / f.name)
 
 
+def _board_away(root: Path, commit: str) -> None:
+    """A version from before the whiteboard knows nothing of it: its service, command, menu entry and server would lead to files that are gone.
+    When the way back then stops half way, the next install pass sets the board up again."""
+    if package.git(root, "cat-file", "-e", f"{commit}:installer/excalidraw_setup.py").returncode == 0:
+        return
+    import excalidraw_setup  # noqa: PLC0415
+    import mcps  # noqa: PLC0415
+    server = [("its server", lambda: mcps._switched_off("excalidraw", mcps.live().get("excalidraw"), "(?!)", dry_run=False))]
+    for _what, go in excalidraw_setup.remove(plat.run) + server:
+        with contextlib.suppress(OSError):  # what stays is no reason to stay on a version that somebody leaves
+            go()
+
+
 def _go_back(root: Path, commit: str, files=()) -> bool:
     """Not over a file somebody edited meanwhile; the old installer restores what it needs.
     ``files``: come back from the copy made before the update."""
-    if package.edits(root) or landing.land(root, commit, package.head(root)):
+    if package.edits(root):
+        return False
+    _board_away(root, commit)
+    if landing.land(root, commit, package.head(root)):
         return False
     for f in files:
         if (saved := plat.state_dir() / "before-update" / f.name).is_file():

@@ -5,6 +5,7 @@ description: 'Turn a phone recording of someone talking into a finished reel or 
 
 > **In this setup** `$S` is `~/.claude/skills/ghost-editor`. It is made for upright talking-head reels; for other films take its parts (choosing takes, trimming pauses, captions on the word, sound effects against the voice, checking all frames) and leave cutting and delivery to `ffmpeg-skill`.
 >
+> - The machine's own `node` and `ffmpeg` may be too old (HyperFrames needs Node 22; a phone's rotation and the transitions need a current FFmpeg). Run every command of this skill, its recipes and its references that starts a script, `node`, `ffmpeg` or `ffprobe` through `~/.claude/bin/mercy-run`, which puts the package's Node and FFmpeg first on the PATH.
 > - `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` come from the environment. If one is missing, skip that step and say which; keys are never asked for in chat.
 > - Pictures come from the user's footage or from generation, not from stock, image search, trends or memes, unless the user asks.
 > - Renders are single commands through `scripts/hf.sh`. `hyperframes preview` and `--open` start a server and a browser: send file paths instead.
@@ -75,10 +76,10 @@ finals.py deliver -> optional: -14 LUFS into the user's library of finished vide
 ```
 
 ### 0. Check the toolchain once per session
-`bash $S/scripts/doctor.sh`: tools, GEMINI_API_KEY and the media library,
+`~/.claude/bin/mercy-run bash $S/scripts/doctor.sh`: tools, GEMINI_API_KEY and the media library,
 each with its fix. The Gemini key is needed for the B-roll checks (the free tier is enough), and doctor proves it with
 one test call: insert_prep.py, broll_vision.py and broll_qa.py's people / match checks ask Gemini, and with people rules
-set a shot nobody could check fails the QA. On a fresh machine run `python3 $S/scripts/library_restore.py`
+set a shot nobody could check fails the QA. On a fresh machine run `~/.claude/bin/mercy-run python3 $S/scripts/library_restore.py`
 first (SFX, memes, music and the animated emoji aren't in git). Say what is missing; don't
 improvise around it. Lines marked `opt` are optional tools with their own `scripts/setup_<x>.sh`
 (BiRefNet matte, audio QA, film-look LUTs, caption metrics); the core works without them.

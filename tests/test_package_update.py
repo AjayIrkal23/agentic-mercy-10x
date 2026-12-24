@@ -162,6 +162,20 @@ def test_uninstall_keeps_a_repository_that_holds_the_users_own_work(repo, work):
     assert not (repo.claude / "a.md").exists()
 
 
+def test_an_update_keeps_a_file_of_the_users_where_the_new_version_brings_its_own(repo):
+    """A skill they made or installed, which a later version ships under the same name: git wrote over it, and no copy was left."""
+    repo.release("1.0.0", {"CLAUDE.md": "ours"})
+    repo.claude.mkdir(parents=True)
+    place(repo, repo.clone())
+    theirs = repo.claude / "skills/board/SKILL.md"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text("my own board", encoding="utf-8")
+    repo.release("1.1.0", {"skills/board/SKILL.md": "ours now"})
+    place(repo, repo.clone("clone2"))
+    assert theirs.read_text(encoding="utf-8") == "ours now"
+    assert [f.read_text(encoding="utf-8") for f in (repo.claude / "backups").rglob("SKILL.md")] == ["my own board"]
+
+
 def test_a_downloaded_zip_installs_and_updates_too(repo, tmp_path):
     def unzip(name):
         shutil.copytree(repo.clone("for-" + name), tmp_path / name, ignore=shutil.ignore_patterns(".git"))

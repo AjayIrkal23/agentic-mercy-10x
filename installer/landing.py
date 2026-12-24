@@ -37,6 +37,11 @@ def _sizes(root: Path, commit: str, repo: Path | None) -> dict[str, int]:
     return {name: int(size) if (size := meta.split()[3]).isdigit() else 0 for meta, _, name in rows}
 
 
+def in_the_way(root: Path, old: str, commit: str) -> list[str]:
+    """Files the user has where ``commit`` brings a new one: ``land`` writes over them."""
+    return [n for n in _names(root, "diff", "--no-renames", "--diff-filter=A", old, commit) if (root / n).is_file()]
+
+
 def hooks_last(name: str) -> tuple:
     return name.startswith("hooks/"), name == "hooks/dispatch.py"
 
@@ -72,6 +77,8 @@ def land(root: Path, commit: str, old: str = "", repo: Path | None = None) -> st
                 except OSError:
                     pass  # a folder stands where a file comes, or the file is in use: git tries it at the end
         git(root, "reset", "--mixed", "--quiet", commit, repo=repo)
+        # git 2.34 leaves no file times in the index after a quiet reset, and the --hard below would write every file anew
+        git(root, "update-index", "-q", "--refresh", repo=repo)
         for name in gone:
             (root / name).unlink(missing_ok=True)
             drop_empty((root / name).parent, root)

@@ -15,6 +15,13 @@ _PLAIN = re.compile(r"[\w./~@:=,-]+(?: [\w./~@:=,-]+)*")  # one step: no quote, 
 _QUIET = re.compile(r" (?:\d?>&\d|[\d&]?>>? ?/dev/null)$")
 _CD = re.compile(r"cd [\w./~-]+ && ")
 _SSH = re.compile(r"ssh ((?:-[qTtn] |-[ip] ?[\w./~-]+ |-o ?(?:BatchMode|ConnectTimeout|StrictHostKeyChecking|IdentitiesOnly|LogLevel|ServerAlive\w+|PubkeyAuthentication|UserKnownHostsFile)=[\w./-]+ )*)[\w.@][\w.@-]* (?=\S)")
+_WHERE = re.compile(r"\s(?:--(?:stage|env|environment|project|app|branch|channel|target)[= ]|-[Pase] )[\"']?([^\s\"']+)")
+_ON_THIS_DESK = re.compile(
+    r"cdk\s+synth\w*\b|sst\s+(?:dev|build|shell)\b|(?:serverless|sls)\s+(?:offline|package|invoke\s+local)\b|amplify\s+(?:mock|sandbox)\b|shopify\s+(?:app|theme|hydrogen)\s+(?:dev|build|codegen|package|preview)\b"
+    r"|firebase\s+(?:functions:shell|apps:sdkconfig|hosting:channel:deploy)\b|convex\s+(?:dashboard|run)\b|railway\s+(?:link|shell)\b|wrangler\s+(?:build|versions\s+upload)\b|heroku\s+config\s*$"
+    r"|netlify\s+deploy\b(?![^\n]*\s-p\b)|[^\n]*\s--dry-?run(?=\s|$)(?!\s+false)")  # `netlify deploy` is a draft without `--prod`
+# what no tool of these takes to a service: its help, and the database or the worker on this machine
+_NOWHERE = re.compile(r"[^\n]*\s(?:--help|-h|--version)\s*(?:\d?[<>][^\n]*)?$|(?:supabase|wrangler|eas)\s[^\n]*\s--local(?=\s|$)(?!\s+false)")
 _OTHER = re.compile(r"(?<![a-z])(?:prod|production|prd|live|main|master|all)(?![a-z])", re.I)
 _DOMAIN = re.compile(r"\.(?:com|in|ai|org|net|io|app|dev|co|cloud|site|online|tech|store|shop|info|biz|xyz|me|us|uk|eu|de|ae)(?![\w-]|\.\w)", re.I)  # a customer's address
 
@@ -77,4 +84,15 @@ def only_dev(command: str) -> bool:
     return bool(_PLAIN.fullmatch(inner)) and (_on_the_machine if far else _at_a_host)(inner.split())
 
 
-__all__ = ["only_dev"]
+def stays_free(step: str, kind: str) -> bool:
+    """For a tool that a package runner or a line in quotes starts, `pnpm wrangler deploy`, without the runner: it works on this machine, or it is a preview, or a deploy whose option
+    names dev. The gate did not see these before, so they never had a question. The same call without a runner, or behind `npx`, always had one and keeps it."""
+    if _NOWHERE.match(step):
+        return True
+    if _OTHER.search(step) or kind not in ("release", "change"):
+        return False
+    names = _WHERE.findall(step)
+    return bool(_ON_THIS_DESK.match(step)) or kind == "release" and bool(names) and all(name == "preview" or _says_dev([name]) for name in names)
+
+
+__all__ = ["only_dev", "stays_free"]

@@ -1,7 +1,7 @@
 ### 1. Prep and look
 ```bash
-bash $S/scripts/prep.sh <IMG_xxxx.MOV> $P
-ffmpeg -v error -i $P/assets/talk.mp4 -vf "fps=1/10,scale=216:384,tile=6x3" -frames:v 1 -update 1 $P/build/sheet.jpg
+~/.claude/bin/mercy-run bash $S/scripts/prep.sh <IMG_xxxx.MOV> $P
+~/.claude/bin/mercy-run ffmpeg -v error -i $P/assets/talk.mp4 -vf "fps=1/10,scale=216:384,tile=6x3" -frames:v 1 -update 1 $P/build/sheet.jpg
 ```
 Look at the sheet. Check that it is the right person (show the frames
 and confirm with the user when there is any doubt). Note where the face
@@ -10,23 +10,23 @@ starts at y 990), and how bright the wall is.
 
 ### 2. Transcribe everything
 ```bash
-python3 $S/scripts/transcribe.py $P/assets/talk.mp4 --out $P/build/words.whisper.json --lang en
+~/.claude/bin/mercy-run python3 $S/scripts/transcribe.py $P/assets/talk.mp4 --out $P/build/words.whisper.json --lang en
 ```
 The table is the take map in original seconds; `*` marks restart phrases
 ("okay, again"). Fix mangled names later in `captions.fixes`.
 
 ### 2b. Track the face
 ```bash
-python3 $S/scripts/face_track.py $P/assets/talk.mp4 --out $P/build/face.json
+~/.claude/bin/mercy-run python3 $S/scripts/face_track.py $P/assets/talk.mp4 --out $P/build/face.json
 ```
 Always. The build places captions, cards and reactions around the face, inside the platform's safe area.
 
 ### 2c. Noisy outdoor audio?
-Crickets, hum, wind, traffic: `bash $S/scripts/denoise.sh $P/assets/talk.mp4 $P/build/voice-clean.wav` (DeepFilterNet3,
+Crickets, hum, wind, traffic: `~/.claude/bin/mercy-run bash $S/scripts/denoise.sh $P/assets/talk.mp4 $P/build/voice-clean.wav` (DeepFilterNet3,
 capped at 20 dB; full strength makes the voice thin and watery). Use the clean track for the cut and the captions.
 Band-limited voice (Bluetooth mic, a call, a downloaded clip): `voice_enhance.py IN OUT.wav --mode superres` (ClearerVoice;
 does nothing on full-band phone audio). Speech islands on noisy raw audio: `vad_pauses.py` / `autocut.py --vad` (silero-vad).
-Both run in the audio QA venv (`bash $S/scripts/setup_audioqa.sh` prints its python).
+Both run in the audio QA venv (`~/.claude/bin/mercy-run bash $S/scripts/setup_audioqa.sh` prints its python).
 
 ### 3. Choose takes (`references/take-selection.md`)
 Ask for the script if there is one. Pick the take of each sentence that is
@@ -50,7 +50,7 @@ falling pitch; Gemini's sub-second timestamps are not reliable enough to cut on.
 
 ### 3b. A single clean take?
 If the recording is already one good take, don't pick takes by hand:
-`python3 $S/scripts/autocut.py $P/assets/talk.mp4 --noise -30` prints `takes` with the pauses removed.
+`~/.claude/bin/mercy-run python3 $S/scripts/autocut.py $P/assets/talk.mp4 --noise -30` prints `takes` with the pauses removed.
 
 ### 4. Pick a style, plan beats (`references/styles.md`, `references/reel-json.md`)
 Seven presets: `clean`, `editorial`, `meme`, `cinematic`, `launch`, `kinetic`, `pop`.
@@ -136,7 +136,7 @@ style; never fill the gap with stock. Seoul list has no footage prerequisite: it
 "Footage").
 Ask the user which one (show `examples/gallery/` or the showcase video) or pick by
 the speaker's energy. Start from `examples/gallery/<style>.reel.json`.
-To match a reference edit: `python3 $S/scripts/reference_study.py <their-edit.mp4> --out <dir> [--raw <raw>]`
+To match a reference edit: `~/.claude/bin/mercy-run python3 $S/scripts/reference_study.py <their-edit.mp4> --out <dir> [--raw <raw>]`
 writes a 1 fps contact sheet, full-res frames every 2 s and Gemini 2.5 Pro's
 second-by-second edit log with a mapping onto our beats. Treat the log as a
 draft: verify type, sizes and framing against the frames. Then map every scene
@@ -177,13 +177,13 @@ silence in the band makes the next card land.
   cheapest first: trim, tight-crop punch, hold the current graphic, framed insert, full-screen stock last. Memes: 1 to 3 per minute, on
 punchlines, from the library:
 ```bash
-python3 $S/scripts/meme_find.py "the line with the punchline"
-python3 $S/scripts/meme_find.py --list
+~/.claude/bin/mercy-run python3 $S/scripts/meme_find.py "the line with the punchline"
+~/.claude/bin/mercy-run python3 $S/scripts/meme_find.py --list
 ```
 If the library has nothing that fits, say so and offer to add one (step 9).
 Don't force a meme.
 
-Read the taste first: `python3 $S/scripts/taste.py prompt --style <style>` lists every correction the user has made across
+Read the taste first: `~/.claude/bin/mercy-run python3 $S/scripts/taste.py prompt --style <style>` lists every correction the user has made across
 reels ("you said") and the rules the skill learned ("skill rule"). The build fills its defaults and warns on the rest; plan with them.
 
 **v0.3 building blocks** (all in references/reel-json.md; restraint still rules: one or two per minute each):
@@ -206,7 +206,7 @@ reels ("you said") and the rules the skill learned ("skill rule"). The build fil
 
 ### 5. Build
 ```bash
-node $S/scripts/build.mjs $P
+~/.claude/bin/mercy-run node $S/scripts/build.mjs $P
 ```
 Read its output: the edit timeline (a missing word means a cut inside it),
 the caption text, the SFX table (time, sound, role, volume, why) and the
@@ -214,7 +214,7 @@ WARNINGS. Fix every warning in reel.json or explain why it stays.
 
 ### 6. The approval gate (before the slow render)
 ```bash
-python3 $S/scripts/approval_sheet.py $P [--upstream <cut list of a pre-cut source>] --open
+~/.claude/bin/mercy-run python3 $S/scripts/approval_sheet.py $P [--upstream <cut list of a pre-cut source>] --open
 ```
 It rebuilds, lints (0 errors required; sub-composition/track-density warnings are fine), runs the taste checks and
 snapshots the first frame, 1.5 s, just after every visible cut, each beat as it lands and fully built, and the end, into
@@ -229,12 +229,12 @@ The user sees low-quality previews before anything renders at full quality. `fin
 folders, or a batch manifest (`--batch reels.json`; the format is in its docstring). Run it as a tracked background job
 (a HyperFrames render cancels itself when its parent shell exits).
 ```bash
-F="python3 $S/scripts/finals.py"; R="--out $P/finals --code R12 --style 'Clean OS' --title 'Short English title'"
+F="$HOME/.claude/bin/mercy-run python3 $S/scripts/finals.py"; R="--out $P/finals --code R12 --style 'Clean OS' --title 'Short English title'"
 $F preview $P $R    # -> "R12 - Clean OS (preview).mp4" (720x1280, ~4.5 Mbit/s). Send it; WAIT for the user's OK
 $F render  $P $R    # delivery master -> "R12 - Clean OS.mp4": Instagram H.264 (1080x1920, 30 fps, High@4.2, BT.709,
                     # CRF 16 capped at 20 Mbit/s, AAC 256k); refuses a reel whose preview is missing or older than index.html
 $F qa      $P $R    # render_report.py + broll_qa.py -> "<name>.qa.json/.html", one summary line per reel
-python3 $S/scripts/qa.py $P build/reel.mp4              # SFX stem levels, A/V lengths, matte, transitions, shader flicker
+~/.claude/bin/mercy-run python3 $S/scripts/qa.py $P build/reel.mp4              # SFX stem levels, A/V lengths, matte, transitions, shader flicker
 ```
 The user's changes after the previews go back into the build, then new previews. The HyperFrames version is pinned in
 ONE place, `scripts/HF_VERSION`: every script (finals.py, approval_sheet.py, qa.py, snap.py, build.mjs) and
@@ -246,7 +246,7 @@ mapping, caption layout, SFX table).
 The report checks streams, duration, A/V alignment, loudness, black frames, a frozen speaker, silences inside the speech
 (mapped to the take), caption safe area, the first 1.5 s and the SFX levels, each failure with a fix. It also runs
 `broll_qa.py` (the B-roll and motion checks). Run that on its own for custom builds without reel.json:
-`python3 $S/scripts/broll_qa.py build/reel.mp4 --project $P [--profile talking-head|broll-led|graphics]`.
+`~/.claude/bin/mercy-run python3 $S/scripts/broll_qa.py build/reel.mp4 --project $P [--profile talking-head|broll-led|graphics]`.
 - budgets: full-screen B-roll, face on screen, inserts per minute;
 - insert grade vs the plate;
 - graphic scenes: length and motion;
@@ -275,16 +275,16 @@ face regraded, a face covered, HDR) holds the reel until someone has looked: `--
 Handover: the takes chosen (original seconds and why), the beats and
 memes in plain words, the SFX count per minute, anything QA flagged, and the
 obvious follow-ups (music from the platform's library at post time, a
-different meme, the URL for the end card). Then `python3 $S/scripts/taste.py log-reel $P --verdict shipped`; if the user
-loved the look, offer `python3 $S/scripts/save_style.py $P <name> --best-for "..."`.
+different meme, the URL for the end card). Then `~/.claude/bin/mercy-run python3 $S/scripts/taste.py log-reel $P --verdict shipped`; if the user
+loved the look, offer `~/.claude/bin/mercy-run python3 $S/scripts/save_style.py $P <name> --best-for "..."`.
 
 ### 9. Library work
 ```bash
-python3 $S/scripts/trends.py                 # what's new on imgflip / Know Your Meme, what we lack
-python3 $S/scripts/meme_add.py <id> <url|file> --tags ... --use ... --triggers ... --trend hot
-python3 $S/scripts/sfx_fetch.py --only <id> --force   # after editing KIT in sfx_fetch.py
-python3 $S/scripts/cc0_pack.py list            # the CC0 meme-sound pack (ships in the repo); build re-downloads it
-python3 $S/scripts/audition.py --open         # soundboard + meme wall for a human listen
+~/.claude/bin/mercy-run python3 $S/scripts/trends.py                 # what's new on imgflip / Know Your Meme, what we lack
+~/.claude/bin/mercy-run python3 $S/scripts/meme_add.py <id> <url|file> --tags ... --use ... --triggers ... --trend hot
+~/.claude/bin/mercy-run python3 $S/scripts/sfx_fetch.py --only <id> --force   # after editing KIT in sfx_fetch.py
+~/.claude/bin/mercy-run python3 $S/scripts/cc0_pack.py list            # the CC0 meme-sound pack (ships in the repo); build re-downloads it
+~/.claude/bin/mercy-run python3 $S/scripts/audition.py --open         # soundboard + meme wall for a human listen
 ```
 Always look at a new meme's `preview.png` before using it. Sounds with a
 `review` flag in the manifest have not been confirmed by ear.
@@ -293,6 +293,6 @@ and the dead ends not to retry. Animated emoji: `python3 -I $S/scripts/emoji_fet
 
 ### 10. Every correction is taste
 When the user corrects an edit decision ("too many zooms", "that sound is cheesy"), fix the reel AND record it in their words:
-`python3 $S/scripts/taste.py add "<what they said>" [--metric punch_ins --max 2 | --set captions.size=50 | --ban-sfx riser-1] --reel <project>`.
+`~/.claude/bin/mercy-run python3 $S/scripts/taste.py add "<what they said>" [--metric punch_ins --max 2 | --set captions.size=50 | --ban-sfx riser-1] --reel <project>`.
 Only the user's own feedback is `from: user` (quoted "you said"); a rule you learned yourself is `--from skill`. `taste.py list`,
 `forget <id>`, `restore <id>`, `tag <id> user|skill`. Taste is a prior: reel.json always wins.

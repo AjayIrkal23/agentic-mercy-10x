@@ -1,6 +1,6 @@
 # UI SDK
 
-How a `ui-sdk` project differs. Check the `base` field from `npx shadcn@latest info`. UI SDK follows the Base UI rules in [base-vs-radix.md](./base-vs-radix.md) except where this file says otherwise.
+How a `ui-sdk` project differs. Check the `base` field from `~/.claude/bin/mercy-run npx shadcn@latest info`. UI SDK follows the Base UI rules in [base-vs-radix.md](./base-vs-radix.md) except where this file says otherwise.
 
 ## Contents
 
@@ -24,7 +24,7 @@ How a `ui-sdk` project differs. Check the `base` field from `npx shadcn@latest i
 
 ## Read the Installed Docs
 
-There are no ui-sdk pages on ui.shadcn.com. `npx shadcn@latest docs <component>` links to ui-sdk.dev for components built on a UI SDK primitive, and to the Base UI page for shadcn-only components like `card` or `badge`, which share the same usage. The same UI SDK docs ship in the project, matched to the installed version:
+There are no ui-sdk pages on ui.shadcn.com. `~/.claude/bin/mercy-run npx shadcn@latest docs <component>` links to ui-sdk.dev for components built on a UI SDK primitive, and to the Base UI page for shadcn-only components like `card` or `badge`, which share the same usage. The same UI SDK docs ship in the project, matched to the installed version:
 
 - `node_modules/@ui-sdk/react/docs/llms.txt` is the index.
 - `node_modules/@ui-sdk/react/docs/components/<name>.md` is one component, like `select.md`. The primitive names can differ from the shadcn file: `ToggleGroup` is in `toggle.md`, `RadioGroup` in `radio.md`, `DropdownMenu` and `ContextMenu` in `menu.md`, `InputOTP` in `otp-input.md`.

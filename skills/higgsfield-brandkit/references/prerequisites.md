@@ -34,7 +34,7 @@ Ask before running:
 ```bash
 brew install imagemagick librsvg poppler fontconfig
 brew install --cask libreoffice
-npx --yes playwright@1.62.1 install chromium
+~/.claude/bin/mercy-run npx --yes playwright@1.62.1 install chromium
 ```
 
 The npm-installed Higgsfield CLI already implies Node.js is available. Playwright is needed only for PNG screenshots of editable HTML review boards. PptxGenJS or `python-pptx` is optional and used only when the user requests a custom deck rather than the canonical Brandbook.
@@ -46,7 +46,7 @@ Ask before running:
 ```bash
 sudo apt-get update
 sudo apt-get install -y imagemagick librsvg2-bin poppler-utils fontconfig libreoffice
-npx --yes playwright@1.62.1 install --with-deps chromium
+~/.claude/bin/mercy-run npx --yes playwright@1.62.1 install --with-deps chromium
 ```
 
 When `sudo` or package installation is unavailable, continue only with stages whose dependencies already exist. State clearly which export or review format cannot be produced.

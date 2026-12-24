@@ -21,7 +21,10 @@ Python start, however many checks look at it.
 1. A script in this folder with a function `main()`. It reads the payload as JSON from `sys.stdin`, prints one of the answers above and returns 0. It speaks
    only when it knows something the model cannot see: a fact, in one or two sentences, once.
 2. A line in `dispatch.config.json`: `id`, `cmd`, and what keeps it from starting for nothing, `tools` (the whole tool name) and `command_re` (somewhere in the
-   shell command). `async` is for work nobody waits for. `"fail": "closed"` denies the call when the link crashes; it is for checks of what has no undo.
+   shell command). `near_config` starts it as well when a word of the command, read from the session's folder, leads into the configuration folder or to a settings
+   file: a bare name inside that folder and a link with a name of its own say nothing as text. `async` is for work nobody waits for. `"fail": "closed"` denies the
+   call when the link crashes; it is for checks of what has no undo. `opens` gives a gate the command once more for each line in quotes that it runs, `npx -c '…'` with
+   `"npx"` and `bash -c '…'` too with `"npx|sh"`: every reading is judged for itself and the strictest answer counts. By hand a gate sees only the command as it stands.
 3. For a new event or tool, an entry in `settings.template.json`.
 4. A test in `tests/test_links.py`, which runs a link the way the dispatcher does.
 
@@ -31,6 +34,7 @@ By hand: `echo '{"tool_name": "Bash", "tool_input": {"command": "ls"}}' | python
 
 `dangerous-bash-gate.py` stops what is lost at once (`rm -rf`, DROP, volumes), `production-gate.py` every other change on another machine, in a database there or at
 a hosting service. Both read the script files a command runs, and look into the project's `.env` for where `$DATABASE_URL` leads; only the host leaves that reader.
+The first one also refuses to start a dev server or a watcher (`npm run dev`, `tsc -w`, `vitest` without `run`, `manage.py runserver`) until he asks for the start.
 They open when the owner's own words ask for that kind of change (`lib/owner_word.py`). The order is the verb he gives to Claude: "delete user option is not coming in
 production" deletes nothing (`lib/verb_use.py`). An order reaches what it names: "restart the worker" is no word for the database (`lib/order_scope.py`). "1 yes 2 no" is
 read point by point (`lib/answers.py`).
@@ -86,6 +90,8 @@ folder on this computer, tags and every other branch are free.
 One start or restart of something whose own name says dev or staging needs no word: `docker restart api-dev`, `docker compose -p shop-dev up -d`, `pm2 restart`,
 `systemctl restart` or `fly deploy --app` with such a name, alone in the command or behind one `ssh`. `lib/dev_target.py` lists the complete forms. A chain, a file
 name, a host, a folder, a variable or an id is no name and waits for his word, and so do rows, settings, stops and deletions. His "don't deploy yet" counts for dev too.
+Behind a package runner (`pnpm sst deploy --stage dev`, `yarn netlify deploy`) a preview, a try and a deploy whose option names dev have no question either (`dev_target.stays_free`); the same
+call without a runner or behind `npx` keeps the one it always had.
 
 ## The finish check
 

@@ -24,6 +24,7 @@ describe('shell parsing', () => {
     expect(realCommand(words('sudo -u bob env A=1 nohup python3 -u -m pytest -q'))).toEqual(['pytest', '-q'])
     expect(realCommand(words('uv run --frozen ruff check .'))).toEqual(['ruff', 'check', '.'])
     expect(realCommand(words('./node_modules/.bin/eslint src'))).toEqual(['eslint', 'src'])
+    expect(realCommand(words('"$HOME/.claude/bin/mercy-run" npx vitest run'))).toEqual(['vitest', 'run'])
   })
 })
 

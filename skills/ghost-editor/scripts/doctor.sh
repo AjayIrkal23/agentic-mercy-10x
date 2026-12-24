@@ -3,6 +3,8 @@
 #   bash scripts/doctor.sh
 S="$(cd "$(dirname "$0")/.." && pwd)"
 ok=0; bad=0
+# check what the commands really run on: the package's Node and FFmpeg first (mercy-run)
+mr="$HOME/.claude/bin/mercy-run"; [ -x "$mr" ] && p=$("$mr" printenv PATH) && PATH="$p"
 pass() { echo "  ok    $1"; ok=$((ok+1)); }
 fail() { echo "  MISS  $1  ->  $2"; bad=$((bad+1)); }
 
@@ -13,7 +15,7 @@ echo "tools"
 command -v ffmpeg >/dev/null && pass "ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')" || fail ffmpeg "brew install ffmpeg"
 ffmpeg -hide_banner -buildconf 2>/dev/null | grep -q enable-libvpx && pass "ffmpeg libvpx (alpha WebM memes)" || fail "ffmpeg libvpx" "brew reinstall ffmpeg"
 ffmpeg -hide_banner -buildconf 2>/dev/null | grep -q enable-libass && pass "ffmpeg libass" || fail "ffmpeg libass" "brew reinstall ffmpeg"
-command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 18 ] && pass "node $(node -v)" || fail "node >= 18" "brew install node"
+command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] && pass "node $(node -v)" || fail "node >= 22" "brew install node"
 # HyperFrames is pinned in ONE place (scripts/HF_VERSION), read by hf.sh, hf_version.py and build.mjs
 hv=$(cat "$S/scripts/HF_VERSION" 2>/dev/null)
 v=$(bash "$S/scripts/hf.sh" --version 2>/dev/null | tail -1)

@@ -31,6 +31,8 @@ def programs(manifest: dict) -> tuple[str, str]:
             (bad if dep.get("needed") else soft).append(f"{dep['id']} missing{off}")
         elif said.startswith("WOULD-UPDATE"):
             (bad if dep.get("needed") else soft).append(f"{dep['id']} {said.removeprefix('WOULD-UPDATE ')}")
+        elif said.startswith("WOULD-ADD"):  # theirs stays and the skills refuse it: ours beside it is not there
+            soft.append(f"{dep['id']} {said.removeprefix('WOULD-ADD ')}: missing")
         elif said.startswith("MISSING"):
             soft.append(f"{dep['id']} {said}{off}")
         elif said.startswith("KEPT"):
@@ -38,6 +40,56 @@ def programs(manifest: dict) -> tuple[str, str]:
     if bad or soft:
         return (FAIL if bad else WARN), "; ".join(bad + soft)
     return PASS, f"{len(manifest['dependencies'])} checked" + (f"; yours: {', '.join(kept)}" if kept else "")
+
+
+def skill_programs() -> tuple[str, str]:
+    """What bin/mercy-run puts first for one command: the note of the last install pass, and whether its programs are still there."""
+    import sources  # noqa: PLC0415
+    noted = sources.noted()
+    if not noted:
+        return WARN, "not noted yet: bin/mercy-run works after the next install pass"
+    lost = [f"no {name} in {folder}" for name, folder in noted.items() if not Path(folder, places.exe(name)).is_file()]
+    if lost:
+        return WARN, "bin/mercy-run: " + "; ".join(lost)
+    return PASS, "bin/mercy-run takes " + ", ".join(f"{name} from {folder}" for name, folder in noted.items())
+
+
+def design_check(root: Path) -> tuple[str, str]:
+    """hooks/ui-quality-autorun.py says nothing without its engine, so only this row shows that screens go unmeasured."""
+    from lib import impeccable_engine  # noqa: PLC0415
+    skill = root / "skills" / "impeccable"
+    if not (want := impeccable_engine.version(skill)):
+        return SKIP, "the skill impeccable is not there"
+    if impeccable_engine.cached_binary(skill) is None:
+        return WARN, f"engine {want} is not there: screens that agents build are not measured; the next install pass fetches it"
+    return PASS, f"engine {want}"
+
+
+def whiteboard() -> tuple[str, str]:
+    """The local board: it runs, answers, and refuses other websites. Switched off, stopped or somebody's own is no broken install, and
+    ``doctor.run`` shows a FAIL of this row as WARN."""
+    import excalidraw_port as port_of  # noqa: PLC0415
+    import excalidraw_run as board  # noqa: PLC0415
+    import excalidraw_setup  # noqa: PLC0415
+    if board.switched_off():
+        return WARN, "switched off (AGENTIC_MERCY_WHITEBOARD)"
+    if own := excalidraw_setup.theirs():
+        return WARN, f"yours is kept ({own}); the package's board is not set up"
+    if not board.installed():
+        return SKIP, "its program is not installed (see programs)"
+    found = port_of.health()
+    if found is False:
+        return WARN, f"port {port_of.PORT} is held by another program or another user: the board is not running"
+    if not found:
+        how = board.service(plat.run)
+        if how == "on" and places.os_name() == "linux" and (plat.run(["systemctl", "--user", "is-active", board.SERVICE], timeout=10).stdout or "").strip() == "failed":
+            return FAIL, f"its service failed: journalctl --user -u {board.SERVICE}"
+        return WARN, "you disabled its service" if how == "off" else "not running: the next command starts it"
+    own, other = port_of.code(), port_of.code(headers={"Origin": "https://other.example"})
+    if (own, other) != (200, 403):
+        said = f"{port_of.url()} answers {own} to itself and {other} to another website (wanted 200 and 403)"
+        return FAIL, f"{said}: `excalidraw-canvas stop`, then the installer"
+    return PASS, f"runs on {port_of.url()} and refuses other websites"
 
 
 def servers() -> tuple[str, str]:

@@ -169,6 +169,7 @@ def test_files_that_are_not_on_disk_are_not_listed(repo):
     (repo / "gone.py").unlink()  # deleted, not committed
     assert sorted(shards.listed(repo)) == ["a.py", "big/one.py", "big/two.py", "small/three.py"]
     git(repo, "checkout", "-q", "--", "gone.py")
+    git(repo, "config", "core.sparseCheckoutCone", "true")  # keeps the files in the root; the default only since git 2.37
     git(repo, "sparse-checkout", "set", "small")
     assert sorted(shards.listed(repo)) == ["a.py", "gone.py", "small/three.py"]
 

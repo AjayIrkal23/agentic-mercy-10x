@@ -76,7 +76,10 @@ def run(*, ci: bool = False, quick: bool = False, root: Path = _ROOT) -> list[Ro
     if not ci:
         checks += [
             ("programs", lambda: dm.programs(m)),
+            ("skill-programs", dm.skill_programs),
+            ("design-check", lambda: dm.design_check(root)),
             ("path", dm.path_row),
+            ("whiteboard", dm.whiteboard),
             ("servers", dm.servers),
             ("plugins", lambda: dm.plugin_rows(m)),
             ("code-index", lambda: dm.code_index(m, quick)),
@@ -95,6 +98,8 @@ def run(*, ci: bool = False, quick: bool = False, root: Path = _ROOT) -> list[Ro
             rows.append((name, *fn()))
         except Exception as exc:  # noqa: BLE001 - a broken check is a finding, not the end of the doctor
             rows.append((name, "FAIL", f"the check itself broke: {type(exc).__name__}: {str(exc)[:160]}"))
+    # an update takes a whole release back for every new FAIL, also the updater of older versions; the board is an extra and not worth that
+    rows = [(n, "WARN" if (n, s) == ("whiteboard", "FAIL") else s, d) for n, s, d in rows]
     if not ci and places.os_name() == "linux":  # the guard is systemd's
         rows += [r for r in doctor_oomguard.rows(root) if r[1] != "SKIP"]
     return rows

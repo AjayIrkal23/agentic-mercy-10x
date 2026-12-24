@@ -190,7 +190,9 @@ def _security(root: Path, folder: Path, files: list[Path], lines: dict, cap: flo
                and not re.search(r"\.(?:test|spec)\.|(?:^|/)tests?/|_test\.go$", f.as_posix())]
     if not targets:
         raise Skip("")
-    code, out = sh("security", [tool("semgrep", folder, root, anywhere=True), "scan", "--config", "p/default", "--json", "--quiet", "--metrics=off", *targets], folder, cap)
+    # p/default found none of ten queries built from `req.query` in Express and Fastify (semgrep 1.189), p/expressjs all ten
+    more = ["--config", "p/expressjs"] if any(map(JS.search, targets)) else []
+    code, out = sh("security", [tool("semgrep", folder, root, anywhere=True), "scan", "--config", "p/default", *more, "--json", "--quiet", "--metrics=off", *targets], folder, cap)
     said = as_json(out, "{", "}")
     if code and not said["results"]:
         raise Skip(f"no result ({why_not(chr(10).join(e['message'] for e in said['errors']))})")

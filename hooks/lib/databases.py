@@ -16,7 +16,7 @@ from pathlib import Path
 
 from lib import run_files
 from lib.db_address import DRIVER, PROGRAM, UNKNOWN, _read, by_tunnel, elsewhere, leads_away, without_ours
-from lib.shell_steps import PATH, pieces, pipelines, segments, shown, steps, to_the_verb
+from lib.shell_steps import NODE_RUN, PATH, VERSION, pieces, pipelines, segments, shown, steps, to_the_verb
 
 # The verbs of SQL and the write methods of the mongo shell are closed lists in their manuals, so these want to be complete.
 _THING = (r"(?:table|database|schema|index|view|role|user|group|trigger|function|procedure|routine|aggregate|column|constraint|type|domain|policy|materialized|extension|sequence|system|rule|event|default|owned|publication|subscription"
@@ -57,13 +57,13 @@ _CONNECTS = re.compile(
 _INTERPRETER = re.compile(r"(?<![\w./-])(?:python[\d.]*|node|bun|deno|ruby|php|tsx)(?:\s|$)")
 
 _TOOLS = [(kind, re.compile(PATH + r"(?:" + rx + ")", re.I)) for kind, rx in (  # programs that take the address from the `.env`
-    ("delete", r"prisma\s+(?:migrate\s+reset|db\s+push\b[^\n]*--(?:force-reset|accept-data-loss))\b|sequelize(?:-cli)?\s+db:(?:drop|\S*undo\S*)|typeorm\S*\s[^\n]*(?:schema:drop|migration:revert)\b"
-               r"|knex\s+migrate:(?:rollback|down)\b|drizzle-kit\s+(?:push\b[^\n]*--force|drop)\b|(?:rails|rake)\s+db:(?:drop|reset|rollback|truncate_all|schema:load|migrate:reset)\b"
+    ("delete", rf"{NODE_RUN}(?:prisma{VERSION}\s+(?:migrate\s+reset|db\s+push\b[^\n]*--(?:force-reset|accept-data-loss))\b|sequelize(?:-cli)?{VERSION}\s+db:(?:drop|\S*undo\S*)|typeorm\S*\s[^\n]*(?:schema:drop|migration:revert)\b"
+               rf"|knex{VERSION}\s+migrate:(?:rollback|down)\b|drizzle-kit{VERSION}\s+(?:push\b[^\n]*--force|drop)\b)|(?:rails|rake)\s+db:(?:drop|reset|rollback|truncate_all|schema:load|migrate:reset)\b"
                r"|python[\d.]*\s+\S*manage\.py\s+(?:flush|reset_db)\b|alembic\s+downgrade\b|php\s+artisan\s+(?:migrate:(?:fresh|reset|refresh|rollback)|db:wipe)\b"
                r"|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?=\S*(?:db|data|seed|migrat|mongo|sql))\S*(?:reset|fresh|drop|wipe|truncate|rollback|undo|clear)"),
-    ("change", r"prisma\s+migrate\s+deploy\b|sequelize(?:-cli)?\s+db:migrate\b|typeorm\S*\s[^\n]*(?:migration:run|schema:sync)\b|knex\s+migrate:(?:latest|up)\b|drizzle-kit\s+(?:push|migrate)\b"
+    ("change", rf"{NODE_RUN}(?:prisma{VERSION}\s+migrate\s+deploy\b|sequelize(?:-cli)?{VERSION}\s+db:migrate\b|typeorm\S*\s[^\n]*(?:migration:run|schema:sync)\b|knex{VERSION}\s+migrate:(?:latest|up)\b|drizzle-kit{VERSION}\s+(?:push|migrate)\b)"
                r"|(?:rails|rake)\s+db:migrate\b|python[\d.]*\s+\S*manage\.py\s+migrate\b|alembic\s+upgrade\b|php\s+artisan\s+migrate\b|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S*migrat"),
-    ("rows", r"prisma\s+(?:migrate\s+dev|db\s+(?:push|seed|execute))\b|sequelize(?:-cli)?\s+db:seed|knex\s+seed:run\b|(?:rails|rake)\s+db:seed\b|python[\d.]*\s+\S*manage\.py\s+loaddata\b"
+    ("rows", rf"{NODE_RUN}(?:prisma{VERSION}\s+(?:migrate\s+dev|db\s+(?:push|seed|execute))\b|sequelize(?:-cli)?{VERSION}\s+db:seed|knex{VERSION}\s+seed:run\b)|(?:rails|rake)\s+db:seed\b|python[\d.]*\s+\S*manage\.py\s+loaddata\b"
              r"|php\s+artisan\s+db:seed\b|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S*(?:seed|backfill)"))]
 _TEXT_TOOL = re.compile(r"\s*(?:\S*/)?(?:[ef]?grep|rg|ag|ack|echo|printf|git\s+(?:log|grep|commit|show|diff)|sed|awk|cut|head|tail|sort|uniq|wc|tr|cat|jq|column)\b|\s*$")
 _ANOTHER_ONE = re.compile(r"(?:, a file with statements for| in| on) (?:a|the) database (?:on|of) another machine.*$", re.S)

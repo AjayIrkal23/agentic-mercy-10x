@@ -22,7 +22,7 @@ _HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*([\"']?)\\?([A-Za-z_][\w.-]*)\2")
 _TOKEN = re.compile(r"\0(?P<body>\d+)\0|(?P<skip>(?<![^\s;&|(])\#[^\n]*|[^\S\n]+|\\\n|\d?>&\d?-?)|(?P<into>(?P<fd>(?<!\w)\d|&)?>{1,2}[|!]?)|(?P<fed><+)"
                     r"|(?P<end>&&|\|\|?&?|;+|&|\n|[()])|(?P<raw>\$?'[^']*')|(?P<quoted>\"(?:[^\"\\]|\\.)*\")|(?P<bare>\\.|[^\s'\"\\;&|()<>\0]+|.)", re.S)
 _FILLED = re.compile(r"\\([\\\"$`\n])|\$(?:\{(\w+)\}|(\w+))|\$|`")
-_BEFORE = re.compile(r"(?:sudo|env|export|time|nohup|command|exec|nice|ionice|timeout|stdbuf|systemd-run|uv|npx|bunx|run|then|do|else|if|while|until|!|\{|-.*|\w+=.*|[\d.]+[smh]?)", re.S)
+_BEFORE = re.compile(r"(?:sudo|env|export|time|nohup|command|exec|nice|ionice|timeout|stdbuf|systemd-run|uv|npx|bunx|run|(?:\S*/)?mercy-run|then|do|else|if|while|until|!|\{|-.*|\w+=.*|[\d.]+[smh]?)", re.S)
 
 
 def _cut(text: str) -> tuple[str, list[str]]:

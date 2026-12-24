@@ -120,6 +120,8 @@ settings.local.json
 settings.json
 settings.user.json
 settings.json.lock
+# the copy of the settings.json that was there before the first install; it can hold keys
+settings.json.pre-install
 # Plugin manifests point at this machine's absolute cache paths + list private
 # project roots; the target reinstalls via `claude plugin install` (see install.sh)
 plugins/installed_plugins.json

@@ -2,7 +2,8 @@
 /**
  * sync-brand-to-tokens.cjs
  *
- * Syncs brand-guidelines.md colors → design-tokens.json → design-tokens.css
+ * Syncs brand-guidelines.md colors → design-tokens.json. design-tokens.css is written only when a sibling
+ * `design-system` skill is installed; this package ships none.
  *
  * Usage:
  *   node sync-brand-to-tokens.cjs
@@ -336,6 +337,11 @@ function updateDesignTokens(tokens, colors) {
  * Main
  */
 function main() {
+  if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log('Usage: node sync-brand-to-tokens.cjs [--dry-run] [--force]\n' +
+      `Writes ${BRAND_GUIDELINES} colors into ${DESIGN_TOKENS_JSON}; --dry-run writes nothing.`);
+    return;
+  }
   const dryRun = process.argv.includes('--dry-run');
   const force = process.argv.includes('--force');
   const projectRoot = process.cwd();
@@ -401,15 +407,14 @@ function main() {
         cwd: process.cwd(),
         stdio: 'inherit'
       });
-      console.log(`✅ Regenerated: ${DESIGN_TOKENS_CSS}`);
+      console.log(`✅ Regenerated: ${DESIGN_TOKENS_CSS}\n\n✨ Brand sync complete!`);
     } catch (e) {
       console.error('⚠️  Failed to regenerate CSS:', e.message);
+      process.exitCode = 1;
     }
   } else {
-    console.warn(`⚠️  design-system sub-skill not found at ${generateScript}; ${DESIGN_TOKENS_CSS} not regenerated`);
+    console.warn(`⚠️  design-system sub-skill not found at ${generateScript}; ${DESIGN_TOKENS_CSS} not written: carry the colors over from ${DESIGN_TOKENS_JSON} by hand`);
   }
-
-  console.log('\n✨ Brand sync complete!');
 }
 
 main();

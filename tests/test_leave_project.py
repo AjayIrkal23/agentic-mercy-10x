@@ -34,7 +34,8 @@ def test_programs_are_asked_for_their_version_outside_of_the_project(tmp_path):
 
 #: entries that start no program that reads settings in its folder, with the reason
 _STAYS = {"render.py": "starts nothing, and takes paths", "detect.py": "says what is there", "unpack.py": "the installer starts it", "oomguard_setup.py": "systemctl and loginctl",
-          "doctor_oomguard.py": "systemctl"}
+          "doctor_oomguard.py": "systemctl",
+          "excalidraw_run.py": "the whiteboard's command line reads and writes files where it is called; env() sets what a .env there could change"}
 
 
 def test_every_entry_leaves_the_project_first():

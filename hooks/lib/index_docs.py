@@ -25,7 +25,8 @@ def signature(root: Path, files: list) -> str:
     sums = hashlib.sha1(usedforsecurity=False)
     for f in sorted(files):
         try:
-            sums.update(f"{f}\0{(root / f).stat().st_mtime_ns}\0".encode("utf-8", "replace"))
+            at = (root / f).stat()  # size and inode too: two writes within one tick of the kernel clock carry one time stamp
+            sums.update(f"{f}\0{at.st_mtime_ns}\0{at.st_size}\0{at.st_ino}\0".encode("utf-8", "replace"))
         except OSError:
             continue
     return sums.hexdigest()

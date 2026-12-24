@@ -83,7 +83,7 @@ LINKS = [(event, one) for event, chain in CHAINS.items() for one in chain]
 
 @pytest.mark.parametrize("event, one", LINKS, ids=[f"{e}:{one['id']}" for e, one in LINKS])
 def test_every_link_is_a_script_with_known_fields(event, one):
-    assert event in dispatch.EVENTS and set(one) <= {"id", "cmd", "tools", "command_re", "async", "fail", "_note"}
+    assert event in dispatch.EVENTS and set(one) <= {"id", "cmd", "tools", "command_re", "near_config", "opens", "async", "fail", "_note"}
     assert dispatch._script(one)[0].is_file() and one["cmd"][0] == "{PY}" and one.get("fail") in (None, "closed")
     re.compile(one.get("tools", "") + one.get("command_re", ""))
     if one.get("tools"):

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import re
 
-from lib import admin_tools, databases, http_calls, run_files
+from lib import admin_tools, databases, dev_target, http_calls, run_files
+from lib.package_runners import of_a_package
 from lib.shell_steps import PATH, pieces, shown, steps, to_the_verb
 
 _COMPOSE = r"docker(?:\s+|-)compose\b[^\n]{0,300}?\s"
@@ -164,7 +165,12 @@ def _on_a_server(far: str, made: set, files: set) -> tuple[str, str]:
     return (kind, f"{found.get(kind) or beside[kind]} on another machine") if kind else ("", "")
 
 
-def finding(command: str, files: str, gate, own: dict | None = None, cwd: str = "") -> tuple[str, str]:
+def _at_a_host(step: str) -> list[tuple[str, str]]:
+    return [(kind, shown(step)) for kind, rx in _HOST_RX if rx.match(step)] or [f for f in [admin_tools.account(step)] if f[0]]
+
+
+def finding(command: str, files: str, gate, own: dict | None = None, cwd: str = "", opened: bool = False) -> tuple[str, str]:
+    """``opened``: a further reading of a command (`dispatch._views`), so nothing in it was read before."""
     command, files = (part.replace("\\\n", " ").replace("\\|", " ") for part in (command, files))  # a pipe with a backslash belongs to a pattern
     text, found, own = command + files, [], own or {}
     made, tunnels = set(own.get("containers") or ()), {*(own.get("tunnels") or ()), *_TUNNEL.findall(text)}
@@ -188,8 +194,8 @@ def finding(command: str, files: str, gate, own: dict | None = None, cwd: str = 
     if re.search(r"\bgh\s+api\s+graphql\b", bare) and re.search(r"\bmutation\b", typed):
         found.append(("change", "a mutation through the API of GitHub"))
     for step in here:
-        hits = [(kind, shown(step)) for kind, rx in _HOST_RX if rx.match(step)]
-        found += hits or [admin_tools.account(step)]
+        plain, behind = _at_a_host(step), to_the_verb(of_a_package(step))  # `npx vercel --prod` is read as it stands, `pnpm dlx netlify-cli deploy --prod` by what it starts
+        found += [f for f in plain + (_at_a_host(behind) if behind != step else []) if plain and not opened or not dev_target.stays_free(behind, f[0])]
     if "scp" in bare or "rsync" in bare:
         found += [admin_tools.copies(step) for step in pieces(http_calls.filled(typed))]
     lines = re.split(r"&&|\|\||;|\n", http_calls.filled(typed)) if http_calls.HTTP.search(typed) else ()

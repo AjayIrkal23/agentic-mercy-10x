@@ -61,7 +61,8 @@ def _slug(repo: str, ref: str) -> str:
 def fetch(repo: str, ref: str, sparse: str | None = None) -> tuple[Path, str]:
     """Shallow checkout of repo@ref in the cache; returns (dir, commit sha). ``sparse``: only this folder and
     the files in the root (for repositories that are far larger than the skill)."""
-    dest = CACHE / (_slug(repo, ref) + (f"-{hashlib.sha256(sparse.encode()).hexdigest()[:8]}" if sparse else ""))
+    # "cone:" in the name: a clone made without cone mode lacks the root files and must not be used again
+    dest = CACHE / (_slug(repo, ref) + (f"-{hashlib.sha256(f'cone:{sparse}'.encode()).hexdigest()[:8]}" if sparse else ""))
     if (dest / ".git").is_dir():
         return dest, _git("rev-parse", "HEAD", cwd=dest)
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -71,6 +72,7 @@ def fetch(repo: str, ref: str, sparse: str | None = None) -> tuple[Path, str]:
     _git("init", "-q", cwd=tmp)
     _git("remote", "add", "origin", repo, cwd=tmp)
     if sparse:
+        _git("config", "core.sparseCheckoutCone", "true", cwd=tmp)  # the default only since git 2.37
         _git("sparse-checkout", "set", sparse, cwd=tmp)
     _git("fetch", "-q", "--depth", "1", *(["--filter=blob:none"] if sparse else []), "origin",
          ref if _SHA.match(ref) else f"refs/tags/{ref}", cwd=tmp)

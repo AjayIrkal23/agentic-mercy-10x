@@ -108,8 +108,9 @@ def _danger():
     return module
 
 
-def shell_finding(command: str, own: dict | None = None, cwd: str = "") -> tuple[str, str]:
-    """(kind, the fact) for a shell command that needs his word, else ("", ""). ``own``: what this session has made elsewhere (`live_change.note`)."""
+def shell_finding(command: str, own: dict | None = None, cwd: str = "", opened: bool = False) -> tuple[str, str]:
+    """(kind, the fact) for a shell command that needs his word, else ("", ""). ``own``: what this session has made elsewhere (`live_change.note`). ``opened``: a further reading
+    of a command, with what `npx -c '…'` runs in place of the call (`dispatch._views`)."""
     from lib import run_files
     blocks = run_files.blocks(command, cwd, _danger()._literal_vars(command) if "$" in command else {})
     files, secret = "".join(blocks), secret_prints.finding(command, _danger)
@@ -117,18 +118,18 @@ def shell_finding(command: str, own: dict | None = None, cwd: str = "") -> tuple
         return secret
     if FAR.search(command) or files and FAR.search(files):
         from lib import live_change
-        kind, what = live_change.finding(command, files, _danger(), own, cwd)
+        kind, what = live_change.finding(command, files, _danger(), own, cwd, opened)
         if kind:
-            alone = not blocks or live_change.finding(command, "", _danger(), own, cwd)[0] == kind
-            script = ("", "") if alone else next(((name, block) for block, name in blocks.items() if live_change.finding(command, block, _danger(), own, cwd)[0] == kind), ("", ""))
+            alone = not blocks or live_change.finding(command, "", _danger(), own, cwd, opened)[0] == kind
+            script = ("", "") if alone else next(((name, block) for block, name in blocks.items() if live_change.finding(command, block, _danger(), own, cwd, opened)[0] == kind), ("", ""))
             return kind, gate_words.fact(what, command, script)
     return secret
 
 
-def reason(tool: str, args: dict, own: dict | None = None, cwd: str = "") -> tuple[str, str]:
+def reason(tool: str, args: dict, own: dict | None = None, cwd: str = "", opened: bool = False) -> tuple[str, str]:
     """(kind, fact for the model) or ("", "")."""
     if is_shell_tool(tool):
-        kind, what = shell_finding(str(args.get("command") or ""), own, cwd)
+        kind, what = shell_finding(str(args.get("command") or ""), own, cwd, opened)
         if kind in ("secret", "upload"):
             return kind, (f"This command would send {what} to the conversation or another host, where it is stored. "
                           "Loading the file (`. file`) and listing its variable names pass.")
@@ -158,7 +159,7 @@ def main() -> int:
     if own:
         from lib import live_change, turns
         own = live_change.really_made(own, command, lambda *call: turns.went_well(payload, *call))
-    kind, fact = reason(str(payload.get("tool_name") or ""), args, own, str(payload.get("cwd") or ""))
+    kind, fact = reason(str(payload.get("tool_name") or ""), args, own, str(payload.get("cwd") or ""), "as_written" in payload)
     if kind:
         from lib import dev_target, owner_word
         free = kind == "release" and is_shell_tool(str(payload.get("tool_name") or "")) and dev_target.only_dev(command) and not owner_word.refused(payload, kind, or_ask=True)
@@ -173,7 +174,7 @@ def main() -> int:
                 "hookEventName": "PreToolUse", "permissionDecision": "ask" if answer == "ask" else "deny",
                 "permissionDecisionReason": gate_words.question(fact, kind) if answer == "ask" else gate_words.refusal(fact, kind, bool(payload.get("agent_id")), gone)}}))
             return 0
-    if "docker" in command or "ssh" in command:
+    if ("docker" in command or "ssh" in command) and "as_written" not in payload:
         from lib import live_change
         now = live_change.note(own, command, str(payload.get("cwd") or ""), (str(payload.get("tool_use_id") or ""), str(payload.get("agent_id") or "")))
         if now != live_change.note(own, ""):

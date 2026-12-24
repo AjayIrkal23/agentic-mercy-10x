@@ -35,6 +35,7 @@ Installer, doctor, scripts, skills, agents and workflows. Hook tests are in `hoo
 | `test_prompt_replay.py` | the replay on a made-up history and transcript |
 | `test_agent_costs.py` | every response counts once, for the model that answered |
 | `test_add_db_mcp.py` | a server for one project lands only there, at an exact version |
+| `test_excalidraw_*.py`, `excalidrawfakes.py` | the whiteboard: guard and page (also with the real server and a browser when the locked npm folder is installed), port, launcher, setup per system, and how it goes again. Never port 3939: a board of the user may run there |
 | `test_agent_frontmatter.py` | every agent file is valid, small, on the model of the policy, and names only tools, skills and scripts that exist |
 | `test_skills_catalogue.py` | the skill catalogue is clean, and `validate_skills.py` notices each kind of fault |
 | `test_workflows.py`, `test_workflow_{spec,build,compare,proof}.py` | the saved workflows in a stand-in runtime: lost agents, limits, who gets what, and that nothing open is called complete |

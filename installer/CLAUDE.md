@@ -7,6 +7,8 @@ the same rules in plan mode, so both always agree. `bootstrap.py` puts the files
 |---|---|
 | Which program, and which older copy of the user is good enough | `manifest.json`, `deps.py`; `probe.py` starts it |
 | How it gets here | `sources.py` (one function per kind of dependency), `node_js.py`, `windows.py`, `macos.py`; `safe_fetch.py` downloads, `unpack.py` unpacks |
+| What only skills and hooks use | `sources.py`: our copy beside one below `skill_min`, the note that `bin/mercy-run` reads, the design engine |
+| The whiteboard | `excalidraw_setup.py` (command, menu, off switch), `excalidraw_service.py` (start with the computer), `excalidraw_run.py` (the one launcher), `excalidraw_port.py` (port, whose it is, lock), `local-only.mjs` (guard), `local-page.mjs` (its page and fonts) |
 | Which version and hash | `tools.lock.json`, `python/*.txt`, `node/`; raised with `scripts/bump_tools.py` |
 | Where programs lie, what is ours | `places.py`, `receipt.py` |
 | Settings | `render.py` (build), `settings_merge.py` (three-way merge), `settings_file.py` (first install, version 5) |
@@ -21,9 +23,33 @@ the same rules in plan mode, so both always agree. `bootstrap.py` puts the files
 
 - "It is there" is not "it is right": a raised version reaches a machine only through the comparison with the lock. What the user installed
   stays when it reaches `min`, and only what the receipt names as ours is ever removed.
+- `git reset --hard` writes over an untracked file in its way. `package.forward` copies the user's to `backups/` first (`landing.in_the_way`), so
+  shipping a new file costs nobody theirs of the same name. The updater of 6.0 does not: a file that is new since then takes no name a user is
+  likely to have (the board's skill is `whiteboard`, because the program's own `install-skill` writes `skills/excalidraw-skill`).
+- `manifest.json` `skill_min`: a copy of the user that is new enough for `min` but not for the skills stays their command; ours goes beside it, on no
+  PATH. `bin/mercy-run <command>` puts it first for one command from the note `state/mercy-run.paths` (`sources.note_for_skills`). `?` before a name
+  marks a folder of the user's (nvm keeps one per version): gone, it is passed over. mercy-run never puts that folder on the PATH, because its old
+  ffmpeg or its `python3` would win over a virtualenv, but `<tools>/bin/for-skills` (line `=`), which holds only their node, npm and npx. A missing program of ours stops only the command that asks for
+  it by name (`npx` for node, `ffprobe` for ffmpeg), so scripts that need 7.0 of FFmpeg choose their options by its version.
+- The post step `design-engine` runs the launcher of the skill impeccable, which fetches its engine and checks the hash. Without it
+  `hooks/ui-quality-autorun.py` measures nothing and says nothing.
+- The whiteboard has no login. Every way it starts goes through `excalidraw_run.env()`, which loads `local-only.mjs` and pins what a project's
+  `.env` could move; never start it through `npx` or `dist/server.js` by hand. A service or command of its name without the mark
+  `agentic-mercy excalidraw` is the user's, and `~/.local/share/excalidraw-canvas` holds their drawings: nothing of ours deletes it.
+- Any account can take port 3939 and answer as a board that names somebody else's process. So the kernel says whose the listener is
+  (`excalidraw_port.listener_is_mine`), and not known counts as no. On Linux the guard asks the same for every connection, with the inode too: a
+  closed socket shows account 0. macOS and Windows do not tell a caller's account cheaply; README states that limit.
+- The page's fonts are ours as WOFF2, because its export to SVG reads nothing else and leaves an empty font without a word. After raising
+  mcp-excalidraw-server run `tests/test_excalidraw_page.py` with its browser: it notes every other host the page asks for.
+- launchd has no limit for restarts: what a new try cannot change ends with 0 there (`excalidraw_run.serve`). The row `whiteboard` of the doctor is
+  never FAIL, because updaters, that of 6.0 too, take a release back for one. A rollback made by 6.0 leaves the service behind, so that does
+  nothing without its launcher; `self_update.back` takes the board away first.
 - A program of ours counts only when it starts (`probe.dead`). ast-grep's build for musl needs a loader that Ubuntu does not have; it was reported as
   installed on every Linux machine and never ran once.
 - Never make a stranger's machine less careful. A setup without a permission mode keeps none. Version 5 broke this.
+- Version 5 wrote three memory and agent limits into `settings.user.json` by itself, where they beat those of today (`render.v5_limits`). The
+  step from 5 takes them out, and a `model` that `/model` -> Default had removed from the live file. A machine that moved to 6.0 before that loses
+  the limits once (`came-from:v5` in the receipt, fact `limits`); its model stays.
 - Claude Code saves the effort level under the model's id, so a new model silently starts at its own default. When a new version of a model
   comes out, put its id into `modelSettings` of the template: the render then takes over the level the user saved for the one before. The
   template sets no `maxEffortLevel` and no `CLAUDE_CODE_SUBAGENT_EFFORT`; the first caps `/effort max`, the second keeps it from the agents.
@@ -38,6 +64,9 @@ the same rules in plan mode, so both always agree. `bootstrap.py` puts the files
 - A download timeout is the time of silence, not of the whole file; with an hour, a dead address stopped the install for an hour. The browser for playwright
   (170 MB) gets five minutes in an install; after that the daily run loads it, which is due at once then (`selfheal._post_steps`).
 - Settings of servers go to `claude mcp add-json ... -` on standard input: in the command line, everybody on the machine could read keys.
+  Inside a session that is refused (2.1.358: `CLAUDE_CODE_CHILD_SESSION`, which tool commands and hooks get, so the daily run too). There an
+  entry without a key goes as an argument, one with a key stays until a run from a terminal, and nothing is removed that cannot be added
+  again: seven servers were removed and not one could be added. Do not get around the refusal; it protects the user.
 - `ours` of a server in the manifest is a form, and strangers have the same form: the address of context7, `semgrep mcp`. It counts only on a machine that
   came from version 5 (`mcps.is_ours`). Elsewhere it took over their entries, with their key, and the uninstaller then removed them.
 - A server moves from `mcp_servers` to `retired` when we stop shipping it, and its `ours` there lists every form any version of ours
@@ -59,6 +88,7 @@ the same rules in plan mode, so both always agree. `bootstrap.py` puts the files
   folder: systemd-tmpfiles removes what is 30 days old. An open session keeps the folder it started with (tried with 2.1.355).
 - A hook whose script is missing ends with 2, and Claude Code reads 2 as "block": no prompt gets through, in any session. So files change through
   `landing.land`, never through `git reset` or `git merge` alone, and uninstall takes the hooks out of `settings.json` before it deletes a file.
+  git 2.34 (Ubuntu 22.04) leaves no file times after `reset --mixed --quiet`: without `update-index --refresh` the next reset rewrote every file.
 - On a full disk git deletes the old file and leaves the new one empty, so `landing.land` looks for room first. At a first copy `.git` comes in last: a
   copy that was stopped with `.git` already there passed for a finished one, and the next run ended with 0 and had installed nothing.
 - `~/.claude/skills`, `hooks` and others can be links into somebody's dotfiles. git puts folders of its own in their place, so `package._unfold` makes a

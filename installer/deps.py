@@ -7,6 +7,7 @@ with hashes) and ``node/package-lock.json``. One rule decides, on every run:
 
     ours, another version than the lock      -> install exactly the lock (also the way back after an update)
     the user's, at least ``min``             -> keep it, whatever is newer stays; ours steps back when it comes later
+    the same, below ``skill_min``            -> keep it; ours beside it, not on PATH, for bin/mercy-run only
     the user's, older, or missing            -> install ours; ``bin_dir()`` comes first on PATH
 
 Nothing here raises: every step ends as a row ``(id, status)``. ``python3 installer/deps.py`` prints the plan.
@@ -86,8 +87,8 @@ def find(dep: dict, run: Callable = plat.run) -> Found:
 
 
 def behind(name: str) -> str:
-    """What a terminal would start without our folder, which comes first on the PATH."""
-    path = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and Path(d) != places.bin_dir())
+    """What a terminal would start without our folders: the one of our commands comes first on the PATH, and bin/mercy-run adds more."""
+    path = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and Path(d) != places.bin_dir() and not places.ours(d))
     return shutil.which(name, path=path) or ""
 
 
@@ -193,7 +194,8 @@ def ensure_one(dep: dict, *, dry_run: bool = False, run: Callable = plat.run, do
     if st == "ok":
         return f"PRESENT {found.version}".rstrip()
     if st == "kept":
-        return f"KEPT (yours: {found.version or 'unknown version'})"
+        import sources  # noqa: PLC0415
+        return sources.kept(dep, found, dry_run, run, download)
     if why := no_build(dep):
         return f"MISSING({why})" if not found.path else f"KEPT (yours: {found.version}; {why})"
     want = dep.get("version") or (load_lock()[dep["id"]]["version"] if dep["source"] == "lock" else wanted(dep))
@@ -225,6 +227,9 @@ def ensure(*, dry_run: bool = False, only: set[str] | None = None, run: Callable
     for d in load_manifest()["dependencies"]:
         if not only or d["id"] in only:
             yield d["id"], ensure_one(d, dry_run=dry_run, run=run, download=download)
+    if not dry_run:
+        import sources  # noqa: PLC0415
+        sources.note_for_skills(run)  # where bin/mercy-run finds what this pass brought
 
 
 def tidy(manifest: dict) -> list[tuple[str, str]]:

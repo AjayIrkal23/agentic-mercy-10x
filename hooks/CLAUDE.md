@@ -6,7 +6,7 @@ answer, and how to add a link: [`README.md`](README.md).
 | File | What it is for |
 |---|---|
 | `dispatch.py`, `dispatch.config.json` | one process per event; it runs the links of that list inside itself |
-| `dangerous-bash-gate.py`, `gate_win.py` | commands that destroy something or start a server; the Windows spellings |
+| `dangerous-bash-gate.py`, `gate_win.py` | commands that destroy something or start a server or a watcher; the Windows spellings |
 | `production-gate.py` | changes to live services and other machines; secrets that would be printed or sent |
 | `settings-protection-gate.py` | files that grant permissions or wire these hooks |
 | `write-gate.py` | secrets files, live keys, lint configs |
@@ -20,7 +20,7 @@ answer, and how to add a link: [`README.md`](README.md).
 | `subagent-context.py`, `ui-quality-autorun.py` | what a new agent is told; one measurement of the pages an agent built |
 | `after-write.py`, `memory-note.py`, `tool-failure-hint.py` | facts after a write, before heavy work at critical memory, after a failed call |
 | `session-start.py`, `session-breadcrumb.py` | the facts of a new session; where the last one ended |
-| `session-ledger.py`, `stop-failure-log.py` | which sessions are alive; a stop on a usage limit with its reset time |
+| `session-ledger.py`, `stop-failure-log.py` | which sessions are alive, and a word to him and to Claude when one conversation is open twice; a stop on a usage limit with its reset time |
 | `index-lifecycle.py`, `jcodemunch_launcher.py`, `graphify_launcher.py` | what changed for the indexes; the start of two servers |
 | `plan-tier-detect.py` | the plan of this login |
 | `memwatch-ensure.py`, `memwatch.config.json` | starts the memory guard; its thresholds |
@@ -41,12 +41,20 @@ answer, and how to add a link: [`README.md`](README.md).
   while he is away hangs on it until he is back. So ask only while he is there (`turns.is_there`), and otherwise deny with a reason and a way to open it. `lib/owner_word.py` has
   both, and remembers his click for the running task (`answer`, `ask`, `clicked`): 48 refusals in five days stood in the middle of work that he had ordered.
 - A gate that fails closed denies on every exception, so feed it odd input: an empty step, half a quote, a NUL, a folder where a file should be.
+- `command_re` sees the text of a command, not where its words lead; `near_config` adds that look (`dispatch.py`). The look runs in the dispatcher itself, where
+  an exception refuses every shell call. The settings gate then resolves what no word names: patterns, `find … -delete`, names that the line sets itself or gets through a
+  pipe (`lib/reached.py`). A tool of a server that writes a file by a path of its own (`filePath`) goes into `tools` of `settings-protection-write`.
+- A gate may get one command several times (`opens`, `_views` in `dispatch.py`), and `as_written` in the payload marks the further readings. What it keeps for a session, a second look or what
+  the session has made, belongs to the command as written, or he is refused twice for one thing.
+- A program that starts another one, as `sudo` or the package's `mercy-run`, is named in `_CARRIERS` of `lib/shell_steps.py`. Code that reads raw words has a list
+  of its own: `_WRAPPERS` and `_WRAP_SKIP` in the danger gate, `_WRAPPERS` in the settings gate, `_BEFORE` in `lib/shell_writes.py`, `SKIP_WORDS` in
+  `lib/secret_prints.py`, `HEAVY` in `memory-note.py`, and `WRAPPERS` of the mod (`mods/mercy/hooks/lib/shell.ts`).
 - A command of the user's project starts only through `lib/turn_env.sh`. Test runners that crash leave workers without a parent: one Vitest worker took
   100 MB more every second, and four of them froze a PC.
 - `index-lifecycle.py` only notes events. `lib/index_build.py` compares each index with the disk, so a lost event costs nothing. State and coverage are in
   `.state/index/<repository>.json`; delete that file to start over.
-- `jcodemunch_launcher.py` replaces six functions inside the server, two of them in `lib/nearest_config.py`: after an upgrade of jcodemunch run it with
-  `--check`, which names what does not fit. A server starts in his open project,
+- `jcodemunch_launcher.py` replaces seven functions inside the server, two of them in `lib/nearest_config.py`; one is the server's only way to git, so that a folder
+  without git is read off the disk. After an upgrade of jcodemunch run it with `--check`, which names what does not fit. A server starts in his open project,
   which somebody else may have written, so nothing is started with `python -m` or `-c` there without `-I` or `PYTHONSAFEPATH`.
 - A hook runs in that project too, and many programs read settings from the folder they start in. git starts programs that the repository names, so it goes through
   `lib/safe_git.py`. A background process starts in this folder and without the project's variables (`platform.spawn_worker`). Everything else gets `cwd` or its own

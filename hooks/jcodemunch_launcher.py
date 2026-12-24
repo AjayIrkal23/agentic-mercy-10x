@@ -10,7 +10,7 @@ about the code (`Look`):
   up to 50 files       it reads them first, in a repository of up to INLINE_FILES code files. In a larger one that takes 10 to 80
                        seconds and hundreds of MB after every edit
   everything else      the answer names the files it does not know, and `check_delete_safe` searches them as text. More than 50, as after
-                       a branch switch in another terminal, also start the background worker
+                       a branch switch in another terminal, also start the background worker (only a git repository has one)
 
 The file runs twice: as the command of the server, and in jcodemunch's own Python, the only one that can import the tool. Whatever goes
 wrong with these additions, the server starts as it is: with an older or a later version of the tool, or while an update of this package
@@ -43,11 +43,11 @@ UNCLEAR = "It is not clear which files changed since the index was made, so this
 
 
 class Look:
-    """Stands in front of four functions of the tool. Raises AttributeError when a version does not have them."""
+    """Stands in front of five functions of the tool. Raises AttributeError when a version does not have them."""
 
     def __init__(self, tool, delete_tool, code_files, start_worker):
         self.tool, self.code_files, self.start_worker = tool, code_files, start_worker
-        self.plain = (tool.refresh_before_read, tool._changes, tool._indexable, delete_tool.check_delete_safe)
+        self.plain = (tool.refresh_before_read, tool._changes, tool._indexable, delete_tool.check_delete_safe, tool._git)
         self.here = threading.local()  # what `changes` found for the answer in this thread: `root` and `files`, {path: time stamp}
         self.known: dict = {}          # {path: time stamp} of files that the index holds, or was given, as they are
         self.older: dict = {}          # {repo: (root, files the index does not know; None when that is unclear)}
@@ -55,7 +55,27 @@ class Look:
         tool.REFRESH_MAX_FILES, tool.REFRESH_COOLDOWN_SECONDS, tool.REFRESH_BUDGET_SECONDS  # noqa: B018 - they have to be there
         tool.READ_TOOLS = frozenset(tool.READ_TOOLS) | ALSO
         tool.REFRESH_COOLDOWN_SECONDS, tool.REFRESH_BUDGET_SECONDS = 0.0, LOOK_S
-        tool.refresh_before_read, tool._changes, tool._indexable, delete_tool.check_delete_safe = self.refresh, self.changes, self.indexable, self.deletable
+        tool.refresh_before_read, tool._changes, tool._indexable, delete_tool.check_delete_safe, tool._git = self.refresh, self.changes, self.indexable, self.deletable, self.git
+
+    def git(self, root, deadline, *args):
+        """The tool's one way to git. A folder without git, which it would never refresh, is told to it as a repository that tracks nothing (`walk`)."""
+        if args[0] == "rev-parse":
+            self.here.disk = (self.plain[4](root, deadline, *args) or b"").strip() != b"true"
+            return b"true"
+        out = self.plain[4](root, deadline, *args) if not self.here.disk else b"" if args[0] == "diff" else self.walk(root, deadline)
+        if args[0] == "ls-files":
+            self.here.untracked = (out or b"").decode("utf-8", "replace").split("\0")
+        return out
+
+    def walk(self, root, deadline):  # the files on disk as `git ls-files -z` prints them; None when that is more than one answer may cost
+        found = []
+        for folder, dirs, names in os.walk(root):
+            at = "" if folder == str(root) else _rel(folder, root) + "/"
+            dirs[:] = [d for d in dirs if d != ".git" and self.code_files([f"{at}{d}/x.ts"])]  # not into `node_modules`, `dist` and the like
+            found += [at + n for n in names]
+            if len(found) > 4 * INLINE_FILES or time.monotonic() > deadline:
+                return None
+        return "\0".join(found).encode("utf-8", "replace")
 
     def indexable(self, root, index, candidates, deadline):
         """New files: only those that the worker would index. Without this, 200 new pictures hid a new source file."""
@@ -66,8 +86,10 @@ class Look:
         got = self.plain[1](root, head, index, deadline)
         if got is None:
             return None
+        stored, held = getattr(index, "file_mtimes", None) or {}, set(index.source_files)  # git names no change of an untracked file, also one the index holds
+        unnamed = [(str(Path(root, p)), _stamp(Path(root, p)), stored.get(p)) for p in sorted(held if self.here.disk else held.intersection(self.here.untracked))]
         real, files = [], {}
-        for kind, path in got[0]:
+        for kind, path in [*got[0], *(("modified" if now else "deleted", p) for p, now, was in unnamed if not now or now[0] != was or self.known.get(p, now) != now)]:
             stamp = _stamp(path)
             if stamp and len(files) <= self.tool.REFRESH_MAX_FILES and (self.known.get(path) == stamp or _same(index, root, path)):
                 self.known[path] = stamp  # only the time stamp is new, as after `git stash pop`
@@ -85,7 +107,7 @@ class Look:
             return {"reason": "undetermined", "refreshed": None, "note": UNCLEAR}
 
     def _refresh(self, repo, storage_path):
-        self.here.root, self.here.files = None, {}
+        self.here.root, self.here.files, self.here.disk, self.here.untracked = None, {}, False, ()
         said = self.plain[0](repo, storage_path)
         root, files, reason = self.here.root, self.here.files, (said or {}).get("reason")
         if (said or {}).get("refreshed"):
@@ -124,9 +146,9 @@ def _rel(path, root) -> str:
     return os.path.relpath(path, root).replace(os.sep, "/")
 
 
-def _stamp(path):
+def _stamp(path):  # size and inode too: two writes within one tick of the kernel clock carry one time stamp
     try:
-        return os.stat(path).st_mtime_ns
+        return (at := os.stat(path)).st_mtime_ns, at.st_size, at.st_ino
     except OSError:
         return None
 
